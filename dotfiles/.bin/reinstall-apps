@@ -26,7 +26,8 @@ Description:
   Each successful install records the committed source it was built from (its
   apps/ directory, apps/lib, and its installer) in .local/app-builds/. --stale
   rebuilds only apps whose committed source has changed since, or that have no
-  record yet.
+  record yet. A build from uncommitted edits is not recorded, so the app stays
+  stale until it is rebuilt from a clean tree.
 
 Options:
   APP           Reinstall only this app, named by its apps/ directory
@@ -90,11 +91,22 @@ source_of() {
   printf '%s\n' "${ids[*]}"
 }
 
+# dirty_of PATH... prints something when any existing path has uncommitted or
+# untracked changes.
+dirty_of() {
+  local path
+  for path in "$@"; do
+    [[ -e "$path" ]] || continue
+    git -C "$(dirname -- "$path")" status --porcelain -- "$(basename -- "$path")" 2>/dev/null
+  done
+}
+
 # An app's installer is the command of the same name in its bin directory, or
 # NAME-app when a CLI already has the bare name.
 names=()
 commands=()
 sources=()
+stamps=()
 selected=" ${apps[*]-} "
 for i in "${!app_dirs[@]}"; do
   for plist in "${app_dirs[i]}"/*/Info.plist; do
@@ -110,7 +122,11 @@ for i in "${!app_dirs[@]}"; do
     fi
     names+=("$name")
     commands+=("$command")
-    sources+=("$(source_of "${app_dirs[i]}/$name" "$lib_dir" "$command")")
+    source="$(source_of "${app_dirs[i]}/$name" "$lib_dir" "$command")"
+    sources+=("$source")
+    # A build from a dirty tree is stamped empty, which drops its record.
+    [[ -z "$(dirty_of "${app_dirs[i]}/$name" "$lib_dir" "$command")" ]] || source=""
+    stamps+=("$source")
   done
 done
 for name in ${apps[@]+"${apps[@]}"}; do
@@ -130,13 +146,15 @@ if [[ "$stale" == true ]]; then
     recorded="$(cat -- "$builds/${names[i]}" 2>/dev/null || true)"
     if [[ -z "${sources[i]}" || "$recorded" != "${sources[i]}" ]]; then keep+=("$i"); fi
   done
-  stale_names=() stale_commands=() stale_sources=()
+  stale_names=() stale_commands=() stale_sources=() stale_stamps=()
   for i in ${keep[@]+"${keep[@]}"}; do
     stale_names+=("${names[i]}") stale_commands+=("${commands[i]}") stale_sources+=("${sources[i]}")
+    stale_stamps+=("${stamps[i]}")
   done
   names=(${stale_names[@]+"${stale_names[@]}"})
   commands=(${stale_commands[@]+"${stale_commands[@]}"})
   sources=(${stale_sources[@]+"${stale_sources[@]}"})
+  stamps=(${stale_stamps[@]+"${stale_stamps[@]}"})
   if ((${#names[@]} == 0)); then
     [[ "$list" == true ]] || printf 'All %d apps match their source\n' "$total"
     exit 0
@@ -154,9 +172,10 @@ if [[ -t 1 && -z "${NO_COLOR:-}" && "${TERM:-dumb}" != dumb ]]; then
   ok=$'\e[32m✓\e[0m' bad=$'\e[31m✗\e[0m'
 fi
 
-# record NAME SOURCE notes the source a successful install was built from.
+# record NAME SOURCE notes the source a successful install was built from; an
+# empty SOURCE (uncommitted or dirty source) removes the record instead.
 record() {
-  [[ -n "$2" ]] || return 0
+  if [[ -z "$2" ]]; then rm -f -- "$builds/$1"; return 0; fi
   mkdir -p -- "$builds" && printf '%s\n' "$2" >"$builds/$1.tmp" && mv -f -- "$builds/$1.tmp" "$builds/$1"
 }
 
@@ -169,7 +188,7 @@ for i in "${!names[@]}"; do
   # Each job prints its own row, so rows appear in the order builds finish.
   (
     if "${commands[i]}" --install </dev/null >"$logs/${names[i]}" 2>&1; then
-      record "${names[i]}" "${sources[i]}"
+      record "${names[i]}" "${stamps[i]}"
       printf '%s %s (%ds)\n' "$ok" "${names[i]}" "$((SECONDS - started))"
     else
       printf '%s %s (%ds)\n' "$bad" "${names[i]}" "$((SECONDS - started))"
