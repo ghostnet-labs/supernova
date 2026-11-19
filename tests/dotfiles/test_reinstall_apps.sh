@@ -83,6 +83,10 @@ assert_equals "$(cat "$CALLS")" ""
 # Only committed source counts: an uncommitted file changes nothing until it lands.
 touch "$tmp/apps/alpha/main.swift"
 assert_equals "$("$run" --stale --list alpha beta)" ""
+# A build from those uncommitted edits drops the record, so the app stays stale.
+"$run" alpha >/dev/null
+[[ ! -e "$tmp/.local/app-builds/alpha" ]] || fail_test "a build from a dirty tree was recorded"
+assert_equals "$("$run" --stale --list alpha | cut -f1)" alpha
 git -C "$tmp" add -A
 git -C "$tmp" -c user.name=test -c user.email=test@example.com commit -qm "feat: change alpha"
 assert_equals "$("$run" --stale --list alpha beta | cut -f1)" "alpha"
