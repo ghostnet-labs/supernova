@@ -14,6 +14,7 @@ REAL_JQ="$(command -v jq)"
 run_state() (
   local strict=false
   local require_work=false
+  local repair_ids=false
   local scan_status=0
   local index
   local severity
@@ -23,6 +24,7 @@ run_state() (
     case "$1" in
       --strict) strict=true ;;
       --work) require_work=true ;;
+      --repair-ids) repair_ids=true ;;
       *) fail_test "unknown state-test option: $1" ;;
     esac
     shift
@@ -40,7 +42,11 @@ run_state() (
       manual) glyph='•' ;;
       fail) glyph='✗' ;;
     esac
-    printf '%s  %s\n' "$glyph" "${SETUP_FINDING_MESSAGES[$index]}"
+    if [[ "$repair_ids" == true ]]; then
+      printf '%s  %s [repair=%s]\n' "$glyph" "${SETUP_FINDING_MESSAGES[$index]}" "${SETUP_FINDING_REPAIR_IDS[$index]}"
+    else
+      printf '%s  %s\n' "$glyph" "${SETUP_FINDING_MESSAGES[$index]}"
+    fi
   done
   printf '\n[SUMMARY] %s failure(s), %s warning(s), %s manual follow-up(s)\n' "$FAILURES" "$WARNINGS" "$MANUAL_FOLLOWUPS"
   if (( FAILURES > 0 )); then
@@ -255,9 +261,9 @@ ln -s "$TMP_ROOT/no-such-tool" "$TMP_ROOT/.config/old-tool"
 ln -s "$legacy_checkout/dotfiles/nvim" "$TMP_ROOT/.config/nvim.bak.20261009210000"
 mkdir "$TMP_ROOT/.config/zellij.bak.20261009210000"
 ln -s "$legacy_checkout/dotfiles/btop" "$TMP_ROOT/.config/btop.bak.old"
-stray_output="$(HOME="$TMP_ROOT" PATH="$doctor_path" TEST_BREW_PREFIX="$brew_prefix" SETUP_LOCAL_ENV_FILE="$doctor_env_file" run_state 2>&1)" || true
-assert_contains "$stray_output" "~/.bin points into another setup checkout ($legacy_checkout)"
-assert_contains "$stray_output" "~/.config/old-tool is a dangling link to $TMP_ROOT/no-such-tool"
+stray_output="$(HOME="$TMP_ROOT" PATH="$doctor_path" TEST_BREW_PREFIX="$brew_prefix" SETUP_LOCAL_ENV_FILE="$doctor_env_file" run_state --repair-ids 2>&1)" || true
+assert_contains "$stray_output" "~/.bin points into another setup checkout ($legacy_checkout); remove it if nothing uses it [repair=]"
+assert_contains "$stray_output" "~/.config/old-tool is a dangling link to $TMP_ROOT/no-such-tool; remove it if nothing uses it [repair=]"
 assert_not_contains "$stray_output" "~/.zshrc points into another"
 assert_contains "$stray_output" "•  2 config backup(s) from earlier --fix runs (~/.config/*.bak.*); safe to remove once you're happy with the new links"
 assert_not_contains "$stray_output" "nvim.bak.20261009210000"

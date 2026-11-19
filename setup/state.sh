@@ -871,6 +871,7 @@ setup_state_scan() {
   check_install_metadata "$SETUP_STATE_PLATFORM"
   SETUP_STATE_ACTION="links"
   check_managed_links
+  SETUP_STATE_ACTION=""
   check_stray_links
   SETUP_STATE_ACTION="paths"
   check_path_entries
