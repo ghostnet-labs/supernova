@@ -10,7 +10,7 @@ Packages are installed while building the image; jobs need no runtime sudo.
 Those actions still select each repository's requested language versions. Go,
 Node, and pnpm are not preinstalled.
 
-Retained firmware workflows request Python 3.8 through `actions/setup-python@v5`.
+Retained firmware workflows request Python 3.8 through `actions/setup-python`.
 The image seeds CPython 3.8.20 at `Python/3.8.20/arm64` with the adjacent
 `arm64.complete` marker expected by the Actions tool cache. The runner owns the
 cache; selecting this interpreter requires no sudo or runtime download. The
@@ -48,7 +48,7 @@ disabled. It executes Python 3.8, imports native standard-library modules, creat
 an isolated venv with pip, and verifies toolcache ownership and runtime defaults.
 
 After a controlled image rollout, dispatch `runner-canary.yml` with
-`compatibility_probe=true`. This invokes the real `actions/setup-python@v5`
+`compatibility_probe=true`. This invokes the real `actions/setup-python@v7`
 request for `3.8` and checks the selected path, version, ARM64 execution, venv,
 and runtime defaults. The opt-in probe is not dispatched by the image build.
 
