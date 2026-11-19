@@ -40,6 +40,5 @@
   "runner_image": "",
   "host_exporters": [],
   "actions_repositories": [],
-  "metrics_token_secret": "actions-metrics-token",
   "image_pull_secret": "ci-registry"
 }
