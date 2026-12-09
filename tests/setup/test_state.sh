@@ -176,6 +176,20 @@ assert_contains "$output" "✓  command eza is available"
 assert_contains "$output" $'\n\n[SUMMARY]'
 assert_static_status_output "$output"
 
+# A caller can print each area as soon as it finishes: areas finish once each,
+# in SETUP_STATE_AREAS order, even the one a fix scan visits early for its
+# saved-scope check.
+area_log="$TMP_ROOT/areas"
+HOME="$TMP_ROOT" PATH="$doctor_path" TEST_BREW_PREFIX="$brew_prefix" SETUP_LOCAL_ENV_FILE="$doctor_env_file" /bin/bash -c '
+  source "$1"
+  area_log="$2"
+  log_area() { printf "%s\n" "$1" >>"$area_log"; }
+  SETUP_STATE_ON_AREA_DONE=log_area
+  setup_state_scan false "" false || true
+' _ "$STATE" "$area_log"
+expected_areas="$(printf '%s\n' Repository Dependencies Codex Claude "Files and Paths" "Shell and Plugins" "Platform Assets" "Work Environment")"
+[[ "$(<"$area_log")" == "$expected_areas" ]] || fail_test "areas did not finish once each, in order: $(<"$area_log")"
+
 external_missing="$TMP_ROOT/external-runtime-path"
 external_path_output="$(HOME="$TMP_ROOT" PATH="$doctor_path:$external_missing" TEST_BREW_PREFIX="$brew_prefix" SETUP_LOCAL_ENV_FILE="$doctor_env_file" run_state)"
 assert_contains "$external_path_output" "✓  setup-managed PATH directories exist"

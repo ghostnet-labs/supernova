@@ -436,6 +436,27 @@ assert_contains "$confirmed_output" '[SUMMARY] 1 resolved, 0 remaining, 0 new.'
 assert_contains "$confirmed_output" 'SCANS=2'
 assert_count "$confirmed_output" 'metadata differs' 1
 
+# A repair that leaves an issue names it at the end, not just in the counts.
+unresolved_output="$(SETUP_LOCAL_ENV_FILE="$ENV_FILE" /bin/bash -c '
+  SETUP_SOURCE_ONLY=true
+  source "$1"
+  is_interactive() { return 0; }
+  setup_state_scan() {
+    SETUP_FINDING_IDS=(metadata)
+    SETUP_FINDING_AREAS=("Files and Paths")
+    SETUP_FINDING_SEVERITIES=(warning)
+    SETUP_FINDING_MESSAGES=("metadata differs")
+    SETUP_FINDING_REPAIR_IDS=(metadata)
+    FAILURES=0
+    WARNINGS=1
+    MANUAL_FOLLOWUPS=0
+    return 1
+  }
+  setup_repair_apply() { :; }
+  main --fix --personal <<<yes
+' _ "$SETUP")" || true
+assert_contains "$unresolved_output" $'── Still needs attention\n!  metadata differs\n\n[SUMMARY] 0 resolved, 1 remaining, 0 new.'
+
 # The command no longer exposes subprocess override seams.
 if grep -Eq 'SETUP_(DOCTOR|REPAIR)_COMMAND|setup/(doctor|install)\.sh' "$SETUP"; then
   fail_test "setup.sh still references an obsolete subprocess engine"
