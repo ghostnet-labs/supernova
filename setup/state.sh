@@ -23,6 +23,12 @@ SETUP_STATE_AREAS=(
   "Platform Assets"
   "Work Environment"
 )
+# Optional callers' hooks: SETUP_STATE_ON_CHECK gets each check's label as it
+# starts, SETUP_STATE_ON_AREA_DONE each area's name once its checks are done.
+SETUP_STATE_ON_CHECK=""
+SETUP_STATE_ON_AREA_DONE=""
+SETUP_STATE_VISITED_AREAS=""
+SETUP_STATE_DONE_AREAS=""
 SETUP_FINDING_IDS=()
 SETUP_FINDING_AREAS=()
 SETUP_FINDING_SEVERITIES=()
@@ -51,6 +57,8 @@ setup_state_reset() {
   SETUP_FINDING_MESSAGES=()
   SETUP_FINDING_REPAIR_IDS=()
   SETUP_STATE_PENDING_LABEL=""
+  SETUP_STATE_VISITED_AREAS=""
+  SETUP_STATE_DONE_AREAS=""
   FAILURES=0
   WARNINGS=0
   MANUAL_FOLLOWUPS=0
@@ -78,7 +86,31 @@ setup_state_record() {
 }
 
 setup_state_complete() { setup_state_record pass "$1" ""; }
-setup_state_check() { SETUP_STATE_PENDING_LABEL="$1"; }
+setup_state_check() {
+  SETUP_STATE_PENDING_LABEL="$1"
+  [[ -z "$SETUP_STATE_ON_CHECK" ]] || "$SETUP_STATE_ON_CHECK" "$1"
+}
+
+# Areas are done in SETUP_STATE_AREAS order: entering one finishes every
+# visited area listed before it ("" finishes them all). An area the scan visits
+# early, like the saved-scope check in Files and Paths, waits for its place.
+setup_state_finish_areas_before() {
+  local area
+  [[ -n "$SETUP_STATE_ON_AREA_DONE" ]] || return 0
+  for area in "${SETUP_STATE_AREAS[@]}"; do
+    [[ "$area" == "$1" ]] && return 0
+    case $'\n'"$SETUP_STATE_VISITED_AREAS" in *$'\n'"$area"$'\n'*) ;; *) continue ;; esac
+    case $'\n'"$SETUP_STATE_DONE_AREAS" in *$'\n'"$area"$'\n'*) continue ;; esac
+    SETUP_STATE_DONE_AREAS+="$area"$'\n'
+    "$SETUP_STATE_ON_AREA_DONE" "$area"
+  done
+}
+
+setup_state_enter_area() {
+  setup_state_finish_areas_before "$1"
+  SETUP_STATE_AREA="$1"
+  SETUP_STATE_VISITED_AREAS+="$1"$'\n'
+}
 setup_state_info() { setup_state_record info "$1" ""; }
 setup_state_warn() {
   WARNINGS=$((WARNINGS + 1))
@@ -801,7 +833,7 @@ setup_state_scan() {
   SETUP_STATE_PLATFORM="$(setup_detect_platform)"
 
   if [[ -n "$desired_work" ]]; then
-    SETUP_STATE_AREA="Files and Paths"
+    setup_state_enter_area "Files and Paths"
     SETUP_STATE_ACTION="metadata"
     setup_state_check "selected setup scope"
     if [[ "$saved_work" != "$desired_work" || ( "$desired_work" == true && "$saved_job" != "$desired_job" ) ]] ||
@@ -815,26 +847,26 @@ setup_state_scan() {
     [[ "$desired_work" == true && -n "$desired_work_root" ]] && CONFIG_WORK_ROOT="$desired_work_root"
   fi
 
-  SETUP_STATE_AREA="Repository"
+  setup_state_enter_area "Repository"
   SETUP_STATE_ACTION=""
   check_repo_sources
   SETUP_STATE_ACTION="hooks"
   check_git_hooks
 
-  SETUP_STATE_AREA="Dependencies"
+  setup_state_enter_area "Dependencies"
   SETUP_STATE_ACTION="dependencies"
   check_command brew
   check_dependencies "$SETUP_STATE_PLATFORM"
 
-  SETUP_STATE_AREA="Codex"
+  setup_state_enter_area "Codex"
   SETUP_STATE_ACTION="codex"
   check_codex_config "$SETUP_STATE_PLATFORM"
 
-  SETUP_STATE_AREA="Claude"
+  setup_state_enter_area "Claude"
   SETUP_STATE_ACTION="claude"
   check_claude_settings
 
-  SETUP_STATE_AREA="Files and Paths"
+  setup_state_enter_area "Files and Paths"
   SETUP_STATE_ACTION="metadata"
   check_install_metadata "$SETUP_STATE_PLATFORM"
   SETUP_STATE_ACTION="links"
@@ -843,7 +875,7 @@ setup_state_scan() {
   SETUP_STATE_ACTION="paths"
   check_path_entries
 
-  SETUP_STATE_AREA="Shell and Plugins"
+  setup_state_enter_area "Shell and Plugins"
   SETUP_STATE_ACTION="shell"
   check_login_shell
   SETUP_STATE_ACTION="fzf"
@@ -853,14 +885,15 @@ setup_state_scan() {
   SETUP_STATE_ACTION="history"
   check_atuin_history
 
-  SETUP_STATE_AREA="Platform Assets"
+  setup_state_enter_area "Platform Assets"
   SETUP_STATE_ACTION="platform"
   check_macos_apps "$SETUP_STATE_PLATFORM"
   check_linux_fonts "$SETUP_STATE_PLATFORM"
 
-  SETUP_STATE_AREA="Work Environment"
+  setup_state_enter_area "Work Environment"
   SETUP_STATE_ACTION="work"
   check_work_environment
+  setup_state_finish_areas_before ""
 
   (( FAILURES == 0 && WARNINGS == 0 ))
 }

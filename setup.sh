@@ -690,13 +690,27 @@ run_test_mode() {
   print_test_summary
 }
 
+# Shown while a scan runs, so a slow check names itself.
+show_check_progress() {
+  setup_status_progress "Checking $1"
+}
+
 run_health_check() {
   local require_work=false
   local scan_status=0
+  local area
 
   [[ "$CLI_WORK_ENV" == true ]] && require_work=true
+  RENDERED_CHECK_AREAS=""
+  SETUP_STATE_ON_CHECK=show_check_progress
+  SETUP_STATE_ON_AREA_DONE=render_check_area
   setup_state_scan "" "" "$require_work" || scan_status=$?
-  render_check_report
+  SETUP_STATE_ON_AREA_DONE=""
+  # The scan prints each area as it finishes; print any it didn't report.
+  for area in "${SETUP_STATE_AREAS[@]}"; do
+    case $'\n'"$RENDERED_CHECK_AREAS" in *$'\n'"$area"$'\n'*) ;; *) render_check_area "$area" ;; esac
+  done
+  setup_status_summary "$FAILURES failure(s), $WARNINGS warning(s), $MANUAL_FOLLOWUPS manual follow-up(s)"
   return "$scan_status"
 }
 
@@ -704,51 +718,51 @@ finding_is_issue() {
   [[ "$1" == fail || "$1" == warning ]]
 }
 
-render_check_report() {
-  local area
+# Print one area's result and its findings; the scan calls this as each area
+# finishes.
+render_check_area() {
+  local area="$1"
   local index
   local area_failures
   local area_warnings
   local area_manual
   local severity
 
-  for area in "${SETUP_STATE_AREAS[@]}"; do
-    area_failures=0
-    area_warnings=0
-    area_manual=0
+  RENDERED_CHECK_AREAS+="$area"$'\n'
+  area_failures=0
+  area_warnings=0
+  area_manual=0
+  for index in "${!SETUP_FINDING_IDS[@]}"; do
+    [[ "${SETUP_FINDING_AREAS[$index]}" == "$area" ]] || continue
+    severity="${SETUP_FINDING_SEVERITIES[$index]}"
+    [[ "$severity" == fail ]] && area_failures=$((area_failures + 1))
+    [[ "$severity" == warning ]] && area_warnings=$((area_warnings + 1))
+    [[ "$severity" == manual ]] && area_manual=$((area_manual + 1))
+  done
+
+  if (( area_failures > 0 )); then
+    setup_status_fail "$area — $area_failures failure(s), $area_warnings warning(s), $area_manual manual follow-up(s)"
+  elif (( area_warnings > 0 )); then
+    setup_status_warning "$area — $area_warnings warning(s), $area_manual manual follow-up(s)"
+  elif (( area_manual > 0 )); then
+    setup_status_info "$area — $area_manual manual follow-up(s)"
+  else
+    setup_status_pass "$area"
+  fi
+
+  for index in "${!SETUP_FINDING_IDS[@]}"; do
+    [[ "${SETUP_FINDING_AREAS[$index]}" == "$area" ]] || continue
+    finding_is_issue "${SETUP_FINDING_SEVERITIES[$index]}" || continue
+    setup_status_detail "${SETUP_FINDING_MESSAGES[$index]}"
+  done
+  if (( area_manual > 0 )); then
+    setup_status_detail "Manual follow-up:"
     for index in "${!SETUP_FINDING_IDS[@]}"; do
       [[ "${SETUP_FINDING_AREAS[$index]}" == "$area" ]] || continue
-      severity="${SETUP_FINDING_SEVERITIES[$index]}"
-      [[ "$severity" == fail ]] && area_failures=$((area_failures + 1))
-      [[ "$severity" == warning ]] && area_warnings=$((area_warnings + 1))
-      [[ "$severity" == manual ]] && area_manual=$((area_manual + 1))
-    done
-
-    if (( area_failures > 0 )); then
-      setup_status_fail "$area — $area_failures failure(s), $area_warnings warning(s), $area_manual manual follow-up(s)"
-    elif (( area_warnings > 0 )); then
-      setup_status_warning "$area — $area_warnings warning(s), $area_manual manual follow-up(s)"
-    elif (( area_manual > 0 )); then
-      setup_status_info "$area — $area_manual manual follow-up(s)"
-    else
-      setup_status_pass "$area"
-    fi
-
-    for index in "${!SETUP_FINDING_IDS[@]}"; do
-      [[ "${SETUP_FINDING_AREAS[$index]}" == "$area" ]] || continue
-      finding_is_issue "${SETUP_FINDING_SEVERITIES[$index]}" || continue
+      [[ "${SETUP_FINDING_SEVERITIES[$index]}" == manual ]] || continue
       setup_status_detail "${SETUP_FINDING_MESSAGES[$index]}"
     done
-    if (( area_manual > 0 )); then
-      setup_status_detail "Manual follow-up:"
-      for index in "${!SETUP_FINDING_IDS[@]}"; do
-        [[ "${SETUP_FINDING_AREAS[$index]}" == "$area" ]] || continue
-        [[ "${SETUP_FINDING_SEVERITIES[$index]}" == manual ]] || continue
-        setup_status_detail "${SETUP_FINDING_MESSAGES[$index]}"
-      done
-    fi
-  done
-  setup_status_summary "$FAILURES failure(s), $WARNINGS warning(s), $MANUAL_FOLLOWUPS manual follow-up(s)"
+  fi
 }
 
 SETUP_PLAN_ACTION_IDS=()
@@ -994,6 +1008,7 @@ run_fix_mode() {
   local -a final_issue_ids=()
 
   resolve_fix_scope || return $?
+  SETUP_STATE_ON_CHECK=show_check_progress
   setup_state_scan "$FIX_WORK_ENV" "$FIX_JOB" "$FIX_WORK_ENV" "$FIX_WORK_ROOT" || initial_status=$?
   render_fix_health
   build_repair_plan
@@ -1047,6 +1062,15 @@ run_fix_mode() {
     [[ "$found" == true ]] || new_count=$((new_count + 1))
   done
   remaining_count=${#final_issue_ids[@]}
+  if (( remaining_count > 0 )); then
+    setup_status_section "Still needs attention"
+    for finding_id in "${!SETUP_FINDING_IDS[@]}"; do
+      case "${SETUP_FINDING_SEVERITIES[$finding_id]}" in
+        fail) setup_status_fail "${SETUP_FINDING_MESSAGES[$finding_id]}" ;;
+        warning) setup_status_warning "${SETUP_FINDING_MESSAGES[$finding_id]}" ;;
+      esac
+    done
+  fi
   setup_status_summary "$resolved_count resolved, $remaining_count remaining, $new_count new."
 
   if [[ $repair_status -ne 0 ]]; then

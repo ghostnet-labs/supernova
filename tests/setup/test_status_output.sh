@@ -17,6 +17,7 @@ source "$(dirname -- "${BASH_SOURCE[0]}")/../lib/assert.sh"
 static_output="$(/bin/bash -c '
   source "$1"
   setup_status_start "Checking static output"
+  setup_status_progress "Checking redirected progress"
   setup_status_pass "Static output passed"
   setup_status_info "Informational result"
   setup_status_warning "Warning result"
@@ -106,5 +107,28 @@ dumb_output="$(TERM=dumb SETUP_STATUS_FORCE_TTY=true /bin/bash -c '
   printf "no\n"
 ' _ "$STATUS_OUTPUT")"
 [[ "$dumb_output" == $'✓  Dumb terminal\n\n→  Continue? no' ]] || fail_test "TERM=dumb output is not plain"
+
+# The progress line is cut to the terminal width so its carriage return can
+# redraw it, and the next status line replaces it.
+progress_output="$(TERM=xterm-256color NO_COLOR=1 SETUP_STATUS_FORCE_TTY=true COLUMNS=20 /bin/bash -c '
+  source "$1"
+  setup_status_progress "Checking a very long label"
+  setup_status_pass "Done"
+' _ "$STATUS_OUTPUT")"
+[[ "$progress_output" == $'\r\033[K⠿  Checking a very \r\033[K✓  Done' ]] ||
+  fail_test "progress line was not cut to the width and replaced: $(printf '%q' "$progress_output")"
+
+# The spinner shows the running command's latest output line, with \r-redrawn
+# progress and color escapes reduced to plain text.
+command_output="$TMP_ROOT/command-output"
+printf 'Downloading\r50%%\r\033[32m100%%\033[0m\n\n' >"$command_output"
+spinner_tail="$(TERM=xterm-256color NO_COLOR=1 SETUP_STATUS_FORCE_TTY=true SETUP_STATUS_INTERVAL=0.01 /bin/bash -c '
+  source "$1"
+  setup_status_start "Installing eza" "$2"
+  sleep 0.05
+  setup_status_pass "eza installed"
+' _ "$STATUS_OUTPUT" "$command_output")"
+[[ "$spinner_tail" == *'⠋  Installing eza · 100%'* ]] ||
+  fail_test "spinner did not show the command's latest output: $(printf '%q' "$spinner_tail")"
 
 printf '[PASS] shared status output checks\n'

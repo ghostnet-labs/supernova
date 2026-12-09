@@ -5,6 +5,7 @@ SETUP_STATUS_ACTIVE=false
 SETUP_STATUS_LABEL=""
 SETUP_STATUS_SPINNER_PID=""
 SETUP_STATUS_INTERVAL="${SETUP_STATUS_INTERVAL:-0.08}"
+SETUP_STATUS_WIDTH=""
 SETUP_STATUS_COLOR_RESET=$'\033[0m'
 SETUP_STATUS_COLOR_GREEN=$'\033[32m'
 SETUP_STATUS_COLOR_CYAN=$'\033[36m'
@@ -20,6 +21,41 @@ setup_status_is_interactive() {
 
 setup_status_color_enabled() {
   setup_status_is_interactive && [[ -z "${NO_COLOR+x}" ]]
+}
+
+# Terminal columns, read once; a live line longer than this would wrap and
+# defeat the carriage return that redraws it.
+setup_status_width() {
+  if [[ -z "$SETUP_STATUS_WIDTH" ]]; then
+    SETUP_STATUS_WIDTH="${COLUMNS:-}"
+    [[ "$SETUP_STATUS_WIDTH" =~ ^[0-9]+$ ]] || SETUP_STATUS_WIDTH="$(tput cols 2>/dev/null)" || true
+    [[ "$SETUP_STATUS_WIDTH" =~ ^[0-9]+$ ]] || SETUP_STATUS_WIDTH=80
+  fi
+  printf '%s\n' "$SETUP_STATUS_WIDTH"
+}
+
+# The last non-empty line a command wrote to FILE, without terminal escapes;
+# progress bars that redraw with \r count as separate lines.
+setup_status_latest_line() {
+  tail -c 400 "$1" 2>/dev/null | tr '\r' '\n' |
+    sed -e $'s/\033\\[[0-9;?]*[A-Za-z]//g' -e '/^[[:space:]]*$/d' | tail -n 1
+}
+
+# One transient line naming the current step; the next status line replaces it.
+setup_status_progress() {
+  local text="$1"
+  local width
+
+  setup_status_is_interactive || return 0
+  setup_status_stop_animation
+  width="$(setup_status_width)"
+  text="${text:0:$((width - 4))}"
+  if setup_status_color_enabled; then
+    printf '\r\033[K%s⠿%s  %s' "$SETUP_STATUS_COLOR_CYAN" "$SETUP_STATUS_COLOR_RESET" "$text"
+  else
+    printf '\r\033[K⠿  %s' "$text"
+  fi
+  SETUP_STATUS_ACTIVE=true
 }
 
 setup_status_stop_animation() {
@@ -38,24 +74,37 @@ setup_status_clear() {
   SETUP_STATUS_LABEL=""
 }
 
+# Animate LABEL until the next status line. With OUTPUT_FILE, also show the
+# latest line the running command wrote there.
 setup_status_start() {
   local label="$1"
+  local output_file="${2:-}"
+  local width
 
   setup_status_clear
   SETUP_STATUS_ACTIVE=true
   SETUP_STATUS_LABEL="$label"
   setup_status_is_interactive || return 0
+  width="$(setup_status_width)"
 
   (
     local frames=('⠋' '⠙' '⠹' '⠸' '⠼' '⠴' '⠦' '⠧' '⠇' '⠏')
     local index=0
     local timer_pid=""
+    local latest=""
+    local line
     trap '[[ -n "$timer_pid" ]] && kill -TERM "$timer_pid" 2>/dev/null; exit 0' INT TERM
     while true; do
+      # Re-read the command's output every fifth frame.
+      if [[ -n "$output_file" ]] && (( index % 5 == 0 )); then
+        latest="$(setup_status_latest_line "$output_file")"
+      fi
+      line="$label${latest:+ · $latest}"
+      line="${line:0:$((width - 4))}"
       if setup_status_color_enabled; then
-        printf '\r\033[K%s%s%s  %s' "$SETUP_STATUS_COLOR_CYAN" "${frames[$index]}" "$SETUP_STATUS_COLOR_RESET" "$label"
+        printf '\r\033[K%s%s%s  %s' "$SETUP_STATUS_COLOR_CYAN" "${frames[$index]}" "$SETUP_STATUS_COLOR_RESET" "$line"
       else
-        printf '\r\033[K%s  %s' "${frames[$index]}" "$label"
+        printf '\r\033[K%s  %s' "${frames[$index]}" "$line"
       fi
       index=$(((index + 1) % ${#frames[@]}))
       sleep "$SETUP_STATUS_INTERVAL" &
