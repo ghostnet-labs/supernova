@@ -668,6 +668,8 @@ install_packages() {
   for package in "${packages[@]}"; do
     if ! setup_brew_package_installed "$package"; then
       to_install+=("$package")
+    elif setup_brew_linkage_broken "$package"; then
+      repair_brew_linkage "$brew_command" "$package"
     elif package_command="$(setup_brew_command "$package")" &&
       setup_command_too_old "$package" "$package_command"; then
       # An installed formula that is too old needs an upgrade, not an install.
@@ -714,6 +716,34 @@ install_packages() {
       fail "$package installation failed or is unavailable"
     fi
   done
+}
+
+# Reinstalls a formula that links a missing library. A reinstall relinks it; a
+# source build covers a bottle that Homebrew built against the old library.
+repair_brew_linkage() {
+  local brew_command="$1"
+  local package="$2"
+
+  if ! run_spinner "Reinstalling $package: it links a missing library" "$brew_command" reinstall "$package"; then
+    fail "$package reinstall failed"
+    return 1
+  fi
+  [[ "$DRY_RUN" == true ]] && return 0
+  setup_reset_dependency_cache
+  if ! setup_brew_linkage_broken "$package"; then
+    pass "$package reinstalled"
+    return 0
+  fi
+  if run_spinner "Building $package from source: its Homebrew bottle links a missing library" \
+    "$brew_command" reinstall --build-from-source "$package"; then
+    setup_reset_dependency_cache
+    if ! setup_brew_linkage_broken "$package"; then
+      pass "$package built from source"
+      return 0
+    fi
+  fi
+  fail "$package still links a missing library (brew linkage --test $package)"
+  return 1
 }
 
 # Creates a repo-local Python environment for selected work-tool requirements.

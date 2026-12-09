@@ -277,4 +277,28 @@ chmod +x "$TMP_ROOT/acme-external-tool"
 PATH="$TMP_ROOT:/usr/bin:/bin" setup_check_dependency - command acme-external-tool "$REPO_DIR" /usr/bin/python3 external ||
   fail_test "available external work prerequisite did not pass"
 
+# A formula whose library Homebrew upgraded away can't start; brew linkage --test
+# reports it, and one run covers every formula.
+linkage_root="$TMP_ROOT/linkage"
+mkdir -p "$linkage_root/bin"
+printf '%s\n' '#!/bin/sh' 'case "$1" in' \
+  "list) printf 'eza\\njq\\n' ;;" \
+  "--prefix) printf '%s\\n' \"\$LINKAGE_ROOT\" ;;" \
+  "linkage) printf '%s\\n' run >>\"\$LINKAGE_ROOT/runs\"; printf '==> Checking eza linkage\\nMissing libraries:\\n  /opt/homebrew/opt/llhttp/lib/libllhttp.9.4.dylib\\n==> Checking jq linkage\\n' ;;" \
+  'esac' >"$linkage_root/brew"
+printf '#!/bin/sh\nexit 0\n' >"$linkage_root/bin/eza"
+cp "$linkage_root/bin/eza" "$linkage_root/bin/jq"
+chmod +x "$linkage_root/brew" "$linkage_root"/bin/*
+export LINKAGE_ROOT="$linkage_root"
+SETUP_BREW_BIN="$linkage_root/brew"
+setup_reset_dependency_cache
+if PATH="$linkage_root/bin:$linkage_root:/usr/bin:/bin" setup_check_dependency eza command eza "$REPO_DIR" /usr/bin/python3 brew; then
+  fail_test "eza passed while it links a missing library"
+fi
+[[ "$SETUP_DEPENDENCY_FAILURE" == "Homebrew formula eza links a library that is missing, so command eza can't start (brew reinstall eza)" ]] ||
+  fail_test "broken linkage message: $SETUP_DEPENDENCY_FAILURE"
+PATH="$linkage_root/bin:$linkage_root:/usr/bin:/bin" setup_check_dependency jq command jq "$REPO_DIR" /usr/bin/python3 brew ||
+  fail_test "jq with intact linkage did not pass: $SETUP_DEPENDENCY_FAILURE"
+[[ "$(wc -l <"$linkage_root/runs" | tr -d ' ')" == 1 ]] || fail_test "brew linkage ran more than once per check"
+
 printf '[PASS] setup dependency contract checks\n'

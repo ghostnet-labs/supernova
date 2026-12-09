@@ -463,6 +463,8 @@ SETUP_BREW_CACHE_READY=false
 SETUP_BREW_INSTALLED_FORMULAE=""
 SETUP_BREW_PREFIX_READY=false
 SETUP_BREW_PREFIX=""
+SETUP_BREW_LINKAGE_READY=false
+SETUP_BREW_BROKEN_LINKAGE=""
 SETUP_DEPENDENCY_FAILURE=""
 SETUP_DEPENDENCY_SEVERITY="fail"
 
@@ -471,6 +473,8 @@ setup_reset_dependency_cache() {
   SETUP_BREW_INSTALLED_FORMULAE=""
   SETUP_BREW_PREFIX_READY=false
   SETUP_BREW_PREFIX=""
+  SETUP_BREW_LINKAGE_READY=false
+  SETUP_BREW_BROKEN_LINKAGE=""
 }
 
 setup_cache_brew_prefix() {
@@ -519,6 +523,27 @@ setup_brew_package_installed() {
   return 1
 }
 
+# Succeed when an installed formula links a library that no longer exists, for
+# example after Homebrew upgraded the library but not the formula. One
+# `brew linkage --test` covers every installed formula and runs offline.
+setup_brew_linkage_broken() {
+  local package="$1"
+  local formula
+
+  setup_resolve_brew || return 1
+  if [[ "$SETUP_BREW_LINKAGE_READY" != true ]]; then
+    SETUP_BREW_BROKEN_LINKAGE="$("$SETUP_BREW_BIN" linkage --test 2>/dev/null |
+      awk '/^==> Checking .* linkage$/ { formula = $3 } /^Missing libraries:/ { print formula }')"
+    SETUP_BREW_LINKAGE_READY=true
+  fi
+  for formula in $SETUP_BREW_BROKEN_LINKAGE; do
+    [[ "${formula##*/}" == "$package" ]] && return 0
+    # The `python` alias is listed by Homebrew under its versioned formula name.
+    [[ "$package" == python && "${formula##*/}" == python@[0-9]* ]] && return 0
+  done
+  return 1
+}
+
 setup_provider_package_installed() {
   local provider="$1"
   local package="$2"
@@ -564,6 +589,10 @@ setup_check_dependency() {
       dnf) SETUP_DEPENDENCY_FAILURE="DNF package $package is not installed (command $check_value is present from another provider)" ;;
       *) SETUP_DEPENDENCY_FAILURE="provider requirement $provider:$package is not satisfied for command $check_value" ;;
       esac
+      return 1
+    fi
+    if [[ "$provider" == brew ]] && setup_brew_linkage_broken "$package"; then
+      SETUP_DEPENDENCY_FAILURE="Homebrew formula $package links a library that is missing, so command $check_value can't start (brew reinstall $package)"
       return 1
     fi
     if [[ "$provider" == brew ]]; then
