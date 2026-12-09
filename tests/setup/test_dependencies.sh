@@ -208,6 +208,13 @@ ln -s "$system_bash" "$brew_prefix/bin/bash"
 setup_reset_dependency_cache
 PATH="$brew_prefix/bin:$TMP_ROOT:/usr/bin:/bin" setup_check_dependency bash command bash "$REPO_DIR" /usr/bin/python3 brew ||
   fail_test "brew-declared bash did not pass with an active Homebrew command and formula"
+work_venv="$TMP_ROOT/acme-venv"
+mkdir -p "$work_venv/bin"
+ln -s "$system_bash" "$work_venv/bin/python3"
+printf '#!/bin/sh\nif [ "$1" = list ]; then printf "python\\n"; elif [ "$1" = --prefix ]; then printf "%%s\\n" "$TEST_BREW_PREFIX"; fi\nexit 0\n' >"$TMP_ROOT/brew"
+setup_reset_dependency_cache
+PATH="$work_venv/bin:$TMP_ROOT:/usr/bin:/bin" setup_check_dependency python command python3 "$REPO_DIR" "$work_venv/bin/python" brew ||
+  fail_test "brew-declared python3 warned about setup's own work Python environment: $SETUP_DEPENDENCY_FAILURE"
 
 [[ "$SETUP_GITLEAKS_MIN_VERSION" == 8.29.0 ]] || fail_test "gitleaks minimum version mismatch"
 assert_array_contains "base|all|brew|gitleaks|command|gitleaks" "${SETUP_DEPENDENCIES[@]}"

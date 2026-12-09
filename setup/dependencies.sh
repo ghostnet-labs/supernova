@@ -573,6 +573,8 @@ setup_check_dependency() {
       fi
       case "$active_command" in
       "$SETUP_BREW_PREFIX/bin/"*|"$SETUP_BREW_PREFIX/sbin/"*) ;;
+      # Work scope puts setup's own Python environment first on PATH.
+      "${python_command%/python}/python3") ;;
       *)
         SETUP_DEPENDENCY_SEVERITY="warning"
         SETUP_DEPENDENCY_FAILURE="command $check_value resolves to $active_command; expected Homebrew under $SETUP_BREW_PREFIX/bin or $SETUP_BREW_PREFIX/sbin; update PATH or start a new shell"
