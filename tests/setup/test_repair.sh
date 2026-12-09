@@ -103,6 +103,32 @@ assert_contains "$upgrade_output" "fzf upgraded"
 assert_contains "$upgrade_output" "atuin upgraded"
 [[ "$(cat "$upgrade_root/prefix/upgraded")" == $'fzf\natuin' ]] || fail_test "expected only fzf and atuin to be upgraded"
 
+# A formula that links a missing library is reinstalled, and built from source
+# when its Homebrew bottle still links the old library.
+relink_root="$TMP_ROOT/relink"
+mkdir -p "$relink_root"
+printf '%s\n' '#!/bin/sh' 'case "$1" in' \
+  "list) printf 'eza\\njq\\n' ;;" \
+  "--prefix) printf '%s\\n' \"\$RELINK_ROOT\" ;;" \
+  "linkage) for f in eza jq; do printf '==> Checking %s linkage\\n' \"\$f\"; [ -e \"\$RELINK_ROOT/fixed-\$f\" ] || printf 'Missing libraries:\\n  /opt/homebrew/opt/llhttp/lib/libllhttp.9.4.dylib\\n'; done ;;" \
+  "reinstall) printf '%s\\n' \"\$*\" >>\"\$RELINK_ROOT/log\"; if [ \"\$2\" = --build-from-source ]; then touch \"\$RELINK_ROOT/fixed-\$3\"; elif [ \"\$2\" = jq ]; then touch \"\$RELINK_ROOT/fixed-jq\"; fi ;;" \
+  'esac' >"$relink_root/brew"
+chmod +x "$relink_root/brew"
+relink_output="$(RELINK_ROOT="$relink_root" PATH="/usr/bin:/bin" /bin/bash -c '
+  source "$1"
+  test_brew="$2"
+  activate_brew() { BREW_BIN="$test_brew"; SETUP_BREW_BIN="$test_brew"; }
+  setup_resolve_brew() { SETUP_BREW_BIN="$test_brew"; }
+  run_spinner() { printf "%s\n" "$1"; shift; "$@"; }
+  pass() { printf "PASS %s\n" "$1"; }
+  SETUP_BREW_PACKAGES=(eza jq)
+  install_packages
+' _ "$REPAIR" "$relink_root/brew" 2>&1)" || fail_test "relink stage failed: $relink_output"
+assert_contains "$relink_output" "PASS eza built from source"
+assert_contains "$relink_output" "PASS jq reinstalled"
+[[ "$(cat "$relink_root/log")" == $'reinstall eza\nreinstall --build-from-source eza\nreinstall jq' ]] ||
+  fail_test "unexpected reinstalls: $(cat "$relink_root/log")"
+
 # The hooks repair sets core.hooksPath in the checkout, previews in dry-run
 # mode, and is a no-op once configured.
 hooks_repo="$TMP_ROOT/hooks-repo"
