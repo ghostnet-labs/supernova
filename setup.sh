@@ -918,7 +918,8 @@ load_saved_scope() {
   SAVED_JOB=""
   SAVED_WORK_ROOT=""
   [[ -r "$LOCAL_ENV_FILE" ]] || return 0
-  while IFS='=' read -r name value; do
+  # No -r: read undoes the backslash escapes printf %q writes.
+  while IFS='=' read name value; do
     case "$name" in
       WORK_ENV) SAVED_WORK_ENV="$value" ;;
       JOB) SAVED_JOB="$value" ;;
@@ -926,7 +927,7 @@ load_saved_scope() {
     esac
   done < <(
     sed -n -E \
-      "s/^[[:space:]]*(export[[:space:]]+)?(WORK_ENV|JOB|WORK_ROOT)[[:space:]]*=[[:space:]]*[\"']?([^\"'[:space:]]+)[\"']?.*$/\2=\3/p" \
+      "s/^[[:space:]]*(export[[:space:]]+)?(WORK_ENV|JOB|WORK_ROOT)[[:space:]]*=[[:space:]]*[\"']?((\\\\.|[^\\\\\"'[:space:]])+)[\"']?.*$/\2=\3/p" \
       "$LOCAL_ENV_FILE"
   )
 }

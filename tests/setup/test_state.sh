@@ -414,6 +414,10 @@ assert_contains "$no_root_output" "WORK_ENV=true requires WORK_ROOT"
 sed "s|^WORK_ROOT=.*|WORK_ROOT=$TMP_ROOT/absent-overlay|" "$doctor_env_file" >"$TMP_ROOT/absent-root.zsh"
 absent_root_output="$(HOME="$TMP_ROOT" PATH="$doctor_path" TEST_BREW_PREFIX="$brew_prefix" SETUP_LOCAL_ENV_FILE="$TMP_ROOT/absent-root.zsh" run_state 2>&1)" || true
 assert_contains "$absent_root_output" "work overlay checkout is missing: $TMP_ROOT/absent-overlay"
+sed '/^WORK_ROOT=/d' "$doctor_env_file" >"$TMP_ROOT/spaced-root.zsh"
+printf 'WORK_ROOT=%q\n' "$TMP_ROOT/absent over lay" >>"$TMP_ROOT/spaced-root.zsh"
+spaced_root_output="$(HOME="$TMP_ROOT" PATH="$doctor_path" TEST_BREW_PREFIX="$brew_prefix" SETUP_LOCAL_ENV_FILE="$TMP_ROOT/spaced-root.zsh" run_state 2>&1)" || true
+assert_contains "$spaced_root_output" "work overlay checkout is missing: $TMP_ROOT/absent over lay"
 
 cp "$work_root/acme/env.zsh.example" "$work_root/acme/.env.zsh"
 manual_work_output="$(HOME="$TMP_ROOT" PATH="$doctor_path" TEST_BREW_PREFIX="$brew_prefix" SETUP_LOCAL_ENV_FILE="$doctor_env_file" run_state)"

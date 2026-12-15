@@ -34,6 +34,13 @@ PARSE_OUTPUT=""
 SETUP_SOURCE_ONLY=true
 source "$SETUP"
 
+# fix mode writes WORK_ROOT with printf %q; spaces and quotes must round-trip.
+spaced_root="$TMP_ROOT/over lay's \$root"
+printf '%s\n' 'WORK_ENV=true' 'JOB=acme' >"$TMP_ROOT/spaced-root.zsh"
+printf 'WORK_ROOT=%q\n' "$spaced_root" >>"$TMP_ROOT/spaced-root.zsh"
+saved_spaced_root="$(LOCAL_ENV_FILE="$TMP_ROOT/spaced-root.zsh"; load_saved_scope; printf '%s' "$SAVED_WORK_ROOT")"
+assert_equals "$saved_spaced_root" "$spaced_root"
+
 capture_parse() {
   local status=0
   MODE=""
