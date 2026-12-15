@@ -410,7 +410,8 @@ load_local_env_config() {
   local value
 
   [[ -r "$LOCAL_ENV_FILE" ]] || return 0
-  while IFS='=' read -r name value; do
+  # No -r: read undoes the backslash escapes printf %q writes.
+  while IFS='=' read name value; do
     case "$name" in
     WORK_ENV) CONFIG_WORK_ENV="$value" ;;
     JOB) CONFIG_JOB="$value" ;;
@@ -422,7 +423,7 @@ load_local_env_config() {
     esac
   done < <(
     sed -n -E \
-      "s/^[[:space:]]*(export[[:space:]]+)?(WORK_ENV|JOB|WORK_ROOT|SETUP_OS|SETUP_PLATFORM|SETUP_INSTALL_METHOD|SETUP_PYTHON_VENV)[[:space:]]*=[[:space:]]*[\"']?([^\"'[:space:]]+)[\"']?.*$/\2=\3/p" \
+      "s/^[[:space:]]*(export[[:space:]]+)?(WORK_ENV|JOB|WORK_ROOT|SETUP_OS|SETUP_PLATFORM|SETUP_INSTALL_METHOD|SETUP_PYTHON_VENV)[[:space:]]*=[[:space:]]*[\"']?((\\\\.|[^\\\\\"'[:space:]])+)[\"']?.*$/\2=\3/p" \
       "$LOCAL_ENV_FILE"
   )
 }
