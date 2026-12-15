@@ -202,6 +202,12 @@ assert_contains "$external_path_output" "✓  setup-managed PATH directories exi
 assert_contains "$external_path_output" "✓  setup-managed PATH directories are active"
 assert_not_contains "$external_path_output" "$external_missing"
 
+# A managed directory missing from the current PATH needs a new shell, which
+# setup can't do, so it is a manual follow-up rather than a warning.
+inactive_path_output="$(HOME="$TMP_ROOT" PATH="$TMP_ROOT/.local/bin:$brew_prefix/bin:$command_dir:/usr/bin:/bin" TEST_BREW_PREFIX="$brew_prefix" SETUP_LOCAL_ENV_FILE="$doctor_env_file" run_state)" || true
+assert_contains "$inactive_path_output" "•  setup-managed PATH directory is not active: $REPO_DIR/dotfiles/.bin"
+assert_not_contains "$inactive_path_output" "!  setup-managed PATH directory is not active"
+
 missing_managed="$TMP_ROOT/.local/bin"
 rm "$TMP_ROOT/.local/bin/zj-radar"
 rmdir "$missing_managed"

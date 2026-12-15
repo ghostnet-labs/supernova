@@ -479,7 +479,7 @@ check_path_entries() {
     setup_state_complete "setup-managed PATH directories are active"
   else
     for entry in "${absent_entries[@]}"; do
-      setup_state_warn "setup-managed PATH directory is not active: $entry; start a new Zsh session"
+      setup_state_manual "setup-managed PATH directory is not active: $entry; start a new Zsh session"
     done
   fi
   SETUP_STATE_ACTION="paths"
