@@ -848,6 +848,16 @@ render_fix_health() {
     setup_status_pass "No setup issues found"
   fi
 
+  # Findings with a repair id are listed under the repair plan; name the rest
+  # here so a failure with no managed repair is never just a count.
+  for index in "${!SETUP_FINDING_IDS[@]}"; do
+    [[ -z "${SETUP_FINDING_REPAIR_IDS[$index]:-}" ]] || continue
+    case "${SETUP_FINDING_SEVERITIES[$index]}" in
+      fail) setup_status_fail "${SETUP_FINDING_MESSAGES[$index]}" ;;
+      warning) setup_status_warning "${SETUP_FINDING_MESSAGES[$index]}" ;;
+    esac
+  done
+
   if (( MANUAL_FOLLOWUPS > 0 )); then
     setup_status_detail "Manual follow-up:"
     for index in "${!SETUP_FINDING_IDS[@]}"; do

@@ -369,6 +369,28 @@ assert_contains "$manual_check_output" '•  Dependencies — 1 manual follow-up
 assert_contains "$manual_check_output" '[SUMMARY] 0 failure(s), 0 warning(s), 1 manual follow-up(s)'
 assert_count "$manual_check_output" 'external tool must be provided manually' 1
 
+# A failure with no managed repair is named, not just counted.
+norepair_status=0
+norepair_output="$(SETUP_LOCAL_ENV_FILE="$ENV_FILE" /bin/bash -c '
+  SETUP_SOURCE_ONLY=true
+  source "$1"
+  setup_state_scan() {
+    SETUP_FINDING_IDS=(work-dependencies)
+    SETUP_FINDING_AREAS=(Dependencies)
+    SETUP_FINDING_SEVERITIES=(fail)
+    SETUP_FINDING_MESSAGES=("work dependency declarations: overlay load failed")
+    SETUP_FINDING_REPAIR_IDS=("")
+    FAILURES=1
+    WARNINGS=0
+    MANUAL_FOLLOWUPS=0
+    return 1
+  }
+  main --fix --personal --dry-run
+' _ "$SETUP" 2>&1)" || norepair_status=$?
+[[ "$norepair_status" -eq 1 ]] || fail_test "no-repair preview returned $norepair_status"
+assert_count "$norepair_output" 'work dependency declarations: overlay load failed' 1
+assert_contains "$norepair_output" '[SUMMARY] No managed repairs are available; manual action is required.'
+
 # A live non-interactive fix shows one plan and refuses before repair.
 noninteractive_status=0
 noninteractive_output="$(SETUP_LOCAL_ENV_FILE="$ENV_FILE" /bin/bash -c '
