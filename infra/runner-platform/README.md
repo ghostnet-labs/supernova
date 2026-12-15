@@ -2,7 +2,9 @@
 
 A staged ARM64 CI cluster for a 32 GB Apple Silicon host, with conventional
 macOS builds in a separate VM. This directory is independent of the dotfile
-repair entry point. It does not alter current workflow routing.
+repair entry point. Pull requests and pushes stay on hosted runners; only manual
+`ci.yml` dispatches (via `linux_runner`) and `runner-canary.yml` target the ARC
+scale set.
 
 ## Start safely
 
