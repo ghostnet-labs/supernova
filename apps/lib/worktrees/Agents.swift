@@ -8,7 +8,7 @@ enum AgentKind: Hashable {
     var name: String { self == .claude ? "Claude Code" : "Codex" }
     var sessionsCommand: String { self == .claude ? "claude-sessions" : "codex-sessions" }
     /// Tests point this at a stub so they never read real sessions.
-    var overrideVariable: String { self == .claude ? "WORKTREE_MANAGER_CLAUDE_SESSIONS_BIN" : "WORKTREE_MANAGER_SESSIONS_BIN" }
+    var overrideVariable: String { self == .claude ? "AGENT_WORKSPACE_CLAUDE_SESSIONS_BIN" : "AGENT_WORKSPACE_SESSIONS_BIN" }
 
     var command: String? {
         let env = ProcessInfo.processInfo.environment
