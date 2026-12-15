@@ -265,6 +265,8 @@ run_sudo_spinner() {
   local msg="$1"
   shift
 
+  # An active spinner would redraw over the sudo password prompt.
+  [[ "$DRY_RUN" == true ]] || setup_status_clear
   if [[ "$DRY_RUN" != true ]] && ! sudo -v; then
     LAST_SPINNER_FAILURE_OUTPUT="sudo authentication failed"
     return 1
