@@ -34,6 +34,16 @@ if grep -Eq -- '--dependencies-only|--upgrade|show_help\(\)|parse_args\(\)' "$RE
   fail_test "obsolete repair CLI remains in the module"
 fi
 
+sudo_output="$(DRY_RUN=false /bin/bash -c '
+  source "$1"
+  DRY_RUN=false
+  setup_status_clear() { printf "clear\n"; }
+  sudo() { printf "sudo %s\n" "$*"; }
+  run_spinner() { printf "spinner %s\n" "$1"; }
+  run_sudo_spinner "msg" true
+' _ "$REPAIR")"
+assert_in_order "$sudo_output" clear "sudo -v"
+
 dispatch_output="$(HOME="$TMP_ROOT" SETUP_LOCAL_ENV_FILE="$TMP_ROOT/env.zsh" /bin/bash -c '
   source "$1"
   detect_platform() { PLATFORM=ubuntu; }
