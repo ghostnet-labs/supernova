@@ -112,6 +112,57 @@ assert_contains "$changes_conflict_output" "1 conflicted"
 assert_contains "$changes_conflict_output" "UU"
 assert_contains "$changes_conflict_output" "conflict.txt"
 
+# Renames print old -> new, and names print literally even where git quotes them.
+names_repo="$tmp_root/changes-names"
+command git init -q -b main "$names_repo" || fail_test "could not create changes names fixture"
+command git -C "$names_repo" config user.name "Setup Test"
+command git -C "$names_repo" config user.email "setup-test@example.invalid"
+command git -C "$names_repo" config core.quotePath true
+print -r -- "old" >"$names_repo/old.txt"
+print -r -- "menu" >"$names_repo/café menu.txt"
+print -r -- "move" >"$names_repo/déjà vu.txt"
+print -r -- "base" >"$names_repo/naïve clash.txt"
+command git -C "$names_repo" add .
+command git -C "$names_repo" commit -qm "initial"
+command git -C "$names_repo" switch -qc side
+print -r -- "side" >"$names_repo/naïve clash.txt"
+command git -C "$names_repo" commit -qam "side"
+command git -C "$names_repo" switch -q main
+print -r -- "main" >"$names_repo/naïve clash.txt"
+command git -C "$names_repo" commit -qam "main"
+command git -C "$names_repo" merge side >/dev/null 2>&1 || true
+command git -C "$names_repo" mv old.txt new.txt
+command git -C "$names_repo" mv "déjà vu.txt" "über menü.txt"
+print -r -- "edited" >>"$names_repo/café menu.txt"
+print -r -- "new" >"$names_repo/señal ñ.txt"
+names_output="$(cd "$names_repo" >/dev/null && changes 2>&1)" || fail_test "changes names report failed"
+assert_contains "$names_output" $'\n  R.   old.txt -> new.txt\n'
+assert_contains "$names_output" $'\n  R.   déjà vu.txt -> über menü.txt\n'
+assert_contains "$names_output" $'\n  .M   café menu.txt\n'
+assert_contains "$names_output" $'\n  UU   naïve clash.txt\n'
+assert_contains "$names_output" $'\n  ??   señal ñ.txt'
+assert_contains "$names_output" "Changes: 2 staged, 1 unstaged, 1 untracked, 1 conflicted"
+assert_not_contains "$names_output" '\'
+assert_not_contains "$names_output" '"'
+
+# --stat prints names literally in both diff sections.
+stat_names_repo="$tmp_root/changes-stat-names"
+command git init -q -b main "$stat_names_repo" || fail_test "could not create changes stat names fixture"
+command git -C "$stat_names_repo" config user.name "Setup Test"
+command git -C "$stat_names_repo" config user.email "setup-test@example.invalid"
+command git -C "$stat_names_repo" config core.quotePath true
+print -r -- "menu" >"$stat_names_repo/café menu.txt"
+command git -C "$stat_names_repo" add .
+command git -C "$stat_names_repo" commit -qm "initial"
+print -r -- "staged" >>"$stat_names_repo/café menu.txt"
+command git -C "$stat_names_repo" add .
+print -r -- "unstaged" >>"$stat_names_repo/café menu.txt"
+stat_names_output="$(cd "$stat_names_repo" >/dev/null && changes --stat 2>&1)" || fail_test "changes stat names report failed"
+assert_contains "$stat_names_output" $'Staged diff:\n café menu.txt |'
+assert_contains "$stat_names_output" $'Unstaged diff:\n café menu.txt |'
+assert_not_contains "$stat_names_output" '\'
+assert_not_contains "$stat_names_output" '"'
+
 changes_status=0
 changes_error="$(cd "$tmp_root" >/dev/null && changes 2>&1)" || changes_status=$?
 [[ "$changes_status" == 1 ]] || fail_test "changes outside Git returned $changes_status"

@@ -73,18 +73,21 @@ changes() {
     return 1
   }
 
+  # -z keeps paths unquoted and puts a rename's original path in the next field.
   local status_snapshot
-  status_snapshot="$(GIT_OPTIONAL_LOCKS=0 command git -C "$root" status --porcelain=v2 --branch --ahead-behind 2>/dev/null)" || {
+  status_snapshot="$(GIT_OPTIONAL_LOCKS=0 command git -C "$root" status --porcelain=v2 -z --branch --ahead-behind 2>/dev/null)" || {
     print -u2 -r -- "changes: could not inspect the Git worktree"
     return 1
   }
 
   local branch="(detached)" upstream="" oid="" line payload xy file_path
   local -i ahead=0 behind=0 staged=0 unstaged=0 untracked=0 conflicts=0
-  local -i field_index
-  local -a statuses paths
+  local -i field_index record_index
+  local -a statuses paths records
+  records=("${(@0)status_snapshot}")
 
-  while IFS= read -r line; do
+  for (( record_index = 1; record_index <= ${#records}; record_index++ )); do
+    line="${records[$record_index]}"
     case "$line" in
       '# branch.oid '*)
         oid="${line#\# branch.oid }"
@@ -118,7 +121,8 @@ changes() {
         for field_index in {1..8}; do
           payload="${payload#* }"
         done
-        file_path="$payload"
+        (( record_index++ ))
+        file_path="${records[$record_index]} -> $payload"
         statuses+=("$xy")
         paths+=("$file_path")
         [[ "${xy[1]}" != "." ]] && (( staged++ ))
@@ -140,7 +144,7 @@ changes() {
         (( untracked++ ))
         ;;
     esac
-  done <<<"$status_snapshot"
+  done
 
   if [[ "$branch" == "(detached)" && -n "$oid" && "$oid" != "(initial)" ]]; then
     branch="detached at ${oid[1,12]}"
@@ -178,8 +182,8 @@ changes() {
 
   if [[ "$show_stat" == true ]]; then
     local unstaged_stat staged_stat
-    unstaged_stat="$(command git -C "$root" diff --stat -- 2>/dev/null)"
-    staged_stat="$(command git -C "$root" diff --cached --stat -- 2>/dev/null)"
+    unstaged_stat="$(command git -C "$root" -c core.quotePath=false diff --stat -- 2>/dev/null)"
+    staged_stat="$(command git -C "$root" -c core.quotePath=false diff --cached --stat -- 2>/dev/null)"
     if [[ -n "$staged_stat" ]]; then
       print
       print -r -- "Staged diff:"
