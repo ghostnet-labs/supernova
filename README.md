@@ -323,7 +323,8 @@ whose description doesn't answer `What changed` and `Why` in a sentence or two.
 
 `.github/rulesets/main.json` records the ruleset that makes those checks block
 merging. A fork applies it once with an admin account, after the PR format
-workflow is on `main`; AGENTS.md shows how to update or pause it.
+workflow is on `main`; [docs/repository-map.md](docs/repository-map.md#the-main-ruleset)
+shows how to update or pause it.
 
 ```sh
 gh api --method POST repos/OWNER/REPO/rulesets --input .github/rulesets/main.json
