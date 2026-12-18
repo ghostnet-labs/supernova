@@ -635,6 +635,32 @@ check_dependencies() {
   SETUP_STATE_ACTION="dependencies"
 }
 
+# From the macOS 27 SDK on, SwiftUI's @State is a macro whose compiler plugin,
+# libSwiftUIMacros.dylib, ships only with Xcode; with only Command Line Tools,
+# SwiftUI apps fail with "plugin for module 'SwiftUIMacros' not found". Look
+# for the plugin where the Swift driver does by default: the toolchain's, the
+# SDK's and the SDK platform's usr{,/local}/lib/swift/host/plugins. Only quick
+# xcode-select/xcrun queries and file tests; nothing is compiled. Report only:
+# no repair can install Xcode.
+check_swiftui_macros() {
+  local developer_dir sdk_version sdk_path swift_path plugin_root
+
+  [[ "$1" == macos ]] && command -v xcrun >/dev/null 2>&1 || return 0
+  # An unset developer directory would make xcrun offer to install the tools.
+  developer_dir="$(xcode-select -p 2>/dev/null)" && [[ -d "$developer_dir" ]] || return 0
+  sdk_version="$(xcrun --sdk macosx --show-sdk-version 2>/dev/null)" || return 0
+  [[ "${sdk_version%%.*}" =~ ^[0-9]+$ ]] && (( ${sdk_version%%.*} >= 27 )) || return 0
+  setup_state_check "SwiftUIMacros compiler plugin"
+  sdk_path="$(xcrun --sdk macosx --show-sdk-path 2>/dev/null)" || sdk_path=""
+  swift_path="$(xcrun --sdk macosx --find swift 2>/dev/null)" || swift_path=""
+  for plugin_root in "${swift_path%/bin/*}" "${sdk_path:+$sdk_path/usr}" "${sdk_path:+${sdk_path%/SDKs/*}/usr}"; do
+    [[ -n "$plugin_root" ]] || continue
+    [[ -f "$plugin_root/lib/swift/host/plugins/libSwiftUIMacros.dylib" || -f "$plugin_root/local/lib/swift/host/plugins/libSwiftUIMacros.dylib" ]] && return 0
+  done
+  SETUP_STATE_ACTION=""
+  setup_state_warn "SwiftUI @State macro plugin SwiftUIMacros is missing from macOS SDK $sdk_version tools at $developer_dir: it ships only with Xcode, so SwiftUI apps fail with \"plugin for module 'SwiftUIMacros' not found\"; install Xcode and select it with 'sudo xcode-select -s /Applications/Xcode.app', or keep or reinstall Command Line Tools 26"
+}
+
 check_login_shell() {
   local brew_command
   local brew_prefix
@@ -858,6 +884,7 @@ setup_state_scan() {
   SETUP_STATE_ACTION="dependencies"
   check_command brew
   check_dependencies "$SETUP_STATE_PLATFORM"
+  check_swiftui_macros "$SETUP_STATE_PLATFORM"
 
   setup_state_enter_area "Codex"
   SETUP_STATE_ACTION="codex"
