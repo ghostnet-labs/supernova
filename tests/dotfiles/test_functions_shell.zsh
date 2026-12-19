@@ -140,6 +140,12 @@ topcmds_history="$tmp_root/topcmds-history"
   print -r -- 'sudo --user root rg pattern'
   print -r -- '/usr/bin/python3 script.py'
   print -r -- '# ignored comment'
+  # Zsh saves multi-line commands with a backslash before each embedded newline.
+  print -r -- ': 1788451202:0;for x in a b; do\'
+  print -r -- '  echo $x\'
+  print -r -- 'done'
+  print -r -- 'docker run \'
+  print -r -- '  --rm image'
   print
 } >"$topcmds_history"
 
@@ -149,6 +155,11 @@ topcmds_first_row="$(print -r -- "$topcmds_output" | command sed -n '2p')"
 assert_contains "$topcmds_first_row" "4"
 assert_contains "$topcmds_first_row" "git"
 assert_not_contains "$topcmds_output" "sudo"
+assert_contains "$topcmds_output" "for"
+assert_contains "$topcmds_output" "docker"
+assert_not_contains "$topcmds_output" "done"
+assert_not_contains "$topcmds_output" "echo"
+assert_not_contains "$topcmds_output" "--rm"
 
 topcmds_limited="$(HISTFILE="$topcmds_history" topcmds 2)" || fail_test "topcmds limited report failed"
 (( $(print -r -- "$topcmds_limited" | command wc -l) == 3 )) || fail_test "topcmds did not honor its limit"
