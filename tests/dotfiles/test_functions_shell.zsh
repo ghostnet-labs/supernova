@@ -359,6 +359,12 @@ when_iso="$(TZ=UTC _WHEN_NOW_EPOCH=1788467400 when 2026-09-03T18:30:00Z)" || fai
 when_abbreviation="$(TZ=UTC _WHEN_NOW_EPOCH=1788467400 when "2026-09-03 12:30 MDT")" || fail_test "when timezone abbreviation conversion failed"
 [[ "$when_abbreviation" == "$when_epoch" ]] || fail_test "when timezone abbreviation differs from epoch"
 
+when_rfc2822="$(TZ=UTC _WHEN_NOW_EPOCH=1788467400 when "Thu, 03 Sep 2026 18:30:00 GMT")" || fail_test "when RFC 2822 conversion failed"
+[[ "$when_rfc2822" == "$when_epoch" ]] || fail_test "when RFC 2822 conversion differs from epoch"
+# 2026-12-07 15:00:00 UTC is epoch 1796655600.
+when_rfc2822_est="$(TZ=UTC _WHEN_NOW_EPOCH=1788467400 when "Mon, 07 Dec 2026 10:00:00 EST")" || fail_test "when RFC 2822 EST conversion failed"
+[[ "$when_rfc2822_est" == "$(TZ=UTC _WHEN_NOW_EPOCH=1788467400 when 1796655600)" ]] || fail_test "when RFC 2822 EST conversion differs from epoch"
+
 when_mountain="$(TZ=UTC _WHEN_NOW_EPOCH=1788467400 when "2026-09-03 12:30")" || fail_test "when implicit Mountain conversion failed"
 [[ "$when_mountain" == "$when_epoch" ]] || fail_test "when implicit Mountain time differs from epoch"
 

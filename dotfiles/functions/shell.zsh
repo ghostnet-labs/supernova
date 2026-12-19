@@ -932,7 +932,10 @@ def parse_time(text):
     timezone_match = re.fullmatch(r"(.+?)\s+([A-Za-z]{2,4})", text)
     if timezone_match and timezone_match.group(2).upper() in TIMEZONES:
         date_text, abbreviation = timezone_match.groups()
-        parsed = datetime.fromisoformat(date_text)
+        try:
+            parsed = datetime.fromisoformat(date_text)
+        except ValueError:
+            return as_timestamp(parsedate_to_datetime(text))
         offset = timedelta(hours=TIMEZONES[abbreviation.upper()])
         return as_timestamp(parsed.replace(tzinfo=timezone(offset)))
 
