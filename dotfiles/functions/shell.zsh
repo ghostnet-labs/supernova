@@ -498,6 +498,12 @@ topcmds() {
       {
         line = $0
         sub(/\r$/, "", line)
+        # A trailing backslash means the next line continues this entry.
+        continued = continuation
+        continuation = line ~ /\\$/
+        if (continued) {
+          next
+        }
         sub(/^: [0-9]+:[0-9]+;/, "", line)
         sub(/^[[:space:]]+/, "", line)
         if (line == "" || line ~ /^#/) {
