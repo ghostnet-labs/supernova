@@ -160,4 +160,38 @@ setup_failure_output="$(BOOTSTRAP_DESTINATION="$setup_checkout" FAKE_SETUP_STATU
 [[ "$setup_failure_status" -ne 0 ]] || fail_test "a setup failure unexpectedly passed"
 assert_contains "$setup_failure_output" "Rerun it with: cd $setup_checkout && ./setup.sh --fix --personal"
 
+# orchy is offered once, only on a Mac that can run it and doesn't have it.
+# Only a yes downloads it, and a failed install says how to retry.
+orchy_home="$TMP_ROOT/orchy-home"
+mkdir "$orchy_home"
+offer_orchy() {
+  HOME="$orchy_home" in_bootstrap '
+    OSTYPE="$2"; arch="$3"; macos="$4"
+    uname() { printf "%s\n" "$arch"; }
+    sw_vers() { printf "%s\n" "$macos"; }
+    curl() { printf "printf \"installer ran\\n\"; exit %s\n" "${FAKE_ORCHY_STATUS:-0}"; return "${FAKE_CURL_STATUS:-0}"; }
+    export -f curl
+    bootstrap_offer_orchy <<<"$1"' "$@" 2>&1
+}
+for answer in "" n; do
+  orchy_output="$(offer_orchy "$answer" darwin25 arm64 14.0)" || fail_test "declining orchy failed"
+  assert_contains "$orchy_output" 'Install orchy? [y/N]'
+  assert_contains "$orchy_output" 'Skipped. To install it later, run: curl -fsSL https://raw.githubusercontent.com/ghostnet-labs/orchy/main/bootstrap.sh | bash'
+  assert_not_contains "$orchy_output" 'installer ran'
+done
+orchy_output="$(offer_orchy y darwin25 arm64 27.0)" || fail_test "a good orchy install was reported as failed"
+assert_contains "$orchy_output" 'installer ran'
+orchy_output="$(FAKE_ORCHY_STATUS=1 offer_orchy y darwin25 arm64 27.0)" && fail_test "a failed orchy install passed"
+assert_contains "$orchy_output" 'Try again with: curl'
+orchy_output="$(FAKE_CURL_STATUS=22 offer_orchy y darwin25 arm64 27.0)" && fail_test "a failed orchy download passed"
+assert_contains "$orchy_output" 'orchy was not installed'
+for unsupported in "linux-gnu aarch64 0" "darwin25 x86_64 15.0" "darwin22 arm64 13.6"; do
+  read -r os arch macos <<<"$unsupported"
+  [[ -z "$(offer_orchy y "$os" "$arch" "$macos")" ]] || fail_test "orchy was offered on $unsupported"
+done
+mkdir -p "$orchy_home/.local/bin"
+touch "$orchy_home/.local/bin/orchy"
+chmod +x "$orchy_home/.local/bin/orchy"
+[[ -z "$(offer_orchy y darwin25 arm64 27.0)" ]] || fail_test "orchy was offered where it is already installed"
+
 printf '[PASS] bootstrap regression checks\n'

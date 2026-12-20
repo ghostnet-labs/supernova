@@ -19,7 +19,8 @@ Description:
   ./setup.sh --fix in it. It clones over SSH when a GitHub key works, and
   otherwise read-only over HTTPS. It asks for Personal or Work scope; Work
   also asks for the work overlay checkout (a path, or a Git URL to clone next
-  to this checkout) and the job. Bootstrap itself installs no packages.
+  to this checkout) and the job. Bootstrap itself installs no packages. On a
+  Mac that can run orchy, it ends by offering to install it; Enter means no.
 
 Options:
   -h, --help  Show this help menu and exit without changing the machine.
@@ -166,6 +167,28 @@ bootstrap_run_setup() {
   printf '✓  Done. Open a new terminal window to start the configured shell.\n'
 }
 
+# Offer orchy once, on a Mac that can run it and doesn't have it. It is asked
+# here because setup.sh --fix is rerun and would ask again after every no.
+bootstrap_offer_orchy() {
+  local response install='curl -fsSL https://raw.githubusercontent.com/ghostnet-labs/orchy/main/bootstrap.sh | bash'
+
+  [[ "${OSTYPE:-}" == darwin* && "$(uname -m)" == arm64 ]] || return 0
+  (($(sw_vers -productVersion | cut -d. -f1) >= 14)) || return 0
+  [[ ! -x "$HOME/.local/bin/orchy" ]] || return 0
+
+  printf '\n•  Optional: orchy runs crews of AI agents that work with you in rooms.\n'
+  printf '   It runs in the background and needs an Anthropic API key, which is billed separately.\n'
+  printf 'Install orchy? [y/N] '
+  IFS= read -r response || response=""
+  case "$response" in
+    y|Y|yes|Yes|YES) ;;
+    *) printf '•  Skipped. To install it later, run: %s\n' "$install"; return 0 ;;
+  esac
+  # The configured shell has ~/.local/bin on PATH; this one may not yet.
+  PATH="$HOME/.local/bin:$PATH" /bin/bash -o pipefail -c "$install" ||
+    bootstrap_fail "orchy was not installed; the rest of setup is done." "Try again with: $install"
+}
+
 bootstrap_main() {
   case "$#:${1:-}" in
     1:-h|1:--help) bootstrap_usage; return 0 ;;
@@ -177,7 +200,8 @@ bootstrap_main() {
   bootstrap_check_prerequisites || return 1
   bootstrap_clone || return 1
   bootstrap_select_scope || return 1
-  bootstrap_run_setup
+  bootstrap_run_setup || return 1
+  bootstrap_offer_orchy
 }
 
 if [[ "${BOOTSTRAP_SOURCE_ONLY:-false}" != true ]]; then
