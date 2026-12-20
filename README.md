@@ -45,6 +45,10 @@ happen before the repository is on the machine, then hands off to setup:
    (a path, or a Git URL to clone next to this checkout) and the job name.
 4. It runs `./setup.sh --fix` with that scope, which installs everything else.
    Open a new terminal window afterwards to start the configured shell.
+5. On a Mac with Apple silicon and macOS 14 or later, it offers to install
+   [orchy](https://github.com/ghostnet-labs/orchy), which runs crews of AI
+   agents and needs an Anthropic API key. Pressing Enter skips it. Setup
+   doesn't manage orchy afterwards; `orchy --install` updates it.
 
 In a fork, set `BOOTSTRAP_OWNER` (and `BOOTSTRAP_REPOSITORY` if you renamed it)
 before running bootstrap, for example
@@ -388,7 +392,8 @@ hand:
   the `dotfiles/git/work.config` link, and the overlay's `JOB/.env.zsh`.
 
 Bootstrap itself only clones the checkout (and the overlay, if you gave it a
-Git URL); everything listed above comes from `./setup.sh --fix`.
+Git URL), and installs orchy if you said yes; everything listed above comes
+from `./setup.sh --fix`.
 
 `./setup.sh --check` warns about dangling links and counts the `~/.config`
 backups. Setup never removes backups, so delete them yourself once you are
