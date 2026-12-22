@@ -8,12 +8,14 @@ usage() {
 
 Description:
   Publish main as the next vX.Y.Z release, which every machine with
-  supernova-update then installs. Run this on the Mac that goes first
-  (supernova-update --install --first). Nothing is published unless:
+  supernova-update installs at 5:00. Nothing is published unless:
     - main has a change that reaches a machine, so not only docs, tests or CI
     - all its checks passed on GitHub
-    - this Mac runs the last release, and its last update went well
+    - the last update of this Mac went well
     - rehearse-release.sh passes with it, which takes about 11 minutes
+
+  After a release that broke this Mac, the one that fixes it is made by hand, with
+  gh release create.
 
   The result shows as a notification when a release was published or stopped, and
   as "releases" in supernova-update on every machine that shares its results.
@@ -76,7 +78,7 @@ nothing_new() {
 }
 
 publish() {
-  local last sha next result version message runs failed url
+  local last sha next result message runs failed url
   mkdir -p "$state_dir"
   setup_status_section "publish-release $(date '+%Y-%m-%d %H:%M')"
   fetch || { report failed "" "Not published: GitHub could not be reached"; return 1; }
@@ -85,14 +87,11 @@ publish() {
   next="${last%.*}.$((${last##*.} + 1))"
   if nothing_new "$last" "$sha"; then report ok "$last" "Nothing new since $last"; return; fi
 
-  IFS=$'\t' read -r _ result version _ message <"$state_dir/last" ||
+  IFS=$'\t' read -r _ result _ _ message <"$state_dir/last" ||
     { report failed "$last" "Not published: supernova-update has never run here"; return 1; }
   if [[ "$result" != ok ]]; then
     report failed "$last" "Not published: the last update of this machine failed: $message"
     return 1
-  elif [[ "$version" != "$last" && "$version" != "$last"-* ]]; then
-    report ok "$last" "Waiting until this machine runs $last"
-    return
   fi
 
   runs="$(cd "$repo_dir" && gh run list --commit "$sha" --json workflowName,status,conclusion \

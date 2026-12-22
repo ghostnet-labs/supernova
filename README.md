@@ -465,13 +465,18 @@ machines update:
 ```
 
 It publishes only when `main` has a change that reaches a machine, all checks
-passed, this machine runs the last release without problems, and a rehearsal
-passes. The rehearsal needs [Tart](https://tart.run): it updates a new virtual
-Mac from the last release to the next one and shows what breaks. `supernova-update`
-shows the last result as `releases`. Nobody reads a change between its merge and
-the release, and the rehearsal covers neither Linux nor a work overlay.
+passed, the last update of this Mac went well, and a rehearsal passes. The
+rehearsal needs [Tart](https://tart.run): it updates a new virtual Mac from the
+last release to the next one and shows what breaks. `supernova-update` shows the
+last result as `releases`. Nobody reads a change between its merge and the
+release, all machines take it the same night, and the rehearsal covers neither
+Linux nor a work overlay.
 
-To make one yourself, for example with notes of your own:
+For a release right after a merge, run it with `--now`, and then
+`supernova-update --now` on the machine that needs it.
+
+To make one yourself, for example with notes of your own, or to fix a release that
+broke this Mac:
 
 ```sh
 .github/scripts/rehearse-release.sh v0.2.0

@@ -115,13 +115,8 @@ assert_contains "$(cat "$CALLS")" "gh release create v0.1.10 --target $sha --tit
 assert_equals "$(git -C "$tmp/reports" log -1 --format=%s machines/releases | cut -f 1-3)" $'releases\tok\tv0.1.10'
 [[ "$(uname -s)" != Darwin ]] || assert_contains "$(cat "$CALLS")" 'osascript'
 
-# The next one waits until this machine runs the last one. A checkout that was
-# pulled further has it too.
+# The next one doesn't wait until this machine has installed the last one.
 change apps/one
-publish 0
-assert_contains "$output" 'Waiting until this machine runs v0.1.10'
-assert_unpublished
-updated ok v0.1.10-1-gabcdef0
 publish 0
 assert_contains "$output" 'Published v0.1.11'
 
