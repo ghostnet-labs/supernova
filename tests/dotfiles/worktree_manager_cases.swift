@@ -143,6 +143,18 @@ struct WorktreeManagerCases {
         let skipped = await PullRequestClient.lookup([PullRequestQuery(repositoryRoot: repo, heads: ["main": "main"]),
                                                       PullRequestQuery(repositoryRoot: root + "/missing", heads: ["main": "main"])])
         try check(skipped.pulls.isEmpty && skipped.error == nil, "repositories not on github.com must be skipped without asking gh")
+        // supernova's gh picks the account for the repository; the plain gh only knows the active one.
+        let setupBin = root + "/setup/dotfiles/.bin", plainBin = root + "/plain-bin"
+        for (folder, script) in [(setupBin, "#!/bin/sh\n[ \"$1 $2\" = \"--token-for acme/rocket\" ] && echo acme-token\n"),
+                                 (plainBin, "#!/bin/sh\n[ \"$1 $2\" = \"auth token\" ] && echo active-token\n")] {
+            try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+            try script.write(toFile: folder + "/gh", atomically: true, encoding: .utf8)
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder + "/gh")
+        }
+        let environment = ["SETUP_DIR": root + "/setup", "PATH": plainBin]
+        try check(PullRequestClient.readToken(for: "acme/rocket", environment: environment) == "acme-token", "the token is the repository's account's")
+        try check(PullRequestClient.readToken(for: "other/tool", environment: environment) == "active-token",
+                  "without an answer from supernova's gh, the active account's token is used")
         try pullRequestCases()
         try pullRequestWordingCases()
         try pullRequestSelectionCases(repo: repo)
