@@ -11,6 +11,8 @@ trap 'rm -rf -- "$tmp"' EXIT
 mkdir "$tmp/bin"
 printf '#!/bin/sh\necho "defaults $*"\nexit "${FAKE_DEFAULTS:-0}"\n' >"$tmp/bin/defaults"
 printf '#!/bin/sh\necho "killall $*"\n' >"$tmp/bin/killall"
+printf '#!/bin/sh\necho "hidutil $*" >&2\n' >"$tmp/bin/hidutil"
+printf '#!/bin/sh\nexit "${FAKE_OSASCRIPT:-0}"\n' >"$tmp/bin/osascript"
 chmod +x "$tmp/bin"/*
 # offer OSTYPE ANSWER
 offer() {
@@ -28,6 +30,11 @@ assert_contains "$output" 'defaults write NSGlobalDomain InitialKeyRepeat -int 1
 assert_contains "$output" 'defaults write NSGlobalDomain KeyRepeat -int 2'
 assert_contains "$output" 'defaults write com.apple.dock autohide -bool true'
 assert_contains "$output" 'killall Dock'
+assert_contains "$output" 'hidutil property --set {"HIDInitialKeyRepeat":250000000,"HIDKeyRepeat":33333333}'
+assert_contains "$output" 'Mac settings applied'
+assert_not_contains "$output" 'Log out'
+output="$(FAKE_OSASCRIPT=1 offer darwin27 y)" || fail_test "settings that need a new login failed"
+assert_contains "$output" 'Mac settings saved. Log out and back in to use all of them.'
 output="$(FAKE_DEFAULTS=1 offer darwin27 y)" && fail_test "a setting that failed passed"
 assert_not_contains "$output" 'applied'
 
