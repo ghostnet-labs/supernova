@@ -18,6 +18,7 @@ These apply in every project. A repository's own `CLAUDE.md` or `AGENTS.md`, and
 ## Working
 
 - When something fails, fix it and carry on, then report what broke and what you did. Still confirm before anything destructive or outward-facing beyond the task.
-- Commit each finished change as soon as it's tested, without asking. This doesn't cover pushing, pull requests or publishing.
+- Commit each finished change as soon as it's tested, without asking.
+- In my own repositories, push, open and merge routine pull requests without asking, once every check passes. Ask first for releases, bypassing a rule, deletions and settings, and before pushing anywhere else.
 - Turn on rebase auto-merge for every pull request you open.
 - When a better tool would replace a workaround, ask the user to install it. Never install anything system-wide without a yes.
