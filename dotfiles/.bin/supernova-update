@@ -1,0 +1,375 @@
+#!/usr/bin/env bash
+# toolbox: setup update | Keep this machine on the newest supernova release.
+# toolbox-args: [--status|--now|--install [--report URL]|--uninstall]
+# toolbox-example: supernova-update
+# toolbox-example: supernova-update --now
+# Move this checkout to the newest release, apply it, and go back if it breaks.
+set -euo pipefail
+
+usage() {
+  printf '%s\n' 'Usage:
+  supernova-update [ACTION]
+
+Description:
+  Keep this machine on the newest supernova release: the newest vX.Y.Z tag on
+  main, or main itself in a checkout with no such tags. An update moves the
+  checkout there, runs ./setup.sh --fix, and compares ./setup.sh --check with
+  the result from before. If more checks fail, it goes back to the previous
+  version; otherwise it rebuilds the macOS apps whose source changed. A work
+  overlay is updated the same way.
+
+  It never moves a checkout backwards, and leaves one alone that has uncommitted
+  changes, is on another branch, or has commits of its own. Codex and Claude
+  settings changed on this machine stay, unless the release changes those files.
+
+Options:
+  --status      Show this machine'\''s last update, or every machine'\''s with a
+                report repository (default).
+  --now         Update now. In a terminal, setup asks before it repairs and can
+                ask for your password; otherwise it runs unattended, and a
+                release that needs your password is not kept.
+  --install     Update every night at 5:00, or once the machine is awake again.
+  --report URL  With --install, also record each result in this Git repository,
+                as a machines/NAME branch. Use a private one: results name the
+                machine and what failed.
+  --uninstall   Stop the nightly update.
+  -h, --help    Show this help message and exit.
+
+Examples:
+  supernova-update
+  supernova-update --now
+  supernova-update --install
+  supernova-update --install --report git@github.com:you/machines.git
+
+Environment:
+  SETUP_LOCAL_ENV_FILE  Override the saved local setup configuration.'
+}
+
+repo_dir="$(cd -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../.." && pwd)"
+readonly repo_dir
+readonly state_dir="$repo_dir/.local/update"
+readonly pending="$state_dir/pending"
+readonly reports="$state_dir/reports.git"
+readonly label="local.supernova-update"
+readonly agent_plist="$HOME/Library/LaunchAgents/$label.plist"
+readonly units_dir="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
+source "$repo_dir/setup/status_output.sh"
+
+machine="$(scutil --get LocalHostName 2>/dev/null || uname -n)"
+machine="${machine%%.*}"
+readonly machine
+
+# Checkouts with a newer version, and the version each one goes to.
+dirs=() targets=()
+# Why a checkout was left alone.
+problems=()
+rebuild_apps=false
+reported=false
+
+is_macos() { [[ "$(uname -s)" == Darwin ]]; }
+version_of() { git -C "$1" describe --tags --always; }
+report_remote() { git -C "$repo_dir" config --local supernova.reportRemote; }
+join() { local text; text="$(printf '%s; ' "$@")"; printf '%s' "${text%; }"; }
+
+# Right after waking, a machine may not be online yet. Without --force, a release
+# published again under the same tag would make every later fetch fail.
+fetch() {
+  local delay
+  for delay in 5 15 60 0; do
+    git -C "$1" fetch -q --tags --force origin main && return 0
+    sleep "$delay"
+  done
+  return 1
+}
+
+# Tags aren't protected the way main is, so only a tag on main counts.
+newest_version() {
+  local tag
+  tag="$(git -C "$1" tag --list 'v[0-9]*' --merged origin/main --sort=-v:refname | awk '!/-/ && !found++')"
+  printf '%s\n' "${tag:-origin/main}"
+}
+
+# Queue a checkout that has a newer version. Fails, saying why in problems, for
+# one that must be left alone.
+plan_checkout() {
+  local dir="$1" name="${1##*/}" target changed
+  changed="$(git -C "$dir" status --porcelain --untracked-files=no | head -n 1)"
+  if [[ "$(git -C "$dir" branch --show-current)" != main ]]; then
+    problems+=("$name is not on main")
+  elif [[ -n "$changed" ]]; then
+    problems+=("$name has uncommitted changes (${changed:3})")
+  elif ! fetch "$dir"; then
+    problems+=("$name could not be fetched")
+  else
+    target="$(newest_version "$dir")"
+    git -C "$dir" merge-base --is-ancestor "$target" HEAD && return 0
+    if git -C "$dir" merge-base --is-ancestor HEAD "$target"; then
+      dirs+=("$dir") targets+=("$target")
+      return 0
+    fi
+    problems+=("$name has commits that are not in $target")
+  fi
+  return 1
+}
+
+# Return each checkout an unfinished update moved to where it was, unless it has
+# moved again since. $pending lists them, so this also works after a shutdown.
+go_back() {
+  local dir old new
+  [[ -f "$pending" ]] || return 0
+  while IFS=$'\t' read -r dir old new; do
+    [[ "$(git -C "$dir" rev-parse HEAD)" == "$new" ]] || continue
+    git -C "$dir" reset -q --keep "$old" ||
+      { report failed "${dir##*/} could not go back to $(git -C "$dir" describe --tags --always "$old")"; exit 1; }
+  done <"$pending"
+  rm -f -- "$pending"
+}
+
+# Save what --check prints and print its number of failures. A check that can't
+# finish counts as more than any other.
+count_failures() {
+  local count
+  "$repo_dir/setup.sh" --check >"$1" 2>&1 </dev/null || true
+  count="$(sed -n 's/^\[SUMMARY\] \([0-9]*\) failure(s).*/\1/p' "$1")"
+  printf '%s\n' "${count:-999}"
+}
+
+# Print the settings repairs to skip: a release that leaves the tracked file as
+# it was has nothing to add, and the repair would only undo changes made in the app.
+unchanged_settings() {
+  local base
+  base="$(awk -F '\t' -v dir="$repo_dir" '$1 == dir { print $2 }' "$pending")"
+  git -C "$repo_dir" diff --quiet "${base:-HEAD}" HEAD -- dotfiles/codex/config.toml && printf 'codex '
+  git -C "$repo_dir" diff --quiet "${base:-HEAD}" HEAD -- dotfiles/.claude/settings.managed.json && printf 'claude '
+  return 0
+}
+
+# Keep the last result here, and in the report repository when there is one.
+report() {
+  local result="$1" message="$2" remote line commit
+  reported=true
+  line="$(printf '%s\t%s\t%s\t%s\t%s' "$machine" "$result" "$(version_of "$repo_dir")" "$(date '+%Y-%m-%d %H:%M')" "$message")"
+  printf '%s\n' "$line" >"$state_dir/last"
+  if [[ "$result" == ok ]]; then setup_status_pass "$message"; else setup_status_fail "$message"; fi
+  if [[ "$result" != ok && ! -t 1 ]] && is_macos; then
+    osascript -e 'on run argv' -e 'display notification (item 1 of argv) with title "supernova-update"' \
+      -e 'end run' "$message" >/dev/null 2>&1 || true
+  fi
+  remote="$(report_remote)" || return 0
+  # One empty commit per machine, replaced each time: no files, history or conflicts.
+  git init -q --bare "$reports"
+  commit="$(GIT_AUTHOR_NAME=supernova-update GIT_AUTHOR_EMAIL=supernova-update@localhost \
+    GIT_COMMITTER_NAME=supernova-update GIT_COMMITTER_EMAIL=supernova-update@localhost \
+    git -C "$reports" commit-tree "$(git -C "$reports" hash-object -w -t tree /dev/null)" -m "$line")"
+  git -C "$reports" push -q --force "$remote" "$commit:refs/heads/machines/$machine" ||
+    setup_status_warning "The result could not be sent to $remote"
+}
+
+# Rebuild apps last, so an update that goes back never touched them. A failed
+# build leaves the old copy running, and the next run tries again.
+finish() {
+  if [[ "$rebuild_apps" == true ]] && is_macos; then
+    "$repo_dir/dotfiles/.bin/reinstall-apps" --stale || problems+=("an app did not rebuild (reinstall-apps --stale)")
+  fi
+  if ((${#problems[@]} == 0)); then report ok "$1"; return 0; fi
+  report failed "$1, but $(join "${problems[@]}")"
+  return 1
+}
+
+update() {
+  local i before after skip reason versions=() mode=(--fix --unattended)
+  [[ -t 0 && -t 1 ]] && mode=(--fix)
+
+  if ((${#dirs[@]} == 0 && ${#problems[@]} > 0)); then
+    report failed "Not updated: $(join "${problems[@]}")"
+    return 1
+  elif ((${#dirs[@]} == 0)); then
+    finish "Nothing newer"
+    return
+  fi
+
+  before="$(count_failures "$state_dir/check-before")"
+  for i in "${!dirs[@]}"; do
+    printf '%s\t%s\t%s\n' "${dirs[i]}" "$(git -C "${dirs[i]}" rev-parse HEAD)" \
+      "$(git -C "${dirs[i]}" rev-parse "${targets[i]}^{commit}")"
+  done >"$pending"
+  for i in "${!dirs[@]}"; do
+    if ! git -C "${dirs[i]}" merge -q --ff-only "${targets[i]}"; then
+      go_back
+      report failed "Not updated: ${dirs[i]##*/} could not move to ${targets[i]}"
+      return 1
+    fi
+    versions+=("${dirs[i]##*/} $(version_of "${dirs[i]}")")
+  done
+
+  skip="$(unchanged_settings)"
+  SETUP_FIX_SKIP="$skip" "$repo_dir/setup.sh" "${mode[@]}" || true
+  after="$(count_failures "$state_dir/check-after")"
+  if ((after > before)); then
+    # grep finds nothing when the check printed nothing.
+    reason="$(grep -Fvxf "$state_dir/check-before" "$state_dir/check-after" | sed -n 's/^   //p' | head -n 1)" || true
+    go_back
+    SETUP_FIX_SKIP="$skip" "$repo_dir/setup.sh" --fix --unattended || true
+    report failed "Went back from $(join "${versions[@]}"): ${reason:-setup.sh --check failed}. To retry, run supernova-update --now in a terminal"
+    return 1
+  fi
+  rm -f -- "$pending"
+  finish "Updated to $(join "${versions[@]}")"
+}
+
+on_exit() {
+  [[ "$reported" == true ]] || report failed "The update stopped early; the next run undoes it and tries again" || true
+  rm -rf -- "$state_dir/lock"
+}
+
+run_update() {
+  local env_file="${SETUP_LOCAL_ENV_FILE:-$repo_dir/.local/.env.zsh}"
+  mkdir -p "$state_dir"
+  if ! mkdir "$state_dir/lock" 2>/dev/null && kill -0 "$(cat "$state_dir/lock/pid" 2>/dev/null)" 2>/dev/null; then
+    setup_status_fail "Another update is running"
+    return 1
+  fi
+  printf '%s\n' "$$" >"$state_dir/lock/pid"
+  trap on_exit EXIT
+  setup_status_section "supernova-update $(date '+%Y-%m-%d %H:%M')"
+
+  # launchd and systemd start this without the shell's PATH or work overlay.
+  export PATH="$repo_dir/dotfiles/.bin:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/home/linuxbrew/.linuxbrew/bin:$PATH"
+  unset WORK_ENV JOB WORK_ROOT
+  # shellcheck disable=SC1090
+  [[ ! -r "$env_file" ]] || source "$env_file"
+  export JOB WORK_ROOT
+
+  go_back
+  plan_checkout "$repo_dir" && rebuild_apps=true
+  # Without WORK_ROOT, reinstall-apps leaves the overlay's apps alone too.
+  [[ "${WORK_ENV:-false}" == true ]] || unset WORK_ROOT
+  [[ -z "${WORK_ROOT:-}" ]] || plan_checkout "$WORK_ROOT" || unset WORK_ROOT
+  update
+}
+
+show_status() {
+  local remote lines="" name result version when message row
+  if remote="$(report_remote)"; then
+    git init -q --bare "$reports"
+    git -C "$reports" fetch -q --prune "$remote" '+refs/heads/machines/*:refs/heads/machines/*' ||
+      setup_status_warning "$remote could not be read; these results may be old"
+    lines="$(git -C "$reports" for-each-ref --format='%(contents:subject)' refs/heads/machines)"
+  elif [[ -r "$state_dir/last" ]]; then
+    lines="$(cat "$state_dir/last")"
+  fi
+  while IFS=$'\t' read -r name result version when message; do
+    [[ -n "$name" ]] || continue
+    row="$(printf '%-20s %-20s %s  %s' "$name" "$version" "$when" "$message")"
+    if [[ "$result" == ok ]]; then setup_status_pass "$row"; else setup_status_fail "$row"; fi
+  done <<<"$lines"
+  if [[ -f "$agent_plist" || -f "$units_dir/supernova-update.timer" ]]; then
+    setup_status_info "$machine is on $(version_of "$repo_dir") and updates every night at 5:00"
+  else
+    setup_status_info "$machine is on $(version_of "$repo_dir") and doesn't update by itself; supernova-update --install turns that on"
+  fi
+}
+
+stop_agent() {
+  local domain _
+  domain="gui/$(id -u)"
+  launchctl bootout "$domain/$label" 2>/dev/null || return 0
+  # bootout returns before launchd has removed the job.
+  for _ in {1..100}; do
+    launchctl print "$domain/$label" >/dev/null 2>&1 || return 0
+    sleep 0.1
+  done
+}
+
+xml_escape() { sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g' <<<"$1"; }
+
+install_agent() {
+  mkdir -p "${agent_plist%/*}"
+  printf '%s\n' "<?xml version=\"1.0\" encoding=\"UTF-8\"?>
+<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">
+<plist version=\"1.0\">
+<dict>
+	<key>Label</key>
+	<string>$label</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>$(xml_escape "$repo_dir/dotfiles/.bin/supernova-update")</string>
+		<string>--now</string>
+	</array>
+	<key>StartCalendarInterval</key>
+	<dict>
+		<key>Hour</key>
+		<integer>5</integer>
+		<key>Minute</key>
+		<integer>0</integer>
+	</dict>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>StandardOutPath</key>
+	<string>$(xml_escape "$state_dir/update.log")</string>
+	<key>StandardErrorPath</key>
+	<string>$(xml_escape "$state_dir/update.log")</string>
+</dict>
+</plist>" >"$agent_plist"
+  plutil -lint "$agent_plist" >/dev/null
+  stop_agent
+  launchctl bootstrap "gui/$(id -u)" "$agent_plist"
+}
+
+install_timer() {
+  mkdir -p "$units_dir"
+  printf '%s\n' '[Unit]' 'Description=Update supernova to its newest release' '' \
+    '[Service]' 'Type=oneshot' "ExecStart=\"$repo_dir/dotfiles/.bin/supernova-update\" --now" \
+    >"$units_dir/supernova-update.service"
+  printf '%s\n' '[Unit]' 'Description=Update supernova every night' '' \
+    '[Timer]' 'OnCalendar=*-*-* 05:00' 'Persistent=true' '' \
+    '[Install]' 'WantedBy=timers.target' >"$units_dir/supernova-update.timer"
+  systemctl --user daemon-reload
+  systemctl --user enable --now supernova-update.timer
+  [[ -e "/var/lib/systemd/linger/$(id -un)" ]] || loginctl enable-linger 2>/dev/null ||
+    setup_status_warning "Updates run only while you're logged in; to change that, run: sudo loginctl enable-linger $(id -un)"
+}
+
+install() {
+  if [[ -n "$1" ]]; then
+    git ls-remote "$1" >/dev/null || { setup_status_fail "Can't read the report repository $1"; return 1; }
+    git -C "$repo_dir" config --local supernova.reportRemote "$1"
+  fi
+  mkdir -p "$state_dir"
+  if is_macos; then install_agent; else install_timer; fi
+  setup_status_pass "This machine updates every night at 5:00"
+}
+
+uninstall() {
+  if is_macos; then
+    stop_agent
+    rm -f -- "$agent_plist"
+  else
+    systemctl --user disable --now supernova-update.timer 2>/dev/null || true
+    rm -f -- "$units_dir/supernova-update.timer" "$units_dir/supernova-update.service"
+    systemctl --user daemon-reload
+  fi
+  setup_status_pass "This machine no longer updates by itself"
+}
+
+# One function, read whole before it runs: an update replaces this file.
+main() {
+  local action="${1:---status}" report_url=""
+  if [[ "$action" == --install && $# -eq 3 && "$2" == --report && -n "$3" ]]; then
+    report_url="$3"
+  elif (($# > 1)); then
+    usage >&2
+    return 2
+  fi
+  case "$action" in
+    -h | --help) usage ;;
+    --status) show_status ;;
+    --now) run_update ;;
+    --install) install "$report_url" ;;
+    --uninstall) uninstall ;;
+    *) printf 'error: unknown option: %s\n' "$action" >&2; usage >&2; return 2 ;;
+  esac
+}
+
+main "$@"
+exit
