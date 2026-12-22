@@ -460,13 +460,15 @@ the [Releases page](https://github.com/ghostnet-labs/supernova/releases) says
 what changed in each. To send what is on `main` to every machine that runs
 [`supernova-update`](#keeping-machines-up-to-date), make the next one. Collect
 changes for it: each release starts the day over that the other machines wait.
+Rehearse it first, on a Mac with [Tart](https://tart.run): that updates a new
+virtual Mac from the last release to this one and shows what breaks.
 
 ```sh
+.github/scripts/rehearse-release.sh v0.2.0
 gh release create v0.2.0 --generate-notes
 ```
 
-To pin a
-machine to one, run `git checkout v0.1.0` in the checkout before
+To pin a machine to one, run `git checkout v0.1.0` in the checkout before
 `./setup.sh --fix`, and `git checkout main` to follow `main` again.
 
 ## How to undo
