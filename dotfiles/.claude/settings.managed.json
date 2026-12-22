@@ -28,12 +28,6 @@
       }
     ]
   },
-  "model": "claude-opus-5-5",
-  "modelSettings": {
-    "claude-opus-5-5": {
-      "effortLevel": "medium"
-    }
-  },
   "outputStyle": "Proactive",
   "skipWorkflowUsageWarning": true,
   "theme": "dark-ansi"

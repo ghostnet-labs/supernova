@@ -442,12 +442,12 @@ wrong_link_output="$(HOME="$TMP_ROOT" PATH="$doctor_path" TEST_BREW_PREFIX="$bre
 assert_contains "$wrong_link_output" "!  ~/.tmux.conf points to $TMP_ROOT/wrong-tmux.conf"
 
 yq -i -p=toml -o=toml \
-  '.model = "drifted-model" | .tui.status_line = ["git-branch"]' \
+  '.service_tier = "drifted-tier" | .tui.status_line = ["git-branch"]' \
   "$TMP_ROOT/.codex/config.toml"
 codex_drift_status=0
 codex_drift_output="$(HOME="$TMP_ROOT" PATH="$doctor_path" TEST_BREW_PREFIX="$brew_prefix" SETUP_LOCAL_ENV_FILE="$doctor_env_file" run_state 2>&1)" || codex_drift_status=$?
 [[ "$codex_drift_status" -ne 0 ]] || fail_test "Codex managed-setting drift unexpectedly passed"
-assert_contains "$codex_drift_output" '✗  Codex setting mismatch: model; expected "gpt-5.6-sol", actual "drifted-model"'
+assert_contains "$codex_drift_output" '✗  Codex setting mismatch: service_tier; expected "default", actual "drifted-tier"'
 assert_contains "$codex_drift_output" '✗  Codex setting mismatch: tui.status_line; expected ["model-with-reasoning","current-dir","context-remaining","used-tokens","project-name","git-branch","pull-request-number","branch-changes","run-state","task-progress"], actual ["git-branch"]'
 assert_contains "$codex_drift_output" "[SUMMARY] 2 failure(s), 1 warning(s), 0 manual follow-up(s)"
 assert_not_contains "$codex_drift_output" "Codex config differs from the managed settings"

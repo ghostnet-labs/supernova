@@ -129,7 +129,7 @@ printf '#!/bin/sh\nexit 0\n' >"$notifier"
 chmod +x "$notifier"
 fresh_output="$(run_sync "$fresh_home" macos false)"
 assert_contains "$fresh_output" "Merged managed Codex settings"
-assert_yq "$fresh_home/.codex/config.toml" '.model' 'gpt-5.6-sol'
+assert_yq "$fresh_home/.codex/config.toml" '.service_tier' 'default'
 assert_yq "$fresh_home/.codex/config.toml" '.notify[0]' "$notifier"
 assert_yq "$fresh_home/.codex/config.toml" '.tui.status_line | length' '10'
 assert_yq "$fresh_home/.codex/config.toml" '.desktop.appearanceTheme' 'dark'
@@ -143,7 +143,9 @@ assert_no_atomic_temp "$fresh_home"
 merge_home="$TMP_ROOT/merge"
 merge_config="$merge_home/.codex/config.toml"
 mkdir -p "$merge_home/.codex"
-printf '%s\n' "model = \"old-model\"
+printf '%s\n' "model = \"own-model\"
+model_reasoning_effort = \"low\"
+service_tier = \"old-tier\"
 notify = [\"/old/notifier\", \"turn-ended\"]
 
 [projects.\"$merge_home/project\"]
@@ -163,7 +165,9 @@ source = \"$merge_home/marketplace\"
 cp "$merge_config" "$merge_home/original.toml"
 merge_output="$(run_sync "$merge_home" macos false)"
 assert_contains "$merge_output" "Backed up the existing Codex config"
-assert_yq "$merge_config" '.model' 'gpt-5.6-sol'
+assert_yq "$merge_config" '.service_tier' 'default'
+assert_yq "$merge_config" '.model' 'own-model'
+assert_yq "$merge_config" '.model_reasoning_effort' 'low'
 assert_yq "$merge_config" ".projects.\"$merge_home/project\".trust_level" 'trusted'
 assert_yq "$merge_config" '.notice.fast_default_opt_out' 'true'
 assert_yq "$merge_config" '.marketplaces.local.source' "$merge_home/marketplace"
@@ -187,7 +191,8 @@ comparison_actual="$TMP_ROOT/comparison-actual.toml"
 comparison_expected="$TMP_ROOT/comparison-expected.toml"
 cp "$merge_config" "$comparison_actual"
 TEST_CODEX_PROJECT="$merge_home/another-local-project" yq -i -p=toml -o=toml \
-  '.model = "drifted-model" |
+  '.model = "another-model" |
+   .approvals_reviewer = "drifted-reviewer" |
    del(.service_tier) |
    .notify = ["/mac-only/notifier", "turn-ended"] |
    .tui.status_line = ["git-branch"] |
@@ -198,7 +203,7 @@ comparison_output="$(/bin/bash -c '
   setup_codex_render_config "$2" "$3" ubuntu "$4" "$5"
   setup_codex_list_discrepancies "$3" "$5"
 ' _ "$HELPER" "$SOURCE_CONFIG" "$comparison_actual" "$merge_home" "$comparison_expected")"
-assert_contains "$comparison_output" 'Codex setting mismatch: model; expected "gpt-5.6-sol", actual "drifted-model"'
+assert_contains "$comparison_output" 'Codex setting mismatch: approvals_reviewer; expected "auto_review", actual "drifted-reviewer"'
 assert_contains "$comparison_output" "Codex setting mismatch: notify; expected [\"$BELL_NOTIFIER\"], actual [\"/mac-only/notifier\",\"turn-ended\"]"
 assert_contains "$comparison_output" 'Codex setting mismatch: service_tier; expected "default", actual <missing>'
 assert_contains "$comparison_output" 'Codex setting mismatch: tui.status_line; expected ["model-with-reasoning","current-dir","context-remaining","used-tokens","project-name","git-branch","pull-request-number","branch-changes","run-state","task-progress"], actual ["git-branch"]'

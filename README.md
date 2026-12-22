@@ -142,7 +142,7 @@ aren't on `main` are ignored.
   `~/.config`. Anything they replace is backed up first.
 - **Claude Code**: `dotfiles/.claude/settings.managed.json` is merged into
   `~/.claude/settings.json` (not symlinked, as Claude Code writes to it too), so
-  keys setup doesn't own are kept. A managed key changed in the app
+  keys setup doesn't own, such as the model, are kept. A managed key changed in the app
   goes back on the next fix. It sets global compaction hooks: `compact-hook.py`
   saves the last task list and any `.swarm/` ledger state, brings them back, and
   points the session to the project's `PROGRESS.md`. It does nothing where there's nothing to save.
@@ -158,8 +158,8 @@ aren't on `main` are ignored.
   `~/.codex` exists), `dotfiles/codex/config.toml` is merged into
   `~/.codex/config.toml` (not symlinked), keeping machine-local trust and state.
   The previous file is saved under `~/.dotfiles-backup/codex/` before any
-  change. The tracked file holds opinionated defaults (model, reasoning effort,
-  plugins); edit it in a fork, or set `SETUP_CODEX_SYNC=false` to leave
+  change. The tracked file holds opinionated defaults (plugins, hooks, theme)
+  but not the model or reasoning effort; edit it in a fork, or set `SETUP_CODEX_SYNC=false` to leave
   `~/.codex` alone (`true` manages it even before Codex is installed).
 - **Secret scanning**: `.githooks/pre-commit` runs `gitleaks` on staged changes
   and blocks commits that contain credentials. Setup requires gitleaks 8.29.0

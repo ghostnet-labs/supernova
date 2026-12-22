@@ -1,11 +1,10 @@
 # Portable global settings merged into ~/.codex/config.toml by ./setup.sh --fix.
-# Host-local projects, notices, marketplaces, TUI model state, and desktop paths
-# are intentionally omitted and preserved during each merge. A host-local turn
+# The model and reasoning effort, and host-local projects, notices, marketplaces,
+# TUI model state, and desktop paths are intentionally omitted and preserved
+# during each merge: a saved model goes stale. A host-local turn
 # notifier is added during rendering: Computer Use on macOS when available,
 # otherwise the portable terminal bell fallback.
 
-model = "gpt-5.6-sol"
-model_reasoning_effort = "xhigh"
 service_tier = "default"
 approvals_reviewer = "auto_review"
 

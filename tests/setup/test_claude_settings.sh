@@ -35,9 +35,10 @@ assert_equals "$(setup_codex_file_mode "$home/.claude/settings.json")" "600" "se
 # Keys setup does not own survive, a changed key is reset, and the old file is kept.
 home="$TMP_ROOT/existing"
 mkdir -p "$home/.claude"
-printf '%s\n' '{"statusLine":{"type":"command","command":"app"},"outputStyle":"default","enabledPlugins":{"other@market":true}}' >"$home/.claude/settings.json"
+printf '%s\n' '{"statusLine":{"type":"command","command":"app"},"outputStyle":"default","model":"own-model","enabledPlugins":{"other@market":true}}' >"$home/.claude/settings.json"
 run_sync "$home" false >/dev/null
 assert_equals "$(value "$home/.claude/settings.json" .statusLine.command)" "app" "app-owned key kept"
+assert_equals "$(value "$home/.claude/settings.json" .model)" "own-model" "model kept"
 assert_equals "$(value "$home/.claude/settings.json" .outputStyle)" "Proactive" "managed key reset"
 assert_equals "$(value "$home/.claude/settings.json" '.enabledPlugins["other@market"]')" "true" "other plugin kept"
 assert_equals "$(value "$home/.claude/settings.json" '.enabledPlugins["swift-lsp@claude-plugins-official"]')" "true" "managed plugin added"
