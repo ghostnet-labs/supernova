@@ -15,8 +15,9 @@ Description:
   main, or main itself in a checkout with no such tags. An update moves the
   checkout there, runs ./setup.sh --fix, and compares ./setup.sh --check with
   the result from before. If more checks fail, it goes back to the previous
-  version; otherwise it rebuilds the macOS apps whose source changed. A work
-  overlay is updated the same way.
+  version; otherwise it rebuilds the macOS apps whose source changed and
+  installs those this Mac does not have yet. A work overlay is updated the same
+  way.
 
   It never moves a checkout backwards, and leaves one alone that has uncommitted
   changes, is on another branch, or has commits of its own. Codex and Claude

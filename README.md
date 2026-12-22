@@ -108,8 +108,9 @@ Each update moves the checkout to the release's tag, runs
 `./setup.sh --fix --unattended`, and compares `./setup.sh --check` with the
 result from before. If more checks fail, the machine goes back to the version it
 was on; packages the release installed stay. Otherwise the macOS apps whose
-source changed are rebuilt. A work overlay is updated the same way, or follows
-its `main` when it has no `vX.Y.Z` tags.
+source changed are rebuilt, and those this Mac doesn't have yet are installed. A
+work overlay is updated the same way, or follows its `main` when it has no
+`vX.Y.Z` tags.
 
 - On a Mac, `--install` also updates right away, and again at each login.
 - A checkout that is on another branch, or has uncommitted changes or commits of
