@@ -1,16 +1,19 @@
 import SwiftUI
 
+// Not @State: from the macOS 27 SDK on, that is a macro only Xcode can expand.
+private typealias ViewState = SwiftUI.State
+
 struct PartEditor: View {
     var project: HardwareProject
     var original: PartRevision?
     var save: (HardwareProject) -> Void
-    @State private var part: PartRevision
-    @State private var evidenceTitle = ""
-    @State private var evidenceURL = ""
-    @State private var evidenceSection = ""
-    @State private var confidence: EvidenceConfidence = .candidate
-    @State private var question = ""
-    @State private var error: String?
+    @ViewState private var part: PartRevision
+    @ViewState private var evidenceTitle = ""
+    @ViewState private var evidenceURL = ""
+    @ViewState private var evidenceSection = ""
+    @ViewState private var confidence: EvidenceConfidence = .candidate
+    @ViewState private var question = ""
+    @ViewState private var error: String?
     @Environment(\.dismiss) private var dismiss
 
     init(project: HardwareProject, original: PartRevision? = nil, save: @escaping (HardwareProject) -> Void) {
@@ -157,8 +160,8 @@ struct AdapterFields: View {
 
 struct PinMappingEditor: View {
     @Binding var mapping: [String: String]
-    @State private var pin = ""
-    @State private var signal = ""
+    @ViewState private var pin = ""
+    @ViewState private var signal = ""
     var body: some View {
         VStack(alignment: .leading) {
             ForEach(mapping.keys.sorted(), id: \.self) { key in

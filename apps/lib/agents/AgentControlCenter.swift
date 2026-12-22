@@ -2,6 +2,9 @@ import AppKit
 import Combine
 import SwiftUI
 
+// Not @State: from the macOS 27 SDK on, that is a macro only Xcode can expand.
+private typealias ViewState = SwiftUI.State
+
 struct CompactSessionRow: View {
     @ObservedObject var store: SessionStore
     let session: CodexSession
@@ -340,8 +343,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
 struct SettingsView: View {
     @ObservedObject var store: SessionStore
-    @State private var hosts = ""
-    @State private var hostError: String?
+    @ViewState private var hosts = ""
+    @ViewState private var hostError: String?
     @AppStorage("CodexSessions.notifications") private var notifications = true
     @AppStorage("CodexSessions.notificationSound") private var notificationSound = true
     var body: some View {

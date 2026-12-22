@@ -1,6 +1,9 @@
 import AppKit
 import SwiftUI
 
+// Not @State: from the macOS 27 SDK on, that is a macro only Xcode can expand.
+private typealias ViewState = SwiftUI.State
+
 enum FindingSeverity: String, CaseIterable {
     case fail, warning, info, pass
 
@@ -252,7 +255,7 @@ struct FindingRow: View {
 
 struct SetupDoctorView: View {
     @StateObject private var model = DoctorModel()
-    @State private var showingPreview = false
+    @ViewState private var showingPreview = false
 
     var body: some View {
         VStack(spacing: 0) {

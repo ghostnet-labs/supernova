@@ -1,5 +1,8 @@
 import SwiftUI
 
+// Not @State: from the macOS 27 SDK on, that is a macro only Xcode can expand.
+private typealias ViewState = SwiftUI.State
+
 private struct TimelineElapsed: View {
     let start: Date
     var prefix = ""
@@ -38,7 +41,7 @@ struct ActivityGroupView: View {
     let path: URL
     let activeTurns: Set<String>
     let verbose: Bool
-    @State private var expanded = false
+    @ViewState private var expanded = false
 
     var body: some View {
         let tools = events.filter { $0.kind == .tool }
@@ -85,7 +88,7 @@ struct TimelineEventRow: View {
     let event: TimelineEvent
     let path: URL
     let active: Bool
-    @State private var expanded = false
+    @ViewState private var expanded = false
 
     var body: some View {
         if event.kind == .tool {
@@ -138,7 +141,7 @@ struct TimelineEventRow: View {
 private struct TimelineEventDetails: View {
     let event: TimelineEvent
     let path: URL
-    @State private var payload: TimelinePayload?
+    @ViewState private var payload: TimelinePayload?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {

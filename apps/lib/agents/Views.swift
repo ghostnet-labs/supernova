@@ -1,16 +1,19 @@
 import AppKit
 import SwiftUI
 
+// Not @State: from the macOS 27 SDK on, that is a macro only Xcode can expand.
+private typealias ViewState = SwiftUI.State
+
 struct RootView: View {
     @ObservedObject var store: SessionStore
-    @State private var archiveConfirmation = false
-    @State private var pinnedExpanded = false
-    @State private var recentlyClosedExpanded = false
-    @State private var projectsExpanded = false
-    @State private var allSessionsExpanded = false
-    @State private var browserColumns: NavigationSplitViewVisibility = .all
-    @State private var expandedProjects: Set<String> = []
-    @State private var expandedSections: [String: Set<String>] = [:]
+    @ViewState private var archiveConfirmation = false
+    @ViewState private var pinnedExpanded = false
+    @ViewState private var recentlyClosedExpanded = false
+    @ViewState private var projectsExpanded = false
+    @ViewState private var allSessionsExpanded = false
+    @ViewState private var browserColumns: NavigationSplitViewVisibility = .all
+    @ViewState private var expandedProjects: Set<String> = []
+    @ViewState private var expandedSections: [String: Set<String>] = [:]
     @FocusState private var sessionSearchFocused: Bool
 
     var body: some View {
@@ -621,7 +624,7 @@ struct SessionHeader: View {
     let session: CodexSession
     var showsRefresh = true
     var showsResumeTitle = true
-    @State private var showAgents = false
+    @ViewState private var showAgents = false
 
     private var git: GitStatus? { !session.isRemote && session.isLive ? store.gitStatuses[session.cwd] : nil }
 
@@ -743,8 +746,8 @@ struct TranscriptView: View {
     let session: CodexSession
     var showsConversationLabel = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var matchIndex = 0
-    @State private var followsLatest = true
+    @ViewState private var matchIndex = 0
+    @ViewState private var followsLatest = true
     @AppStorage("CodexSessions.verboseTranscript") private var verbose = false
     @FocusState private var searchFocused: Bool
 

@@ -1,13 +1,20 @@
 import AppKit
 import SwiftUI
 
+// Not @State: from the macOS 27 SDK on, that is a macro only Xcode can expand.
+private typealias ViewState = SwiftUI.State
+
 struct ProjectDetailsEditor: View {
-    @State var project: HardwareProject
+    @ViewState private var project: HardwareProject
     var save: (HardwareProject) -> Void
-    @State private var newSource = EvidenceSource(title: "")
-    @State private var attachment: ManagedAttachment?
-    @State private var error: String?
+    @ViewState private var newSource = EvidenceSource(title: "")
+    @ViewState private var attachment: ManagedAttachment?
+    @ViewState private var error: String?
     @Environment(\.dismiss) private var dismiss
+
+    init(project: HardwareProject, save: @escaping (HardwareProject) -> Void) {
+        _project = ViewState(initialValue: project); self.save = save
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {

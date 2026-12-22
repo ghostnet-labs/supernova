@@ -8,6 +8,9 @@ import Charts
 import Combine
 import SwiftUI
 
+// Not @State: from the macOS 27 SDK on, that is a macro only Xcode can expand.
+private typealias ViewState = SwiftUI.State
+
 // MARK: - Data
 
 struct LocalRepository {
@@ -1081,7 +1084,7 @@ enum Tab: String, CaseIterable, Identifiable {
 struct ActivityPanel: View {
     @ObservedObject var model: ActivityModel
     @AppStorage("selectedTab") private var tab: Tab = .feed
-    @State private var showsRepositoryFilter = false
+    @ViewState private var showsRepositoryFilter = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -1420,7 +1423,7 @@ struct EventRow: View {
     let event: ActivityEvent
     let isNew: Bool
     let now: Date
-    @State private var hovering = false
+    @ViewState private var hovering = false
 
     private var titleText: Text {
         let title = Text(ActivityEvent.untagged(event.title ?? ""))
