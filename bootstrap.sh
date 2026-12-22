@@ -50,7 +50,8 @@ bootstrap_install_git() {
   if [[ "${OSTYPE:-}" == darwin* ]]; then
     # /usr/bin/git exists without the Command Line Tools but only opens their installer.
     ! xcode-select -p >/dev/null 2>&1 || return 0
-    printf "•  Installing Apple's command line tools, which have Git. This takes a few minutes.\n"
+    printf "•  Installing Apple's command line tools: Git, and what Homebrew and the apps are built with.\n"
+    printf '   Apple calls them "Command Line Tools for Xcode"; this is not Xcode itself. It takes a few minutes.\n'
     printf '   Enter the password of this Mac if it asks; nothing shows while you type it.\n'
     bootstrap_install_apple_tools && xcode-select -p >/dev/null 2>&1 ||
       bootstrap_fail "Apple's command line tools were not installed." "Run: xcode-select --install, then rerun bootstrap."
