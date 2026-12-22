@@ -63,8 +63,6 @@ release "$origin" v0.1.0
 machine="$tmp/dev/supernova"
 git clone -q "$origin" "$machine"
 updater="$machine/dotfiles/.bin/supernova-update"
-# This machine takes a release as soon as it sees one, until the tests of the wait.
-git -C "$machine" config supernova.updateFirst true
 
 # run_update EXPECTED_STATUS leaves what it printed in output and its calls in $CALLS.
 run_update() {
@@ -222,42 +220,6 @@ assert_contains "$output" 'Updated to supernova v0.16.0. Waiting for your work: 
 [[ "$macos" == false ]] || grep -qx 'reinstall-apps --stale WORK_ROOT=' "$CALLS" || fail_test "the overlay's apps were rebuilt"
 git -C "$tmp/dev/overlay" checkout -q -- tool
 
-# A machine that doesn't go first takes a release a day after it first saw it. A
-# newer release starts the day over, and an overlay without releases never waits.
-git -C "$machine" config --unset supernova.updateFirst
-seen="$machine/.local/update/seen-supernova"
-a_day_later() { echo "$(cut -d ' ' -f 1 "$seen") $(($(date +%s) - 86400))" >"$seen"; }
-echo more >>"$tmp/origin/overlay/tool"
-release "$tmp/origin/overlay" -
-release "$origin" v0.17.0
-run_update 0
-assert_contains "$output" 'Updated to overlay '
-assert_contains "$output" 'supernova v0.17.0 is new and follows in a day'
-assert_equals "$(version "$machine")" v0.16.0
-run_update 0
-assert_contains "$output" 'Not updated. supernova v0.17.0 is new and follows in a day'
-assert_not_contains "$(cat "$CALLS")" 'osascript'
-a_day_later
-release "$origin" v0.17.1
-run_update 0
-assert_equals "$(version "$machine")" v0.16.0
-a_day_later
-run_update 0
-assert_contains "$output" 'Updated to supernova v0.17.1'
-# Someone who runs it in a terminal gets the release right away.
-release "$origin" v0.17.2
-python3 -c 'import pty, sys; pty.spawn(["/bin/bash", sys.argv[1], "--now"])' "$updater" </dev/null >/dev/null
-assert_equals "$(version "$machine")" v0.17.2
-# So does the machine that goes first.
-release "$origin" v0.17.3
-/bin/bash "$updater" --install --first >/dev/null
-assert_contains "$(/bin/bash "$updater")" 'updates every night at 5:00, a day before the others'
-run_update 0
-assert_equals "$(version "$machine")" v0.17.3
-/bin/bash "$updater" --uninstall >/dev/null
-[[ -z "$(git -C "$machine" config supernova.updateFirst)" ]] || fail_test '--uninstall left the machine first'
-git -C "$machine" config supernova.updateFirst true
-
 # With a report repository, any machine shows the last result of all of them.
 git init -q --bare "$tmp/reports"
 : >"$CALLS"
@@ -268,11 +230,11 @@ assert_equals "$(git -C "$tmp/reports" for-each-ref --format='%(refname)')" refs
 assert_equals "$(git -C "$tmp/reports" rev-list --count machines/test-mac)" 1
 git clone -q "$origin" "$tmp/other/supernova"
 git -C "$tmp/other/supernova" config supernova.reportRemote "$tmp/reports"
-assert_contains "$(/bin/bash "$tmp/other/supernova/dotfiles/.bin/supernova-update" --status)" '✓  test-mac             v0.17.3'
+assert_contains "$(/bin/bash "$tmp/other/supernova/dotfiles/.bin/supernova-update" --status)" '✓  test-mac             v0.16.0'
 # When it can't be read, a machine still shows its own.
 git -C "$machine" config supernova.reportRemote "$tmp/gone"
 rm -rf "$machine/.local/update/reports.git"
-assert_contains "$(/bin/bash "$updater" 2>&1)" '✓  test-mac             v0.17.3'
+assert_contains "$(/bin/bash "$updater" 2>&1)" '✓  test-mac             v0.16.0'
 git -C "$machine" config supernova.reportRemote "$tmp/reports"
 
 # Without --report, a personal machine connects to the private repository named

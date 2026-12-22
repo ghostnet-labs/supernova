@@ -140,7 +140,6 @@ mac_bootstrap() {
 # The first run finds nothing newer and installs the apps. From then on sudo asks
 # for a password, as on any other Mac.
 mac_install_apps() {
-  git -C "$HOME/dev/supernova" config supernova.updateFirst true
   "$updater" --now </dev/null
   sudo sh -c 'grep -rl NOPASSWD /etc/sudoers.d | xargs rm -f'
   ! sudo -kn true 2>/dev/null
