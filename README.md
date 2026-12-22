@@ -51,6 +51,7 @@ happen before the repository is on the machine, then hands off to setup:
    several](#github-accounts). A private work overlay needs that sooner, so
    there setup and the sign-in come before step 3's clone. If Git has no name
    and email for your commits yet, it asks for them and suggests your account's.
+   The sign-in copies a code and opens GitHub in the browser to paste it into.
 6. It offers to [keep the computer up to date](#keeping-machines-up-to-date)
    every night. Pressing Enter skips it.
 7. On a Mac with Apple silicon and macOS 14 or later, it offers to install
@@ -148,9 +149,12 @@ aren't on `main` are ignored.
 ## GitHub accounts
 
 A machine can be signed in to a personal and a work GitHub account at once,
-without `gh auth switch`. Sign in to each with `gh auth login`. `dotfiles/.bin/gh`
-then runs the real `gh` as the right account for each repository, and Git gets
-the same one for `https://github.com` addresses:
+without `gh auth switch`. Bootstrap offers the sign-ins, and so does `./setup.sh
+--fix` when there is no account, or only one on a work machine; it doesn't ask
+again after a no. `gh auth login --web` adds one at any time; switch the browser
+to that account first. `dotfiles/.bin/gh` then runs the real `gh` as the right
+account for each repository, and Git gets the same one for `https://github.com`
+addresses:
 
 - A repository goes to the account that owns it, or else to the only account that
   can write to it, or the only one that can read it. The choice is remembered for
