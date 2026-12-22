@@ -28,7 +28,6 @@ mkdir "$help_home"
 help_output="$(HOME="$help_home" /bin/bash "$BOOTSTRAP" --help)"
 assert_contains "$help_output" 'Usage:'
 assert_contains "$help_output" 'bash ~/Downloads/bootstrap.sh'
-assert_contains "$help_output" 'installs no packages'
 assert_contains "$help_output" 'BOOTSTRAP_OWNER'
 [[ -z "$(ls -A "$help_home")" ]] || fail_test "--help changed HOME"
 [[ -x "$BOOTSTRAP" ]] || fail_test "tracked bootstrap is not executable"
@@ -40,20 +39,40 @@ not_interactive_output="$(/bin/bash "$BOOTSTRAP" </dev/null 2>&1)" || not_intera
 [[ "$not_interactive_status" -eq 2 ]] || fail_test "a non-interactive run did not exit 2"
 assert_contains "$not_interactive_output" 'interactive terminal'
 
-# Missing prerequisites stop with the install command.
-mac_prereq_output="$(in_bootstrap 'OSTYPE=darwin25; xcode-select() { return 1; }; bootstrap_check_prerequisites' 2>&1 || true)"
-assert_contains "$mac_prereq_output" 'xcode-select --install'
-apt_prereq_output="$(in_bootstrap '
-  OSTYPE=linux-gnu
-  command() { [[ "$2" == apt-get ]] && return 0; [[ "$2" == git ]] && return 1; builtin command "$@"; }
-  bootstrap_check_prerequisites' 2>&1 || true)"
-assert_contains "$apt_prereq_output" 'sudo apt-get update && sudo apt-get install -y git'
-dnf_prereq_output="$(in_bootstrap '
-  OSTYPE=linux-gnu
-  command() { [[ "$2" == apt-get || "$2" == git ]] && return 1; builtin command "$@"; }
-  bootstrap_check_prerequisites' 2>&1 || true)"
-assert_contains "$dnf_prereq_output" 'sudo dnf install -y git'
-in_bootstrap 'OSTYPE=linux-gnu; bootstrap_check_prerequisites' || fail_test "installed Git was reported missing"
+# A missing Git is installed, and a failure says how to do it by hand. On a Mac it
+# comes with Apple's tools, the newest of those softwareupdate lists.
+apple_bin="$TMP_ROOT/apple-bin"
+mkdir "$apple_bin"
+printf '%s\n' '#!/bin/sh' 'tools="$(dirname "$0")/installed"' \
+  'if [ "$1" = -p ]; then [ -e "$tools" ]; exit; fi' >"$apple_bin/xcode-select"
+printf '%s\n' '#!/bin/sh' 'here="$(dirname "$0")"' \
+  'if [ "$1" = --list ]; then cat "$here/list"; exit; fi' \
+  'echo "installed $2"; [ -n "${FAKE_BROKEN:-}" ] || touch "$here/installed"' >"$apple_bin/softwareupdate"
+chmod +x "$apple_bin"/*
+printf '* Label: Command Line Tools for Xcode 27.0-27.0\n\tTitle: x\n* Label: macOS 27.1\n* Label: Command Line Tools for Xcode 27.1-27.1\n' >"$apple_bin/list"
+install_on_mac() { PATH="$apple_bin:$PATH" in_bootstrap 'OSTYPE=darwin25; sudo() { printf "sudo\n"; "$@"; }; bootstrap_install_git' 2>&1; }
+broken_output="$(FAKE_BROKEN=1 install_on_mac)" && fail_test "missing Apple tools passed"
+assert_contains "$broken_output" 'xcode-select --install'
+apple_output="$(install_on_mac)" || fail_test "installing Apple's tools failed: $apple_output"
+assert_contains "$apple_output" 'installed Command Line Tools for Xcode 27.1-27.1'
+[[ "$(grep -c '^sudo$' <<<"$apple_output")" == 1 ]] || fail_test "the password was asked for more than once"
+[[ -z "$(install_on_mac)" ]] || fail_test "Apple's tools were installed twice"
+rm "$apple_bin/installed"
+: >"$apple_bin/list"
+! install_on_mac >/dev/null || fail_test "an empty list of Apple tools passed"
+
+install_on_linux() {
+  in_bootstrap 'OSTYPE=linux-gnu; lacks="$1"; sudo() { printf "sudo %s\n" "$*" >&2; return "${FAKE_SUDO:-0}"; }
+    command() { [[ "$2" == apt-get && "$lacks" != *apt* ]] && return 0; [[ "$2" == git || "$2" == apt-get ]] && return 1; builtin command "$@"; }
+    bootstrap_install_git' "$1" 2>&1
+}
+linux_output="$(install_on_linux git)" || fail_test "installing Git with apt failed"
+assert_contains "$linux_output" $'sudo apt-get update -qq\nsudo apt-get install -y -qq git'
+linux_output="$(install_on_linux 'git apt')" || fail_test "installing Git with dnf failed"
+assert_contains "$linux_output" 'sudo dnf install -y -q git'
+linux_output="$(FAKE_SUDO=1 install_on_linux git)" && fail_test "a failed install of Git passed"
+assert_contains "$linux_output" 'Run: sudo apt-get update && sudo apt-get install -y git'
+[[ -z "$(in_bootstrap 'OSTYPE=linux-gnu; bootstrap_install_git')" ]] || fail_test "Git was installed where it is already"
 
 # SSH hosts are tried in order and the first that reads the repository wins;
 # without one, a public repository is cloned read-only over HTTPS.

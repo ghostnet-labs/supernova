@@ -38,8 +38,8 @@ A new Mac asks first whether Terminal may open your Downloads folder; allow it.
 Bootstrap runs on macOS, Ubuntu, Rocky, and RHEL. It only does what has to
 happen before the repository is on the machine, then hands off to setup:
 
-1. It checks for Git (the Command Line Tools on macOS) and prints the install
-   command if it is missing.
+1. It installs Git if it is missing: with Apple's Command Line Tools on macOS, or
+   with apt or dnf on Linux. That asks for the computer's password.
 2. It clones the repository to `~/dev/supernova` over SSH when one of your
    GitHub keys can read it, and otherwise read-only over HTTPS. An existing
    checkout there is used as it is, never pulled or reset.
