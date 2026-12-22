@@ -33,6 +33,8 @@ Open this repository on GitHub in a browser, select `bootstrap.sh`, choose
 bash ~/Downloads/bootstrap.sh
 ```
 
+A new Mac asks first whether Terminal may open your Downloads folder; allow it.
+
 Bootstrap runs on macOS, Ubuntu, Rocky, and RHEL. It only does what has to
 happen before the repository is on the machine, then hands off to setup:
 
