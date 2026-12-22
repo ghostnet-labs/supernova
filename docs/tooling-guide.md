@@ -1,13 +1,12 @@
 # Your tooling guide
 
-This guide explains the Toolbox, history, Agent Workspace, and Hardware Planner tools, how to use them,
+This guide explains the Toolbox, history, and Agent Workspace tools, how to use them,
 and what happens to your data. Start with the first two sections; use the rest
 when you need a particular workflow.
 
 Jump to [terminal history](#toolbox-and-atuin-what-is-automatic),
 [the shell functions](#the-shell-functions),
 [agents and worktrees](#agent-workspace-agents-and-worktrees-in-one-app),
-[hardware planning](#hardware-planner-parts-boms-compatibility-and-changes),
 [storage and Git](#what-is-in-git-and-what-stays-on-the-machine), or
 [updates and other machines](#updates-and-other-machines).
 
@@ -19,7 +18,6 @@ Jump to [terminal history](#toolbox-and-atuin-what-is-automatic),
 | **Atuin** | Find something you previously typed in a terminal | **Ctrl+R** |
 | **Shell functions** | Do a common job with a short command and normal arguments | For example, `glog` or `rfind TODO` |
 | **Agent Workspace** | Watch live Codex and Claude agents, read their conversations, and manage Git worktrees and pull requests | `agent-workspace --open` |
-| **Hardware Planner** | Record exact parts, build a bill of materials, check documented compatibility, and compare changes | `hardware-planner --open` |
 
 Toolbox and Atuin overlap deliberately. Atuin supplies searchable local command
 history. Toolbox reads that history when you pass `--history`, and also knows
@@ -27,7 +25,7 @@ about the helpers currently loaded in your shell, available managed commands,
 and optional saved recipes (`--catalog`).
 A function is the actual reusable command; Toolbox helps you discover it.
 
-Agent Workspace and Hardware Planner are separate macOS apps.
+Agent Workspace is a macOS app.
 
 ## Start here
 
@@ -54,11 +52,10 @@ gstaged --check       # Check staged changes for whitespace errors
 Press **Ctrl+R** to search Atuin. Enter also inserts its selection for editing.
 In Zellij, first use **Ctrl+G** to enter Locked mode so Ctrl+R reaches the shell.
 
-On macOS, open the apps with:
+On macOS, open the app with:
 
 ```zsh
 agent-workspace --open
-hardware-planner --open
 ```
 
 If an app is absent or needs rebuilding from your current checkout, use its
@@ -216,100 +213,6 @@ Notifications for sessions that need you are on by default; change them in
 **Settings**. The [Agent Workspace reference](../apps/agent-workspace/README.md)
 covers every view and setting.
 
-## Hardware Planner: parts, BOMs, compatibility, and changes
-
-Hardware Planner requires macOS 14 or newer.
-
-A **part revision** is an exact recorded version of a component. An **assembly**
-selects part revisions, quantities, offers, and connections. Its **BOM** (bill of
-materials) is the list to purchase. **Compatibility** checks the recorded facts
-and evidence about that assembly. A costed BOM alone does not prove a build works.
-
-### Build your first assembly
-
-1. Run `hardware-planner --open`, click **New project**, give it a name, and click
-   **Create**.
-2. In **Project → Edit project and evidence**, add requirements. Under
-   **New source observation**, record document URLs or use **Attach document…**,
-   including the revision, page/section, retrieval date, and confidence. Click
-   **Add source to project**, then **Save**.
-3. In **Parts → Add part**, record each component's exact **Board revision**,
-   interfaces, power rails, software support, and linked evidence. Click
-   **Save revision**. Leave unknown values blank.
-4. Optionally use **Record offer** for a dated seller, currency, price,
-   availability, and minimum quantity.
-5. In **Assemblies → New assembly**, use **Add selected part**. Choose the exact
-   **Part revision**, **Quantity**, **Role / reference**, and **Price observation**.
-   Use **Add connection** to link real From/To interfaces and specify required
-   protocol and lanes. Click **Save assembly**.
-6. Open **BOM**. It uses the selected assembly and offers. Unpriced lines stay
-   unknown, currencies have separate subtotals, and tax/shipping stay separate.
-7. Open **Compatibility**, inspect the checks, and click **Save check** to retain
-   that run. Use **Recheck** to assess current evidence and **Saved checks** to
-   revisit previous runs.
-
-For a generic controller/sensor/power-supply project, record the actual connector,
-voltage, protocol, pin mapping, and peak power evidence before expecting a pass.
-The optional field-node worksheet contains chat-derived candidates, not verified
-purchase choices. The app does not fetch specifications or prices automatically.
-
-### Understand the result
-
-| Result | Meaning |
-| --- | --- |
-| **Compatible** | The evaluated rules have sufficient evidence and pass |
-| **Conditional** | Recorded conditions, such as software or adapter requirements, still apply |
-| **Incompatible** | A recorded fact violates an evaluated rule |
-| **Unknown** | Required facts or suitable evidence are missing, ambiguous, or stale |
-
-Coverage reports how many checks have sufficient inputs and evidence. The engine
-checks documented connector details, voltage ranges, protocols, pins, mating
-dimensions, port/lane capacity, software support, power supply paths, peak power,
-headroom, and adapter transformations. Evidence must meet the recorded source
-requirements; the default freshness window is 365 days. Chat candidates cannot
-substitute for manufacturer or measured evidence.
-
-These results depend on the facts you enter. They do not authenticate a document
-or certify a physical build. Enclosure clearance, electrical transients, RF,
-thermal behavior, battery endurance, and field performance need appropriate
-separate analysis or testing. The engine specifically requires **measured
-evidence** for RF, thermal, battery/runtime, and field requirement checks;
-analysis alone does not satisfy those checks. See the [compatibility reference](../apps/hardware-planner/COMPATIBILITY.md)
-for exact rules.
-
-### Compare a replacement without changing the original
-
-Use **Alternatives** for a side-by-side comparison; it does not change the
-assembly. To assess and accept a replacement:
-
-1. Add the replacement as a part revision.
-2. In **Compatibility**, click **Preview change…**.
-3. Select **Assembly item**, **Replacement revision**, **Quantity**, and **Offer**.
-4. Map every used interface with the **Map …** selectors.
-5. Click **Calculate impact**. Inspect changed checks, dependent items,
-   connections, requirements, adapters, quantities, and costs.
-6. Choose **Accept new revision** to save it, or **Cancel** to leave the project
-   unchanged.
-
-The original assembly remains available. Hardware changes reset affected
-requirement assessments to **Unknown**; price-only changes preserve hardware
-assessments. **Record override…** adds an author and reason beside a finding;
-it does not change the machine result or coverage. **Changes** is revision
-history, not the location of the change-preview action.
-
-### Export and share
-
-| Export choice | Use it for |
-| --- | --- |
-| **Project JSON (lossless)** | Transfer a whole project with exact revisions, evidence, and attachment bytes |
-| **Purchasing BOM CSV** | Purchasing rows; it does not preserve the complete connection graph |
-| **Review report Markdown** | BOM, costs, requirements, sources, and saved findings; save a current check first |
-| **Compatibility → Export report…** | The currently displayed check, including an older saved check if selected |
-| **Back up database** | A consistent backup of the full local database |
-
-On another Mac, import the lossless project JSON before expecting assembly and
-source links to resolve.
-
 ## What is in Git, and what stays on the machine?
 
 | Data | Default location | Shared by pulling this repo? |
@@ -323,7 +226,6 @@ source links to resolve.
 | Scoped Atuin configuration | `~/.config/atuin/scopes/SCOPE/config.toml` | Locally refreshed from the tracked template |
 | Work recipes and optional review state | `~/.local/share/toolbox/SCOPE/` | No |
 | Optional catalog-location configuration | `~/.config/toolbox/config.json` | No |
-| Hardware projects and attachments | `~/Library/Application Support/Hardware Planner/` | No |
 
 `SCOPE` is `personal` or `work-JOB`. `XDG_DATA_HOME` and `XDG_CONFIG_HOME` can
 override the terminal-tool defaults above. Work catalogs and local state remain
@@ -336,10 +238,6 @@ changes again. These checks reduce accidental secret disclosure; they do not
 make an arbitrary Work command appropriate for a Personal repository. Listing
 or exporting history can include its original sensitive text, so raw history
 does not belong in the shared catalog or documentation.
-
-Hardware Planner's **Back up database** and lossless project JSON include its
-stored attachment data. It does not automatically synchronize projects across
-machines.
 
 ## Updates and other machines
 
@@ -363,12 +261,11 @@ On each machine where you want these features:
    `./setup.sh --fix --dry-run` previews repairs; `./setup.sh --fix` applies them
    after its interactive confirmation. Use `--personal` for a Personal machine.
 3. Open a new shell or run `source_zsh` after updating functions.
-4. On macOS, use `agent-workspace --install` and/or
-   `hardware-planner --install` when their installed builds need updating.
+4. On macOS, use `agent-workspace --install` when its installed build needs
+   updating.
 
 Functions and tracked Personal recipes travel with Git. Old raw history,
-one-time helper-name imports, local Work recipes, and hardware
-projects do not. A fresh machine can discover functions in Toolbox immediately
+one-time helper-name imports, and local Work recipes do not. A fresh machine can discover functions in Toolbox immediately
 after loading them; Atuin learns their invocations as you use them. Fix mode
 imports only that machine's own `~/.zsh_history`; history from another machine
 requires an explicit import into the intended scope. Never automatically treat
@@ -384,8 +281,6 @@ a mixed legacy history file as Personal history.
 | Old history is absent on a second machine | History is local; Git did not transfer it |
 | Toolbox lists commands but the picker fails | Check that `fzf` is installed; rendering also needs Python 3 |
 | Atuin is disabled | Check `SETUP_ATUIN_ENABLED`, `atuin --version`, and the active destination; an existing unmarked scoped config is preserved rather than overwritten |
-| Compatibility is Unknown | Supply the missing exact specifications and suitable evidence shown by the findings |
-| A hardware report differs from the current assembly | It is a snapshot; export a fresh report from the selected revision |
 | An app still has the old interface | Check its `--status`, then rebuild with `--install` from the intended checkout |
 
 Setting `SETUP_ATUIN_ENABLED=false` before reloading disables Atuin recording and
@@ -393,6 +288,5 @@ its Ctrl+R integration. It does not erase history; `toolbox --history` can still
 read the existing scoped databases. Set it back to `true` and reload to resume recording.
 
 For deeper details, see the [repository setup guide](../README.md),
-[Toolbox catalog reference](../dotfiles/toolbox/README.md),
-[Agent Workspace reference](../apps/agent-workspace/README.md), and
-[Hardware Planner reference](../apps/hardware-planner/README.md).
+[Toolbox catalog reference](../dotfiles/toolbox/README.md), and
+[Agent Workspace reference](../apps/agent-workspace/README.md).

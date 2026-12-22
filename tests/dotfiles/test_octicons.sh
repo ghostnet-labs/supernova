@@ -39,6 +39,6 @@ for app_dir in "$root"/apps/*/; do
   assert_contains "$installer" '"$source_dir/../lib/octicons/Octicons.swift"'
   assert_contains "$installer" '"$source_dir/../lib/octicons/LICENSE" "$bundle/Contents/Resources/Octicons-LICENSE"'
 done
-[[ "$apps" -ge 3 ]] || fail_test "expected at least 3 apps to use Octicons, found $apps"
+[[ "$apps" -ge 2 ]] || fail_test "expected at least 2 apps to use Octicons, found $apps"
 
 printf 'PASS: Shared Octicons\n'
