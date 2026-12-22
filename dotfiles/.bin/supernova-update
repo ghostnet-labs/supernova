@@ -357,25 +357,24 @@ can_send() {
     git -C "$repo_dir" -c core.hooksPath=/dev/null push -q --dry-run --force "$1" "HEAD:refs/heads/machines/$machine"
 }
 
-# Offer to give git access to repository $1 through gh, signing in if needed. A
-# gh that is signed in to another account, such as a work one, is left alone.
+# Offer to give git access to repository $1, at address $2, through gh. If gh is
+# signed in to another account, such as a work one, that one stays the active one.
 offer_sign_in() {
-  local response signed_in=false
-  if gh auth status --hostname github.com >/dev/null 2>&1; then
-    signed_in=true
-    if [[ "$(gh api "repos/$1" --jq .permissions.push 2>/dev/null)" != true ]]; then
-      setup_status_warning "gh is signed in to an account that can't write to $1, so it was left alone"
-      return 0
-    fi
-  fi
+  local response active
   printf '\n•  Optional: results can also go to your private repository %s,\n' "$1"
   printf '   which shows every machine in one place. This machine has no access to it yet.\n'
   printf 'Connect it with your GitHub account? [y/N] '
   IFS= read -r response || response=""
   case "$response" in y | Y | yes | Yes | YES) ;; *) return 0 ;; esac
-  [[ "$signed_in" == true ]] ||
-    gh auth login --hostname github.com --git-protocol https --web || return 0
+  active="$(gh --active-account)" || active=""
+  if [[ -n "$active" ]]; then
+    gh auth setup-git --hostname github.com || true
+    ! can_send "$2" 2>/dev/null || return 0
+    printf '•  %s has no access to %s. Sign in to the account that does; both stay signed in.\n' "$active" "$1"
+  fi
+  gh auth login --hostname github.com --git-protocol https --web || return 0
   gh auth setup-git --hostname github.com || true
+  [[ -z "$active" ]] || gh auth switch --hostname github.com --user "$active" || true
 }
 
 # Without --report, a personal machine's results go to the private repository
@@ -398,8 +397,8 @@ connect() {
   # A checkout cloned over HTTPS can be on a machine whose SSH key can write there.
   for candidate in "$url" "git@github-personal:$name.git" "git@github.com:$name.git" sign-in; do
     if [[ "$candidate" == sign-in ]]; then
-      [[ "$url" == https://github.com/* && -t 0 && -t 1 ]] && command -v gh >/dev/null || break
-      offer_sign_in "$name"
+      [[ "$url" == https://github.com/* && -t 0 && -t 1 ]] || break
+      offer_sign_in "$name" "$url"
       candidate="$url"
     fi
     if can_send "$candidate" 2>/dev/null; then

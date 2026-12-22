@@ -218,7 +218,7 @@ PATH="$work_venv/bin:$TMP_ROOT:/usr/bin:/bin" setup_check_dependency python comm
 
 [[ "$SETUP_GITLEAKS_MIN_VERSION" == 8.29.0 ]] || fail_test "gitleaks minimum version mismatch"
 assert_array_contains "base|all|brew|gitleaks|command|gitleaks" "${SETUP_DEPENDENCIES[@]}"
-assert_array_contains "base|all|brew|gh|command|gh" "${SETUP_DEPENDENCIES[@]}"
+assert_array_contains "base|all|brew|gh|brew_file|bin/gh" "${SETUP_DEPENDENCIES[@]}"
 for version_case in 8.29.0:8.29.0 v8.29.0:8.29.0 8.30.1:8.29.0 8.100:8.29.0 9.0.0:8.29.0; do
   setup_version_at_least "${version_case%%:*}" "${version_case#*:}" ||
     fail_test "version ${version_case%%:*} was not accepted as at least ${version_case#*:}"

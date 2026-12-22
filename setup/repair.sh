@@ -1187,6 +1187,24 @@ install_configs() {
     link_config "$name"
   done
   ensure_local_gitconfig
+  use_github_accounts_for_git
+}
+
+# Makes Git sign in to GitHub through dotfiles/.bin/gh, which picks the account
+# for each repository.
+use_github_accounts_for_git() {
+  local gh="$DOTFILE_DIR/.bin/gh"
+
+  if "$gh" --git-is-ready; then
+    info "Git already signs in to GitHub with the account for each repository"
+  elif [[ "$DRY_RUN" == true ]]; then
+    dry "Make Git sign in to GitHub with the account for each repository"
+  elif "$gh" auth setup-git --hostname github.com --force >/dev/null 2>&1 && "$gh" --git-is-ready; then
+    pass "Git signs in to GitHub with the account for each repository"
+  else
+    fail "Could not make Git sign in to GitHub through $gh"
+    return 1
+  fi
 }
 
 # Keeps ~/.gitconfig present so `git config --global` writes machine-local

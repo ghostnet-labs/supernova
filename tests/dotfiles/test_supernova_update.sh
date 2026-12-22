@@ -255,9 +255,13 @@ sys.exit(os.waitpid(pid, 0)[1] != 0)' "$updater" "$2")" || fail_test "--install 
   fi
   remote="$(git -C "$machine" config supernova.reportRemote)" || remote=none
 }
-printf '%s\n' '#!/bin/sh' 'echo "gh $*" >>"$CALLS"' '[ "$1 $2" != "auth status" ] || [ -e "$HOME/gh-account" ] || exit 1' \
-  '[ "$1" != api ] || { [ "$(cat "$HOME/gh-account")" = personal ] && echo true; exit; }' \
-  '[ "$1 $2" != "auth setup-git" ] || [ -e "$HOME/no-access" ] || git init -q --bare "$HUB/anyone/me/machines.git"' >"$HOME/.local/bin/gh"
+# gh knows the accounts in gh-accounts, the active one first. Git gets into
+# me/machines once gh knows me.
+printf '%s\n' '#!/bin/sh' 'echo "gh $*" >>"$CALLS"' 'accounts="$HOME/gh-accounts"' 'case "$1 $2" in' \
+  '--active-account*) head -n 1 "$accounts" 2>/dev/null ;;' \
+  '"auth login") [ ! -e "$HOME/no-access" ] || exit 1; echo me >>"$accounts" ;;' \
+  '"auth setup-git") ! grep -qx me "$accounts" || git init -q --bare "$HUB/anyone/me/machines.git" ;;' \
+  'esac' >"$HOME/.local/bin/gh"
 chmod +x "$HOME/.local/bin/gh"
 export HUB="$hub"
 
@@ -297,20 +301,6 @@ assert_equals "$remote" none
 assert_contains "$output" 'Connect it with your GitHub account? [y/N]'
 assert_contains "$output" 'updates every night at 5:00'
 assert_not_contains "$(cat "$CALLS")" 'gh auth login'
-# A gh that is signed in to another account, such as a work one, is left alone.
-: >"$CALLS"
-echo work >"$HOME/gh-account"
-connect https://github.com/me/supernova.git y
-assert_equals "$remote" none
-assert_contains "$output" "gh is signed in to an account that can't write to me/machines"
-assert_not_contains "$(cat "$CALLS")" 'gh auth login'
-assert_not_contains "$(cat "$CALLS")" 'gh auth setup-git'
-# With the right account, git only has to use it.
-echo personal >"$HOME/gh-account"
-connect https://github.com/me/supernova.git y
-assert_equals "$remote" https://github.com/me/machines.git
-assert_not_contains "$(cat "$CALLS")" 'gh auth login'
-rm -rf "$HOME/gh-account" "$hub/anyone/me/machines.git"
 touch "$HOME/no-access"
 connect https://github.com/me/supernova.git y
 assert_equals "$remote" none
@@ -319,6 +309,20 @@ rm "$HOME/no-access"
 connect https://github.com/me/supernova.git y
 assert_equals "$remote" https://github.com/me/machines.git
 assert_contains "$(cat "$CALLS")" 'gh auth login --hostname github.com --git-protocol https --web'
+assert_not_contains "$(cat "$CALLS")" 'gh auth switch'
+# When gh already knows the right account, Git only has to use it.
+rm -rf "$hub/anyone/me/machines.git"
+: >"$CALLS"
+connect https://github.com/me/supernova.git y
+assert_equals "$remote" https://github.com/me/machines.git
+assert_not_contains "$(cat "$CALLS")" 'gh auth login'
+# Another account, such as a work one, stays the active one.
+rm -rf "$hub/anyone/me/machines.git"
+echo me_work >"$HOME/gh-accounts"
+connect https://github.com/me/supernova.git y
+assert_equals "$remote" https://github.com/me/machines.git
+assert_contains "$output" 'me_work has no access to me/machines'
+assert_contains "$(cat "$CALLS")" $'gh auth login --hostname github.com --git-protocol https --web\ngh auth setup-git --hostname github.com\ngh auth switch --hostname github.com --user me_work'
 # Now anyone can read it, as with a public repository, so it isn't used.
 connect https://github.com/me/supernova.git
 assert_equals "$remote" none
