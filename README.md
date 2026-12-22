@@ -124,8 +124,10 @@ work overlay is updated the same way, or follows its `main` when it has no
 `vX.Y.Z` tags.
 
 - On a Mac, `--install` also updates right away, and again at each login.
-- A checkout that is on another branch, or has uncommitted changes or commits of
-  its own, is left alone and reported.
+- You can edit this repository on a machine that updates itself. A checkout that
+  is on another branch, or has uncommitted changes or commits of its own, is left
+  alone, and updates again once it is back on a clean `main`. Work that has kept
+  a newer release waiting for three days is reported as a failed update.
 - A release that needs your password, for example for a new Linux system
   package, isn't kept, and the result says so. Run `supernova-update --now` in a
   terminal to type it.
