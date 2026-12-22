@@ -98,7 +98,7 @@ memories = true
 prevent_idle_sleep = true
 
 [desktop]
-conversationDetailMode = "STEPS_COMMANDS"
+conversationDetailMode = "STEPS_PROSE"
 followUpQueueMode = "queue"
 dock-icon-preference = "app-default"
 preventSleepWhileRunning = true
@@ -107,7 +107,7 @@ defaultTerminalLocation = "right"
 show-context-window-usage = true
 notifications-turn-mode = "always"
 appearanceLightCodeThemeId = "github"
-appearanceDarkCodeThemeId = "tokyo-night"
+appearanceDarkCodeThemeId = "codex"
 usePointerCursors = true
 enabled-reasoning-efforts = ["low", "medium", "high", "xhigh", "ultra", "max"]
 show-ultra-in-model-picker-slider = true
@@ -129,20 +129,21 @@ diffRemoved = "#cf222e"
 skill = "#8250df"
 
 [desktop.appearanceDarkChromeTheme]
-accent = "#3d59a1"
+accent = "#0169cc"
+accentSource = "custom"
 contrast = 50
-ink = "#a9b1d6"
+ink = "#fcfcfc"
 opaqueWindows = true
-surface = "#1a1b26"
+surface = "#111111"
 
 [desktop.appearanceDarkChromeTheme.fonts]
 code = '"Geist Mono", ui-monospace, "SFMono-Regular"'
-ui = "Geist, Inter"
+ui = "Inter"
 
 [desktop.appearanceDarkChromeTheme.semanticColors]
-diffAdded = "#449dab"
-diffRemoved = "#914c54"
-skill = "#9d7cd8"
+diffAdded = "#00a240"
+diffRemoved = "#e02e2a"
+skill = "#b06dff"
 
 [mcp_servers.openaiDeveloperDocs]
 url = "https://developers.openai.com/mcp"
