@@ -75,9 +75,8 @@ enum PullRequestClient {
     static func lookup(_ queries: [PullRequestQuery]) async -> PullRequestLookup {
         let repositories = await resolve(queries)
         guard !repositories.isEmpty else { return PullRequestLookup() }
-        guard let token = await offload({ tokens.current() }) else { return PullRequestLookup(error: signInMessage) }
         let results = await withTaskGroup(of: BatchResult.self) { group in
-            for batch in batches(repositories) { group.addTask { await fetch(batch, token: token) } }
+            for batch in batches(repositories) { group.addTask { await fetch(batch) } }
             return await group.reduce(into: [BatchResult]()) { $0.append($1) }
         }
         return merge(results)
@@ -142,35 +141,40 @@ enum PullRequestClient {
 
     // MARK: - Token
 
-    /// gh's token, read once and again only after GitHub rejects it.
+    /// gh's token for each repository, read once and again only after GitHub rejects it.
     final class TokenCache: @unchecked Sendable {
         private let lock = NSLock()
-        private var token: String?
+        private var tokens: [String: String] = [:]
 
-        func current() -> String? {
+        func current(_ slug: String) -> String? {
             lock.lock()
             defer { lock.unlock() }
-            if token == nil { token = PullRequestClient.readToken() }
-            return token
+            if tokens[slug] == nil { tokens[slug] = PullRequestClient.readToken(for: slug) }
+            return tokens[slug]
         }
 
         /// Reads gh again after GitHub rejected `stale`; nil when gh still has that token or none.
-        func refresh(replacing stale: String) -> String? {
+        func refresh(_ slug: String, replacing stale: String) -> String? {
             lock.lock()
             defer { lock.unlock() }
-            if token == stale { token = PullRequestClient.readToken() }
-            return token == stale ? nil : token
+            if tokens[slug] == stale { tokens[slug] = PullRequestClient.readToken(for: slug) }
+            return tokens[slug] == stale ? nil : tokens[slug]
         }
     }
 
     private static let tokens = TokenCache()
 
+    /// The token of the account that supernova's gh picks for the repository `slug`; without that gh, the active account's.
     /// The app's PATH is minimal, so also look where Homebrew installs gh.
-    static func readToken() -> String? {
-        let path = (ProcessInfo.processInfo.environment["PATH"] ?? "").split(separator: ":").map { "\($0)/gh" }
-        guard let gh = (path + ["/opt/homebrew/bin/gh", "/usr/local/bin/gh"]).first(where: FileManager.default.isExecutableFile(atPath:)),
-              let token = try? GitTool.run(["auth", "token"], executable: gh, timeout: 5), !token.isEmpty else { return nil }
-        return token
+    static func readToken(for slug: String, environment: [String: String] = ProcessInfo.processInfo.environment) -> String? {
+        let setup = [environment["SETUP_DIR"], NSHomeDirectory() + "/dev/supernova"].compactMap { $0.map { $0 + "/dotfiles/.bin/gh" } }
+        let path = (environment["PATH"] ?? "").split(separator: ":").map { "\($0)/gh" }
+        func token(_ candidates: [String], _ args: [String]) -> String? {
+            guard let gh = candidates.first(where: FileManager.default.isExecutableFile(atPath:)),
+                  let token = try? GitTool.run(args, executable: gh, timeout: 10), !token.isEmpty else { return nil }
+            return token
+        }
+        return token(setup, ["--token-for", slug]) ?? token(path + ["/opt/homebrew/bin/gh", "/usr/local/bin/gh"], ["auth", "token"])
     }
 
     // MARK: - Requests
@@ -253,12 +257,14 @@ enum PullRequestClient {
         var errors: [String] = []
     }
 
-    private static func fetch(_ batch: Batch, token: String) async -> BatchResult {
+    private static func fetch(_ batch: Batch) async -> BatchResult {
+        let slug = batch.parts[0].repository.slug
+        guard let token = await offload({ tokens.current(slug) }) else { return BatchResult(errors: [signInMessage]) }
         do {
             let body = body(batch)
             var response = try await post(body, token: token)
             // gh may have replaced a revoked or expired token since it was read.
-            if response.status == 401, let fresh = await offload({ tokens.refresh(replacing: token) }) {
+            if response.status == 401, let fresh = await offload({ tokens.refresh(slug, replacing: token) }) {
                 response = try await post(body, token: fresh)
             }
             guard response.status == 200 else { return BatchResult(errors: [message(response)]) }
@@ -280,7 +286,8 @@ enum PullRequestClient {
     /// A pull request's changes as a unified diff, the text `gh pr diff` prints.
     static func diff(_ pull: PullRequestInfo) async throws -> String {
         guard let url = diffURL(for: pull) else { throw WorktreeError("\(pull.url.absoluteString) isn't a GitHub pull request") }
-        guard let token = await offload({ tokens.current() }) else { throw WorktreeError(signInMessage) }
+        let slug = pull.url.path.split(separator: "/").prefix(2).joined(separator: "/")
+        guard let token = await offload({ tokens.current(slug) }) else { throw WorktreeError(signInMessage) }
         func get(_ token: String) async throws -> Response {
             var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: timeout)
             request.setValue("bearer \(token)", forHTTPHeaderField: "Authorization")
@@ -292,7 +299,7 @@ enum PullRequestClient {
         }
         do {
             var response = try await get(token)
-            if response.status == 401, let fresh = await offload({ tokens.refresh(replacing: token) }) { response = try await get(fresh) }
+            if response.status == 401, let fresh = await offload({ tokens.refresh(slug, replacing: token) }) { response = try await get(fresh) }
             guard response.status == 200 else { throw WorktreeError(diffMessage(response)) }
             return String(decoding: response.data, as: UTF8.self)
         } catch let error as URLError {
