@@ -61,7 +61,7 @@ Dotfiles and system setup repo. Manages shell/editor configs, install automation
 
 ## Architecture rules
 - `setup.sh` is the only public setup entry point; keep `--test`, `--check`, and `--fix` mutually exclusive and all three represented in `tests/setup/test_setup.sh`. `setup/state.sh` and `setup/repair.sh` are sourced modules; `setup.sh` owns argument parsing, reporting, planning, confirmation, and summaries
-- `setup.sh --fix` must show the health report and dry-run plan first, require explicit `y` or `yes` from an interactive terminal, refuse live non-interactive execution, and recheck afterward; `--fix --dry-run` stays read-only. Always try repair changes with `--fix --dry-run` first
+- `setup.sh --fix` must show the health report and dry-run plan first, require explicit `y` or `yes` from an interactive terminal, refuse live non-interactive execution, and recheck afterward; `--fix --dry-run` stays read-only. Only `--unattended`, for `supernova-update`, skips the question; a repair that then needs a password or an answer must fail, never wait. Always try repair changes with `--fix --dry-run` first
 - Collect state once for `--check` and `--fix --dry-run`. A confirmed repair may re-check individual items just before changing them, plus exactly one final state scan
 - Treat an explicit `--personal` or `--job NAME` repair scope as desired state even when the health check passes; reuse a saved job for `--work` only when saved work mode is enabled
 - Background repair tasks run through `run_spinner()`; privileged ones refresh sudo in the foreground through `run_sudo_spinner()`. The repair lock and signal cleanup must cover spinner children and temporary output

@@ -49,6 +49,7 @@ capture_parse() {
   CLI_WORK_ROOT=""
   WORK_FLAG_REQUESTED=false
   DRY_RUN=false
+  UNATTENDED=false
   HELP_REQUESTED=false
   parse_args "$@" >/dev/null 2>&1 || status=$?
   PARSE_OUTPUT="status=$status mode=$MODE work=$CLI_WORK_ENV job=$CLI_JOB dry=$DRY_RUN help=$HELP_REQUESTED"
@@ -91,6 +92,10 @@ assert_contains "$PARSE_OUTPUT" 'status=2'
 capture_parse --check --personal
 assert_contains "$PARSE_OUTPUT" 'status=2'
 capture_parse --test --dry-run
+assert_contains "$PARSE_OUTPUT" 'status=2'
+capture_parse --fix --unattended
+assert_contains "$PARSE_OUTPUT" 'status=0 mode=--fix'
+capture_parse --check --unattended
 assert_contains "$PARSE_OUTPUT" 'status=2'
 for invalid_job in . .. _acme bad/name; do
   capture_parse --fix --job "$invalid_job"
@@ -421,6 +426,27 @@ noninteractive_output="$(SETUP_LOCAL_ENV_FILE="$ENV_FILE" /bin/bash -c '
 assert_contains "$noninteractive_output" '--fix requires interactive confirmation'
 assert_count "$noninteractive_output" 'Record the selected scope and platform metadata' 1
 assert_not_contains "$noninteractive_output" 'REPAIR_RAN'
+
+# With --unattended it repairs without asking, except what SETUP_FIX_SKIP names.
+unattended_output="$(SETUP_LOCAL_ENV_FILE="$ENV_FILE" SETUP_FIX_SKIP="codex claude" /bin/bash -c '
+  SETUP_SOURCE_ONLY=true
+  source "$1"
+  setup_state_scan() {
+    SETUP_FINDING_IDS=(metadata codex claude)
+    SETUP_FINDING_AREAS=("Files and Paths" Codex Claude)
+    SETUP_FINDING_SEVERITIES=(warning fail fail)
+    SETUP_FINDING_MESSAGES=("metadata differs" "codex differs" "claude differs")
+    SETUP_FINDING_REPAIR_IDS=(metadata codex claude)
+    FAILURES=2
+    WARNINGS=1
+    MANUAL_FOLLOWUPS=0
+    return 1
+  }
+  setup_repair_apply() { printf "APPLY=%s unattended=%s\n" "$*" "$SETUP_REPAIR_UNATTENDED"; }
+  main --fix --personal --unattended
+' _ "$SETUP" </dev/null 2>&1)" || true
+assert_contains "$unattended_output" $'APPLY=false  metadata unattended=true\n'
+assert_not_contains "$unattended_output" 'Apply these managed repairs?'
 
 # Confirmed repair scans exactly twice and reports only the final delta.
 confirmed_output="$(SETUP_LOCAL_ENV_FILE="$ENV_FILE" /bin/bash -c '

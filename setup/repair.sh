@@ -263,15 +263,18 @@ run_spinner() {
 # Refresh sudo in the foreground so background tasks never wait on a prompt.
 run_sudo_spinner() {
   local msg="$1"
+  local sudo_command=(sudo)
   shift
+
+  [[ "${SETUP_REPAIR_UNATTENDED:-false}" == true ]] && sudo_command=(sudo -n)
 
   # An active spinner would redraw over the sudo password prompt.
   [[ "$DRY_RUN" == true ]] || setup_status_clear
-  if [[ "$DRY_RUN" != true ]] && ! sudo -v; then
+  if [[ "$DRY_RUN" != true ]] && ! "${sudo_command[@]}" -v; then
     LAST_SPINNER_FAILURE_OUTPUT="sudo authentication failed"
     return 1
   fi
-  run_spinner "$msg" sudo "$@"
+  run_spinner "$msg" "${sudo_command[@]}" "$@"
 }
 
 # =====[ Setup Functions ]=====================================================
@@ -552,6 +555,8 @@ configure_zsh_shell() {
   if [[ "$account_shell" != "$target_zsh" ]]; then
     if [[ "$DRY_RUN" == true ]]; then
       dry "Change default shell to $target_zsh"
+    elif [[ "$PLATFORM" == macos && "${SETUP_REPAIR_UNATTENDED:-false}" == true ]]; then
+      fail "Changing the login shell needs your password; run ./setup.sh --fix in a terminal"
     elif [[ "$PLATFORM" == macos ]]; then
       setup_status_action "Change default shell to $target_zsh"
       printf '   macOS may ask for your login password; typed characters will not be displayed.\n'
@@ -561,7 +566,7 @@ configure_zsh_shell() {
         fail "Failed to change shell"
       fi
     else
-      if run_sudo_spinner "Changing default shell" usermod -s "$target_zsh" "$USER"; then
+      if run_sudo_spinner "Changing default shell" usermod -s "$target_zsh" "$(id -un)"; then
         pass "Shell changed to zsh"
       else
         fail "Failed to change shell"
