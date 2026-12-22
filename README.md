@@ -124,6 +124,10 @@ work overlay is updated the same way, or follows its `main` when it has no
 `vX.Y.Z` tags.
 
 - On a Mac, `--install` also updates right away, and again at each login.
+- A machine takes a release a day after it first saw it. Set up one machine with
+  `supernova-update --install --first` to have it a day before the others, so
+  that a bad release shows up there first. `supernova-update --now` in a terminal
+  doesn't wait.
 - You can edit this repository on a machine that updates itself. A checkout that
   is on another branch, or has uncommitted changes or commits of its own, is left
   alone, and updates again once it is back on a clean `main`. Work that has kept
@@ -145,10 +149,10 @@ work overlay is updated the same way, or follows its `main` when it has no
 - The log is `.local/update/update.log` on macOS and
   `journalctl --user -u supernova-update` on Linux.
 
-To replace a bad release, publish a newer one; deleting its tag on GitHub
-doesn't remove it from machines that already fetched it. Anyone who can merge to
-`main` and tag a release can change every machine that follows it. Tags that
-aren't on `main` are ignored.
+To replace a bad release, publish a newer one: machines that haven't taken the
+bad one yet skip it. Deleting its tag on GitHub doesn't remove it from machines
+that already fetched it. Anyone who can merge to `main` and tag a release can
+change every machine that follows it. Tags that aren't on `main` are ignored.
 
 ## GitHub accounts
 
@@ -454,7 +458,8 @@ Do these by hand:
 [v0.1.0](https://github.com/ghostnet-labs/supernova/releases/tag/v0.1.0), and
 the [Releases page](https://github.com/ghostnet-labs/supernova/releases) says
 what changed in each. To send what is on `main` to every machine that runs
-[`supernova-update`](#keeping-machines-up-to-date), make the next one:
+[`supernova-update`](#keeping-machines-up-to-date), make the next one. Collect
+changes for it: each release starts the day over that the other machines wait.
 
 ```sh
 gh release create v0.2.0 --generate-notes
