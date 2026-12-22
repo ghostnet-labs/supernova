@@ -112,7 +112,8 @@ SETUP_DEPENDENCIES=(
   "base|all|brew|fd|command|fd"
   "base|all|brew|fzf|command|fzf"
   "base|all|brew|fzf|command|fzf-tmux"
-  "base|all|brew|gh|command|gh"
+  # dotfiles/.bin/gh stands in front of this one, so its command is always there.
+  "base|all|brew|gh|brew_file|bin/gh"
   "base|all|brew|gitleaks|command|gitleaks"
   "base|all|brew|glow|command|glow"
   "base|all|brew|jq|command|jq"

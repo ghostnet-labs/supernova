@@ -180,6 +180,13 @@ check_managed_links() {
   else
     setup_state_warn "~/.gitconfig is missing; global Git writes would change the tracked config"
   fi
+
+  setup_state_check "GitHub account for Git"
+  if "$DOTFILE_DIR/.bin/gh" --git-is-ready; then
+    setup_state_complete "Git signs in to GitHub with the account for each repository"
+  else
+    setup_state_warn "Git signs in to GitHub with one account for every repository"
+  fi
 }
 
 # The root of the setup checkout (a directory with setup.sh and dotfiles/)

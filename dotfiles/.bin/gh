@@ -1,0 +1,165 @@
+#!/usr/bin/env bash
+# setup-help: none (the real gh prints its own help)
+# Runs the real gh as the account that owns or can write to the repository at
+# hand, so a machine can be signed in to a personal and a work account without
+# `gh auth switch`. Git asks it too, once `gh auth setup-git` has run. The choice
+# for an owner is kept in ~/.gitconfig; to make it by hand, run
+# `git config --global gh-account.OWNER.login ACCOUNT`.
+set -u -o pipefail
+
+self="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/gh"
+hosts="${GH_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/gh}/hosts.yml"
+
+real_gh() {
+  local dir IFS=:
+  for dir in $PATH ${GH_SEARCH_PATH-/opt/homebrew/bin:/usr/local/bin:/home/linuxbrew/.linuxbrew/bin}; do
+    [[ -x "$dir/gh" && ! "$dir/gh" -ef "$self" ]] || continue
+    printf '%s\n' "$dir/gh"
+    return 0
+  done
+  return 1
+}
+
+# The accounts signed in to github.com, or with "user", only the active one.
+accounts() {
+  awk -v want="${1:-users}" '
+    /^[^ ]/ { github = ($1 == "github.com:"); next }
+    !github { next }
+    /^    [^ ]/ { users = ($1 == "users:"); if (want == "user" && $1 == "user:") print $2; next }
+    want == "users" && users && /^        [^ ]/ { sub(/:.*/, "", $1); print $1 }
+  ' "$hosts" 2>/dev/null
+}
+
+# Print OWNER/REPO in lower case for a github.com address or OWNER/REPO.
+repository() {
+  local name="$1"
+  case "$name" in
+    *github*[:/]*/*) name="${name#*github}"; name="${name#*[:/]}" ;;
+    *:* | /*) return 1 ;;
+  esac
+  name="${name%.git}"
+  [[ "$name" =~ ^([A-Za-z0-9_-]+/[A-Za-z0-9._-]+) ]] || return 1
+  printf '%s\n' "${BASH_REMATCH[1]}" | tr '[:upper:]' '[:lower:]'
+}
+
+# The repository a gh command is about: one it names, else the checkout's.
+repository_at_hand() {
+  local arg previous=""
+  for arg in "$@"; do
+    case "$previous" in -R | --repo) repository "$arg"; return ;; esac
+    case "$arg" in
+      --repo=*) repository "${arg#--repo=}"; return ;;
+      https://github.com/*/*) repository "$arg"; return ;;
+      repos/*/* | /repos/*/*) [[ "$1" != api ]] || { repository "${arg#*repos/}"; return; } ;;
+    esac
+    previous="$arg"
+  done
+  if [[ "${1:-}" == repo && "${3:-}" == */* ]]; then repository "$3"; return; fi
+  [[ -z "${GH_REPO:-}" ]] || { repository "$GH_REPO"; return; }
+  repository "$(git config remote.origin.url 2>/dev/null)"
+}
+
+# The account to use for repository $1. An owner that isn't an account itself goes
+# to the only one that can write there, or else the only one that can read it.
+account_for() {
+  local owner="${1%%/*}" login access writers=() readers=()
+  git config --global "gh-account.$owner.login" && return 0
+  for login in $(accounts); do
+    [[ "$(tr '[:upper:]' '[:lower:]' <<<"$login")" != "$owner" ]] || { printf '%s\n' "$login"; return 0; }
+  done
+  for login in $(accounts); do
+    access="$(GH_TOKEN="$(token_of "$login")" "$gh" api "repos/$1" --jq .permissions.push 2>/dev/null)" || continue
+    readers+=("$login")
+    [[ "$access" != true ]] || writers+=("$login")
+  done
+  if ((${#writers[@]} == 1)); then login="${writers[0]}"
+  elif ((${#readers[@]} == 1)); then login="${readers[0]}"
+  else return 1; fi
+  git config --global "gh-account.$owner.login" "$login"
+  printf '%s\n' "$login"
+}
+
+# The account for repository or address $1, else the active one.
+account_or_active() {
+  local name
+  if [[ "$(accounts | wc -l)" -ge 2 ]] && name="$(repository "$1")" && account_for "$name"; then return 0; fi
+  accounts user
+}
+
+token_of() { "$gh" auth token --hostname github.com ${1:+--user "$1"} 2>/dev/null; }
+
+# Answer Git's question for a password on stdin.
+credential() {
+  local key value host="" username="" path="" token
+  while IFS='=' read -r key value; do
+    case "$key" in host) host="$value" ;; username) username="$value" ;; path) path="$value" ;; esac
+  done
+  case "$host" in github.com | gist.github.com) ;; *) return 1 ;; esac
+  if [[ -n "$username" ]]; then
+    token="$(token_of "$username")" || return 1
+  else
+    username="$(account_or_active "$path")"
+    token="$(token_of "$username")" || { username="$(accounts user)"; token="$(token_of "$username")"; } || return 1
+  fi
+  printf 'protocol=https\nhost=%s\nusername=%s\npassword=%s\n' "$host" "$username" "$token"
+}
+
+git_helper_for() { git config --global --get-all "credential.https://$1.helper" | tail -n 1; }
+
+# Whether Git gets the account for each repository. It doesn't when it asks the
+# real gh, or when there are two accounts and it asks no gh. A helper that isn't
+# gh was chosen by hand and stays.
+git_is_ready() {
+  local host
+  for host in github.com gist.github.com; do
+    case "$(git_helper_for "$host")" in
+      "$git_helper") ;;
+      '!'*'gh auth git-credential') return 1 ;;
+      '') [[ "$host" != github.com || "$(accounts | wc -l)" -lt 2 ]] || return 1 ;;
+    esac
+  done
+}
+
+# Where Git asks the real gh, which knows only the active account, make it ask
+# this one, and say which repository it is for.
+use_for_git() {
+  local host key
+  for host in github.com gist.github.com; do
+    key="credential.https://$host"
+    [[ "$(git_helper_for "$host")" == '!'*'gh auth git-credential' ]] || continue
+    git config --global --replace-all "$key.helper" ''
+    git config --global --add "$key.helper" "$git_helper"
+    git config --global "$key.useHttpPath" true
+  done
+}
+
+git_helper="!$(printf '%q' "$self") auth git-credential"
+
+# For setup.sh and supernova-update.
+case "${1:-}" in
+  --active-account) accounts user; exit ;;
+  --git-is-ready) git_is_ready; exit ;;
+esac
+
+gh="$(real_gh)" || { printf 'gh is not installed; run ./setup.sh --fix in the supernova checkout\n' >&2; exit 127; }
+case "${1:-} ${2:-}" in
+  # For Agent Workspace: the token for repository $2.
+  '--token-for '*) token_of "$(account_or_active "$2")" || token_of; exit ;;
+  'auth login' | 'auth setup-git')
+    "$gh" "$@" || exit
+    use_for_git
+    exit
+    ;;
+  'auth git-credential')
+    if [[ "${3:-}" == get && -z "${GH_TOKEN:-}${GITHUB_TOKEN:-}" ]]; then credential; exit; fi
+    ;;
+  'auth '*) ;;
+  *)
+    if [[ -z "${GH_TOKEN:-}${GITHUB_TOKEN:-}" && "${GH_HOST:-github.com}" == github.com && "$(accounts | wc -l)" -ge 2 ]] &&
+      name="$(repository_at_hand "$@")" && account="$(account_for "$name")" &&
+      [[ "$account" != "$(accounts user)" ]] && token="$(token_of "$account")"; then
+      export GH_TOKEN="$token"
+    fi
+    ;;
+esac
+exec "$gh" "$@"
