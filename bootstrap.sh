@@ -108,8 +108,11 @@ bootstrap_choose_url() {
     "Add a key at https://github.com/settings/keys (ssh-keygen -t ed25519 makes one), then rerun bootstrap."
 }
 
-# Reuse an existing checkout unchanged; git clone refuses a non-empty directory.
+# Reuse an existing checkout unchanged; git clone refuses a non-empty directory. A
+# new one starts on the newest release, as supernova-update keeps it, because main
+# can have changes that were never rehearsed. A fork without releases stays on main.
 bootstrap_clone() {
+  local release
   if [[ -f "$BOOTSTRAP_DESTINATION/setup.sh" ]]; then
     printf '•  Using the existing checkout at %s\n' "$BOOTSTRAP_DESTINATION"
     return 0
@@ -117,7 +120,9 @@ bootstrap_clone() {
   bootstrap_choose_url || return 1
   mkdir -p "$(dirname "$BOOTSTRAP_DESTINATION")" &&
     git clone "$BOOTSTRAP_URL" "$BOOTSTRAP_DESTINATION" ||
-    bootstrap_fail "Could not clone $BOOTSTRAP_URL into $BOOTSTRAP_DESTINATION."
+    { bootstrap_fail "Could not clone $BOOTSTRAP_URL into $BOOTSTRAP_DESTINATION."; return 1; }
+  release="$(git -C "$BOOTSTRAP_DESTINATION" tag --list 'v[0-9]*' --merged HEAD --sort=-v:refname | awk '!/-/ && !found++')"
+  [[ -z "$release" ]] || git -C "$BOOTSTRAP_DESTINATION" reset -q --hard "$release"
 }
 
 # Jobs an overlay checkout provides: each JOB/bin-JOB directory in it.

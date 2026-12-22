@@ -119,6 +119,27 @@ failed_clone_output="$(BOOTSTRAP_DESTINATION="$clone_root/failed" in_bootstrap '
 [[ "$failed_clone_status" -ne 0 ]] || fail_test "a failed clone unexpectedly passed"
 assert_contains "$failed_clone_output" "Could not clone git@github-personal:ghostnet-labs/supernova.git"
 
+# A fresh clone starts on the newest release, still on main so that it can be
+# updated. A fork without releases starts on main.
+release_origin="$TMP_ROOT/release-origin"
+origin_git() { git -C "$release_origin" -c user.name=t -c user.email=t@localhost -c commit.gpgsign=false "$@"; }
+clone_version() {
+  BOOTSTRAP_DESTINATION="$clone_root/$1" in_bootstrap 'origin="$1"
+    bootstrap_choose_url() { BOOTSTRAP_URL="$origin"; }
+    bootstrap_clone >/dev/null 2>&1' "$release_origin" || fail_test 'the clone of the newest release failed'
+  git -C "$clone_root/$1" log -1 --format=%s
+  git -C "$clone_root/$1" status -sb | head -n 1
+}
+git init -q -b main "$release_origin"
+origin_git commit -q --allow-empty -m 'no release yet'
+assert_equals "$(clone_version unreleased)" $'no release yet\n## main...origin/main'
+for version in v0.9.0 v0.10.0 v0.11.0-rc1; do
+  origin_git commit -q --allow-empty -m "$version"
+  origin_git tag "$version"
+done
+origin_git commit -q --allow-empty -m 'not released'
+assert_equals "$(clone_version released)" $'v0.10.0\n## main...origin/main [behind 2]'
+
 # Scope selection asks for the work overlay checkout, discovers its jobs,
 # suggests a job only when there is exactly one, and rejects bad names.
 scope_overlay="$TMP_ROOT/scope-overlay"
