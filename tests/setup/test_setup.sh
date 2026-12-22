@@ -449,7 +449,7 @@ assert_contains "$unattended_output" $'APPLY=false  metadata unattended=true\n'
 assert_not_contains "$unattended_output" 'Apply these managed repairs?'
 
 # Confirmed repair scans exactly twice and reports only the final delta.
-confirmed_output="$(SETUP_LOCAL_ENV_FILE="$ENV_FILE" /bin/bash -c '
+confirmed_output="$(SETUP_ASK_IDENTITY=false SETUP_LOCAL_ENV_FILE="$ENV_FILE" /bin/bash -c '
   SETUP_SOURCE_ONLY=true
   source "$1"
   scans=0
@@ -492,7 +492,7 @@ assert_contains "$confirmed_output" 'SCANS=2'
 assert_count "$confirmed_output" 'metadata differs' 1
 
 # A repair that leaves an issue names it at the end, not just in the counts.
-unresolved_output="$(SETUP_LOCAL_ENV_FILE="$ENV_FILE" /bin/bash -c '
+unresolved_output="$(SETUP_ASK_IDENTITY=false SETUP_LOCAL_ENV_FILE="$ENV_FILE" /bin/bash -c '
   SETUP_SOURCE_ONLY=true
   source "$1"
   is_interactive() { return 0; }
@@ -511,6 +511,20 @@ unresolved_output="$(SETUP_LOCAL_ENV_FILE="$ENV_FILE" /bin/bash -c '
   main --fix --personal <<<yes
 ' _ "$SETUP")" || true
 assert_contains "$unresolved_output" $'── Still needs attention\n!  metadata differs\n\n[SUMMARY] 0 resolved, 1 remaining, 0 new.'
+
+# After a repair, a missing commit identity is asked for, unless nobody can answer,
+# nothing may change, or bootstrap.sh asks later.
+mkdir -p "$TMP_ROOT/identity/dotfiles/.bin"
+printf '#!/bin/sh\n[ -z "$1" ] || exit "${FAKE_READY:-1}"\necho asked\n' >"$TMP_ROOT/identity/dotfiles/.bin/git-identity"
+chmod +x "$TMP_ROOT/identity/dotfiles/.bin/git-identity"
+offer_identity_with() {
+  /bin/bash -c 'SETUP_SOURCE_ONLY=true; source "$1"; REPO_DIR="$2"; is_interactive() { return 0; }; eval "$3"; offer_identity' \
+    _ "$SETUP" "$TMP_ROOT/identity" "$1"
+}
+assert_equals "$(offer_identity_with :)" asked
+for quiet in UNATTENDED=true DRY_RUN=true SETUP_ASK_IDENTITY=false 'is_interactive() { return 1; }' 'export FAKE_READY=0'; do
+  assert_equals "$(offer_identity_with "$quiet")" ''
+done
 
 # The command no longer exposes subprocess override seams.
 if grep -Eq 'SETUP_(DOCTOR|REPAIR)_COMMAND|setup/(doctor|install)\.sh' "$SETUP"; then

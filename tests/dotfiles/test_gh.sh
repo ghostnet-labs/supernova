@@ -9,7 +9,7 @@ source "$root/tests/lib/assert.sh"
 tmp="$(cd -- "$(mktemp -d)" && pwd -P)"
 trap 'rm -rf -- "$tmp"' EXIT
 
-export HOME="$tmp/home" CALLS="$tmp/calls" GH_CONFIG_DIR="$tmp/gh" GIT_CONFIG_NOSYSTEM=1
+export HOME="$tmp/home" CALLS="$tmp/calls" GH_CONFIG_DIR="$tmp/gh" GIT_CONFIG_NOSYSTEM=1 SETUP_LOCAL_ENV_FILE=/dev/null
 unset GH_TOKEN GITHUB_TOKEN GH_HOST GH_REPO XDG_CONFIG_HOME GIT_CONFIG_GLOBAL
 mkdir -p "$HOME" "$tmp/bin" "$GH_CONFIG_DIR" "$tmp/repo" "$tmp/plain"
 : >"$CALLS"
@@ -52,6 +52,11 @@ as() {
 accounts me
 as 'the active account' https://github.com/corp/app.git pr list
 assert_equals "$(cat "$CALLS")" 'pr list'
+# Reading a public repository doesn't make it that account's own.
+assert_equals "$(gh --account-for git@github.com:me/dots.git)" me
+assert_equals "$(gh --account-for https://github.com/club/tool.git)" me
+git config --global --unset gh-account.club.login
+! gh --account-for https://github.com/public/tool.git || fail_test "a reader was taken for the owner"
 
 # With two, the checkout's owner decides, whatever the address looks like.
 accounts me me_work

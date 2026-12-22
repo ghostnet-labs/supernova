@@ -1015,6 +1015,15 @@ confirm_repairs() {
   esac
 }
 
+# Commits need a name and an email, and only the user knows them. bootstrap.sh
+# asks later, once GitHub can suggest them.
+offer_identity() {
+  local identity="$REPO_DIR/dotfiles/.bin/git-identity"
+  [[ "$DRY_RUN" != true && "$UNATTENDED" != true && "${SETUP_ASK_IDENTITY:-true}" == true ]] || return 0
+  is_interactive || return 0
+  "$identity" --is-ready || "$identity"
+}
+
 run_fix_mode() {
   local initial_status=0
   local repair_status=0
@@ -1041,7 +1050,8 @@ run_fix_mode() {
       else
         setup_status_summary "Setup is healthy; no repairs are needed."
       fi
-      return 0
+      offer_identity
+      return
     fi
     setup_status_summary "No managed repairs are available; manual action is required."
     return 1
@@ -1094,6 +1104,7 @@ run_fix_mode() {
     done
   fi
   setup_status_summary "$resolved_count resolved, $remaining_count remaining, $new_count new."
+  offer_identity || repair_status=1
 
   if [[ $repair_status -ne 0 ]]; then
     return "$repair_status"

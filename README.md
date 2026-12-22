@@ -158,17 +158,22 @@ the same one for `https://github.com` addresses:
 - Where that doesn't settle it, such as in someone else's public repository or
   outside a checkout, the active account is used, as with plain `gh`. `gh auth
   switch` changes which one that is.
-- To choose by hand, run `git config --global gh-account.OWNER.login ACCOUNT`.
+- To choose by hand, run `git config --global gh-account.OWNER.login ACCOUNT`, then
+  `git identity --refresh`.
 - SSH addresses, `GH_TOKEN`, and other GitHub hosts work as before. So do programs
   that start Homebrew's `gh` by its full path: they get the active account.
 
-Commits use the name and email in your Git settings, whatever the account. To
-use others for one owner's repositories, put them in a file and include it:
+Bootstrap and `./setup.sh --fix` ask for the name and email of your commits when
+one is missing. A work machine has two emails:
 
-```bash
-git config --file ~/.gitconfig-work user.email you@work.example
-git config --global 'includeIf.hasconfig:remote.*.url:https://github.com/OWNER/**.path' ~/.gitconfig-work
-```
+- The personal one is for the repositories of this repository's owner, of your
+  personal account (the one that can write to this repository), and of any owner
+  whose repositories go to that account.
+- Every other repository gets the work one, and so does a new one until it has a
+  GitHub remote. The work account also stays the active one.
+
+`git identity` changes them. The emails are in `~/.gitconfig` and
+`~/.gitconfig-personal`; `~/.gitconfig-personal-owners` lists the owners.
 
 ## What setup manages
 
@@ -462,7 +467,9 @@ hand:
 - **Codex**: the old `~/.codex/config.toml` is copied to
   `~/.dotfiles-backup/codex/config.toml.TIMESTAMP` before the merge. Copy it
   back to undo the merge.
-- **`~/.gitconfig`** is created only when missing, with two comment lines.
+- **`~/.gitconfig`** is created only when missing, with two comment lines. `git
+  identity` puts your commit name and email there and, on a work machine, an
+  include of `~/.gitconfig-personal-owners`; remove those lines to undo it.
 - **Login shell**: on macOS it becomes `/bin/zsh`; on Linux it becomes
   Homebrew's zsh, which is also added to `/etc/shells`. To switch back, for
   example to bash, run `chsh -s /bin/bash` on macOS or

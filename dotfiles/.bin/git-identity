@@ -1,0 +1,145 @@
+#!/usr/bin/env bash
+# Sets the name and email that Git puts on commits. On a work machine, personal
+# repositories get their own email and all others the work one.
+set -euo pipefail
+
+usage() {
+  printf '%s\n' \
+    'Usage: git identity [--is-ready | --refresh]' \
+    '' \
+    'Asks for the name and email of your commits. On a work machine it asks for a' \
+    'work email and a personal one. The personal one is for the repositories of' \
+    "supernova's owner, of your personal GitHub account, and of every owner whose" \
+    'repositories go to that account; all other repositories get the work one.' \
+    '' \
+    '  --is-ready  succeed when there is nothing left to ask' \
+    '  --refresh   find the personal owners again, without asking' \
+    '' \
+    'The work email is in ~/.gitconfig, the personal one in ~/.gitconfig-personal.'
+}
+
+repo_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
+env_file="${SETUP_LOCAL_ENV_FILE:-$repo_dir/.local/.env.zsh}"
+gh="$repo_dir/dotfiles/.bin/gh"
+url="$(git -C "$repo_dir" config remote.origin.url)" || url=""
+personal_file="$HOME/.gitconfig-personal"
+# Written here and included at the end of ~/.gitconfig, so its emails win there.
+owners_file="$HOME/.gitconfig-personal-owners"
+
+is_work_machine() (
+  unset WORK_ENV
+  # shellcheck disable=SC1090
+  [[ ! -r "$env_file" ]] || source "$env_file"
+  [[ "${WORK_ENV:-false}" == true ]]
+)
+
+# Git's setting $1 outside any repository.
+setting() { git -C / config "$1" || true; }
+personal_email() { git config --file "$personal_file" user.email 2>/dev/null || true; }
+
+is_ready() {
+  [[ -n "$(setting user.name)" && -n "$(setting user.email)" ]] || return 1
+  ! is_work_machine || [[ -n "$(personal_email)" && -e "$owners_file" ]]
+}
+
+# The personal account is the one that can write to supernova.
+personal_account() { [[ -n "$url" ]] && "$gh" --account-for "$url" 2>/dev/null; }
+
+personal_owners() {
+  local owner="${url%/*}" account key login
+  [[ -z "$url" ]] || printf '%s\n' "${owner##*[:/]}"
+  account="$(personal_account)" || return 0
+  printf '%s\n' "$account"
+  while read -r key login; do
+    [[ "$login" != "$account" ]] || { key="${key#*.}"; printf '%s\n' "${key%.login}"; }
+  done < <(git config --global --get-regexp '^gh-account\..*\.login$')
+}
+
+# GitHub ignores the case of an owner's name and Git doesn't, so a becomes [aA].
+any_case() {
+  awk '{ out = ""; for (i = 1; i <= length($0); i++) { c = substr($0, i, 1)
+    out = out (tolower(c) == toupper(c) ? c : "[" tolower(c) toupper(c) "]") }; print out }'
+}
+
+refresh() {
+  local owner pattern account other
+  is_work_machine || return 0
+  if account="$(personal_account)" && [[ "$account" == "$("$gh" --active-account)" ]]; then
+    # Where the owner doesn't decide, the active account does: the work one.
+    other="$("$gh" --accounts | grep -vxF -- "$account" | head -n 1)" || other=""
+    [[ -z "$other" ]] || "$gh" auth switch --hostname github.com --user "$other" >/dev/null 2>&1 || true
+  fi
+  [[ -n "$(personal_email)" ]] || return 0
+  {
+    printf '# Written by git-identity: repositories that get the email in ~/.gitconfig-personal.\n'
+    while IFS= read -r owner; do
+      printf '# %s\n' "$owner"
+      for pattern in '*://*github.com/' '*@github*:'; do
+        printf '[includeIf "hasconfig:remote.*.url:%s%s/**"]\n\tpath = ~/.gitconfig-personal\n' "$pattern" "$(any_case <<<"$owner")"
+      done
+    done < <(personal_owners | tr '[:upper:]' '[:lower:]' | sort -u)
+  } >"$owners_file.new"
+  mv -- "$owners_file.new" "$owners_file"
+  # shellcheck disable=SC2088
+  git config --global --get-all include.path | grep -qxF '~/.gitconfig-personal-owners' ||
+    printf '[include]\n\tpath = ~/.gitconfig-personal-owners\n' >>"$HOME/.gitconfig"
+}
+
+# Ask $1, suggesting $2, into $answer. $3 is a part the answer must have.
+ask() {
+  while :; do
+    printf '%s%s: ' "$1" "${2:+ [$2]}"
+    IFS= read -r answer || { answer=""; return 0; }
+    answer="${answer:-$2}"
+    [[ -n "$answer" && "$answer" != *"${3:-}"* ]] || return 0
+    printf '•  That is not an email address\n'
+  done
+}
+
+skipped() { printf '•  Skipped. To set it later, run: git identity\n'; }
+
+ask_identity() {
+  local answer name email personal="" account="" suggested
+  if is_work_machine; then account="$(personal_account)" || account=""; else account="$("$gh" --active-account)" || account=""; fi
+  # When this fails, gh prints GitHub's error where the answer would be.
+  if [[ -n "$account" ]] && suggested="$(GH_TOKEN="$("$gh" auth token --hostname github.com --user "$account" 2>/dev/null)" \
+    "$gh" api user --jq '.name // .login, "\(.id)+\(.login)@users.noreply.github.com"' 2>/dev/null)"; then
+    name="${suggested%%$'\n'*}" personal="${suggested##*$'\n'}"
+  fi
+  email="$(setting user.email)"
+  suggested="$(setting user.name)"
+
+  printf '\n•  Commits show a name and an email to everyone who can read the repository.\n'
+  ask 'Name for your commits' "${suggested:-${name:-}}"
+  name="$answer"
+  [[ -n "$name" ]] || { skipped; return 0; }
+  if is_work_machine; then
+    ask 'Work email for your commits' "$email" @
+    email="$answer"
+    [[ -z "$email" ]] || ask 'Personal email, for your own repositories' "$(personal_email | grep . || printf '%s' "$personal")" @
+    personal="$answer"
+    [[ -n "$email" && -n "$personal" ]] || { skipped; return 0; }
+  else
+    ask 'Email for your commits' "${email:-$personal}" @
+    email="$answer"
+    [[ -n "$email" ]] || { skipped; return 0; }
+  fi
+
+  # Without ~/.gitconfig, Git writes to the shared settings in this checkout.
+  touch "$HOME/.gitconfig"
+  git config --global user.name "$name"
+  git config --global user.email "$email"
+  is_work_machine || return 0
+  git config --file "$personal_file" user.email "$personal"
+  refresh
+  printf '✓  Commits use %s, and %s in repositories of: %s\n' "$email" "$personal" \
+    "$(sed -n 's/^# \([^ ]*\)$/\1/p' "$owners_file" | paste -sd ' ' -)"
+}
+
+case "$#:${1:-}" in
+  0:) ask_identity ;;
+  1:--is-ready) is_ready ;;
+  1:--refresh) refresh ;;
+  1:-h | 1:--help) usage ;;
+  *) usage >&2; exit 2 ;;
+esac

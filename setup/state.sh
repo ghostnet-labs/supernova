@@ -187,6 +187,13 @@ check_managed_links() {
   else
     setup_state_warn "Git signs in to GitHub with one account for every repository"
   fi
+
+  setup_state_check "commit identity"
+  if "$DOTFILE_DIR/.bin/git-identity" --is-ready; then
+    setup_state_complete "Git has the name and email for commits"
+  else
+    setup_state_manual "Git lacks a name or email for commits; run git identity"
+  fi
 }
 
 # The root of the setup checkout (a directory with setup.sh and dotfiles/)
