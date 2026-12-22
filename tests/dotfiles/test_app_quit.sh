@@ -64,5 +64,21 @@ exit 1' >"$tmp/bin/swiftc"
     assert_equals "$status" 1
     [[ -f "$tmp/apps/$app.app/sentinel" ]] || fail_test "$installer removed a running bundle"
   done
+  # An installed app is opened again only if it was open; a new one is opened.
+  printf '#!/usr/bin/env bash\nexit 1\n' >"$tmp/bin/pgrep"
+  printf '#!/usr/bin/env bash\nexit "$QUIT_PKILL_STATUS"\n' >"$tmp/bin/pkill"
+  install_doctor() {
+    : >"$QUIT_LOG"
+    QUIT_PKILL_STATUS="$1" PATH="$tmp/bin:$PATH" SETUP_DOCTOR_APP_DIR="$tmp/apps" \
+      "$root/dotfiles/.bin/setup-doctor" --install >"$tmp/installer.log" 2>&1 || fail_test "$(cat "$tmp/installer.log")"
+  }
+  install_doctor 1
+  [[ ! -e "$tmp/apps/Setup Doctor.app/sentinel" ]] || fail_test 'a closed app was not replaced'
+  [[ ! -s "$QUIT_LOG" ]] || fail_test 'an app that was closed was opened'
+  install_doctor 0
+  [[ -s "$QUIT_LOG" ]] || fail_test 'an app that was open was not opened again'
+  rm -rf -- "$tmp/apps/Setup Doctor.app"
+  install_doctor 1
+  [[ -s "$QUIT_LOG" ]] || fail_test 'a new app was not opened'
 fi
 printf 'PASS: App installer quit guard\n'

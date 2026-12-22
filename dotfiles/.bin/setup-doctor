@@ -19,8 +19,8 @@ Description:
   ./setup.sh --check results, drift from the previous scan, and repair previews.
 
 Options:
-  --install     Build and install the app in ~/Applications, then quit any
-                running copy and open it.
+  --install     Build the app, quit the running copy, and install in
+                ~/Applications. Opens the app if it was open or is new.
   --open        Open the installed app.
   --status      Show whether the app is installed (default).
   --uninstall   Remove the installed app.
@@ -73,7 +73,7 @@ case "$action" in
     mkdir -p "$app_dir"
     rm -rf -- "$app_path"
     mv "$tmp/$app_name.app" "$app_path"
-    open "$app_path"
+    reopen_app "$app_path"
     printf '✓ Installed %s\n' "$app_path"
     ;;
   --open) [[ -d "$app_path" ]] || { echo 'error: not installed' >&2; exit 1; }; open "$app_path" ;;

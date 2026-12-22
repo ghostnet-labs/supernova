@@ -26,16 +26,18 @@ cp "$bundle/Contents/MacOS/HardwarePlanner" "$temporary/compiled"
 export HARDWARE_TEST_COMPILED="$temporary/compiled"
 printf '%s\n' '#!/bin/sh' 'while test "$#" -gt 0; do' \
   'if test "$1" = -o; then cp "$HARDWARE_TEST_COMPILED" "$2"; exit 0; fi' 'shift' 'done' 'exit 1' > "$temporary/bin/swiftc"
-printf '%s\n' '#!/bin/sh' 'test "${HARDWARE_TEST_FAIL_OPEN:-0}" != 1' > "$temporary/bin/open"
-printf '%s\n' '#!/bin/sh' 'exit 1' > "$temporary/bin/pkill"
+printf '%s\n' '#!/bin/sh' 'echo opened >> "$HARDWARE_TEST_OPENED"' 'test "${HARDWARE_TEST_FAIL_OPEN:-0}" != 1' > "$temporary/bin/open"
+printf '%s\n' '#!/bin/sh' 'exit "${HARDWARE_TEST_CLOSED:-1}"' > "$temporary/bin/pkill"
+export HARDWARE_TEST_OPENED="$temporary/opened"
 chmod +x "$temporary/bin/"*
 export PATH="$temporary/bin:$PATH"
 printf 'project data\n' > "$temporary/data/sentinel"
 "$cmd" --install > "$temporary/install.log" 2>&1 || { cat "$temporary/install.log"; fail_test 'isolated install'; }
+[[ ! -e "$HARDWARE_TEST_OPENED" ]] || fail_test 'install opened an app that was closed'
 assert_contains "$("$cmd" --status)" 'sources: current'
 assert_contains "$("$cmd" --status)" 'signature: valid'
 status=0
-HARDWARE_TEST_FAIL_OPEN=1 "$cmd" --install > "$temporary/rollback.log" 2>&1 || status=$?
+HARDWARE_TEST_CLOSED=0 HARDWARE_TEST_FAIL_OPEN=1 "$cmd" --install > "$temporary/rollback.log" 2>&1 || status=$?
 [[ "$status" != 0 ]] || fail_test 'open failure did not fail install'
 assert_contains "$(cat "$temporary/rollback.log")" 'restoring the previous bundle'
 cmp "$temporary/compiled" "$bundle/Contents/MacOS/HardwarePlanner" || fail_test 'rollback did not preserve previous executable'

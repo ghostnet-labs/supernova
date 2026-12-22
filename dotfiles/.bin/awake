@@ -19,7 +19,7 @@ Description:
 
 Options:
   --install     Build with the macOS 15 SDK, quit the running copy, and install
-                in ~/Applications, then open the app.
+                in ~/Applications. Opens the app if it was open or is new.
   --open        Open the installed app.
   --status      Show whether the app is installed (default).
   --uninstall   Quit and remove the installed app. Disable Launch at Login
@@ -64,7 +64,7 @@ case "$action" in
     mkdir -p "$app_dir"
     rm -rf -- "$app_path"
     mv "$tmp/$app_name.app" "$app_path"
-    open "$app_path"
+    reopen_app "$app_path"
     printf '✓ Installed %s\n' "$app_path"
     ;;
   --open) [[ -d "$app_path" ]] || { echo 'error: not installed' >&2; exit 1; }; open "$app_path" ;;
