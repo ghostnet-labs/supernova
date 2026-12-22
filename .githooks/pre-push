@@ -1,8 +1,8 @@
 #!/bin/sh
 # Check the first line of every commit this push adds, as the pull request check
 # does: clean cherry-picks and reverts, most rebase steps, and am skip the
-# commit-msg hook. Also check that none adds a term from the untracked
-# .local/denylist. setup.sh --fix points core.hooksPath here.
+# commit-msg hook. Also check that none adds a private term. setup.sh --fix
+# points core.hooksPath here.
 check="$(dirname "$0")/../.github/scripts/check_pr.sh"
 [ -x "$check" ] || exit 0
 # Commits on a remote-tracking branch are not checked again. With none fetched,
@@ -12,6 +12,7 @@ if [ -z "$(git for-each-ref --count=1 --format=x refs/remotes)" ]; then
   exit 0
 fi
 status=0
+"$(dirname "$0")/check-denylist" --refresh </dev/null
 while read -r _ local_sha remote_ref remote_sha; do
   case $remote_ref in refs/heads/*) ;; *) continue ;; esac # tags and other refs
   case $local_sha in *[!0]*) ;; *) continue ;; esac        # branch deletion
@@ -22,7 +23,7 @@ while read -r _ local_sha remote_ref remote_sha; do
     set -- "$local_sha" --not --remotes
   fi
   "$check" --commits "$@" </dev/null || status=1
-  # Terms listed in the untracked .local/denylist must not leave this clone.
+  # Terms in a denylist must not leave this clone.
   "$(dirname "$0")/check-denylist" --commits "$@" </dev/null || status=1
 done
 exit $status

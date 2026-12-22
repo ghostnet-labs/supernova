@@ -226,11 +226,18 @@ one is missing. A work machine has two emails:
   runs that check on the title, description, and commits, and pushes and opens
   the pull request only when it passes.
 - **Private terms**: to keep words such as an employer or internal host names
-  out of a public fork, list them in the untracked `.local/denylist`, one
+  out of a public fork, list them in a file named `denylist`, one
   case-insensitive regular expression per line. `pre-commit` and `pre-push`
-  then refuse any added line that matches, `.local/denylist.allow` accepts
-  lines that also match it, and `.githooks/check-denylist --tree` checks every
-  tracked file, as `./setup.sh --test` does.
+  then refuse any added line that matches, unless it also matches a line of
+  `denylist.allow`. `.githooks/check-denylist --tree` checks every tracked file,
+  as `./setup.sh --test` does.
+  - For every computer, put both files in the private `machines` repository
+    [beside this one](#keeping-machines-up-to-date). The hooks copy them to
+    `.local/shared`, and get the newest ones before each push.
+  - For one computer, put them in the untracked `.local/`. Both places count.
+  - Without any list, a push says that nothing was checked. A work computer
+    refuses to push; if you have no such terms, create a `.local/denylist` with
+    only a `# none` comment.
 
 ## Work overlays
 

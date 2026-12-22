@@ -1,23 +1,57 @@
 #!/bin/sh
 # Keep private terms out of a public repository. Fails, naming each file and
-# line, when content matches a pattern in the untracked .local/denylist (one
-# case-insensitive extended regex per line; blank lines and # comments are
-# skipped). Lines that also match .local/denylist.allow are accepted. Does
-# nothing when .local/denylist is missing.
+# line, when content matches a pattern in a denylist (one case-insensitive
+# extended regex per line; blank lines and # comments are skipped). Lines that
+# also match a denylist.allow are accepted. Both can be in the untracked .local,
+# and in a private repository named machines beside this one, which is copied to
+# .local/shared so that every computer has it.
 #   check-denylist --staged          lines added in the index (pre-commit)
 #   check-denylist --commits ARGS... lines added by those commits (pre-push)
 #   check-denylist --tree            every tracked file
+#   check-denylist --refresh         copy the shared lists again (pre-push)
 repo_dir=$(git rev-parse --show-toplevel) || exit 1
-deny_source="$repo_dir/.local/denylist"
-allow_source="$repo_dir/.local/denylist.allow"
-[ -s "$deny_source" ] || exit 0
+hook_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd) || exit 1
+# Other worktrees use the lists of the main checkout.
+lists="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")/.local"
 
 temporary=$(mktemp -d "${TMPDIR:-/tmp}/denylist.XXXXXX") || exit 1
 trap 'rm -rf -- "$temporary"' EXIT INT TERM
-grep -vE '^[[:space:]]*(#|$)' "$deny_source" >"$temporary/deny"
+
+# Without the machines repository, or an account that can read it, the last copy stays.
+refresh() {
+  owner=$(git config --get remote.origin.url | sed -nE 's#^.*github[^:/]*[:/]([^/]+)/[^/]+$#\1#p')
+  [ -n "$owner" ] || return 0
+  for name in denylist denylist.allow; do
+    "$hook_dir/../dotfiles/.bin/gh" api -H 'Accept: application/vnd.github.raw' \
+      "repos/$owner/machines/contents/$name" >"$temporary/$name" 2>/dev/null || continue
+    mkdir -p "$lists/shared" && mv "$temporary/$name" "$lists/shared/$name"
+  done
+}
+has_list() { [ -e "$lists/denylist" ] || [ -e "$lists/shared/denylist" ]; }
+
+case ${1:-} in
+  --refresh) refresh; exit ;;
+  --staged) has_list || refresh ;;
+esac
+if ! has_list; then
+  case ${1:-} in
+    --staged) exit 0 ;;
+    --commits)
+      if grep -qx 'WORK_ENV=true' "$lists/.env.zsh" 2>/dev/null; then
+        echo "Not pushed: this work computer has no list of private terms to check for." >&2
+        echo "Run gh auth login --web for the account that owns this repository, or put the terms in $lists/denylist." >&2
+        exit 1
+      fi
+      ;;
+  esac
+  echo "There is no list of private terms, so nothing was checked for them." >&2
+  exit 0
+fi
+
+merged() { grep -hvE '^[[:space:]]*(#|$)' "$lists/$1" "$lists/shared/$1" 2>/dev/null; }
+merged denylist >"$temporary/deny"
 [ -s "$temporary/deny" ] || exit 0
-: >"$temporary/allow"
-[ -f "$allow_source" ] && grep -vE '^[[:space:]]*(#|$)' "$allow_source" >"$temporary/allow"
+merged denylist.allow >"$temporary/allow"
 
 # Print "path: line" for each line a diff adds. NUL bytes from binary content
 # are dropped first, since BSD awk ends a line at the first one.
@@ -40,7 +74,7 @@ case $mode in
       done >>"$temporary/content"
     ;;
   *)
-    echo "Usage: check-denylist --staged | --commits GIT-LOG-ARGS... | --tree" >&2
+    echo "Usage: check-denylist --staged | --commits GIT-LOG-ARGS... | --tree | --refresh" >&2
     exit 2
     ;;
 esac
@@ -52,6 +86,6 @@ else
   cp "$temporary/hits" "$temporary/left"
 fi
 [ -s "$temporary/left" ] || exit 0
-echo "Private terms from .local/denylist found:" >&2
+echo "Private terms found:" >&2
 tr -d '\000' <"$temporary/left" | sed 's/^/  /' >&2
 exit 1
