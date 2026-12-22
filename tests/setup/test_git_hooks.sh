@@ -200,6 +200,72 @@ assert_contains "$output" 'private:1:about zorblax'
 output="$(push origin main)" && fail_test "pre-push accepted a commit adding a denylisted term"
 assert_contains "$output" 'private: about zorblax'
 rm "$scratch/.local/denylist"
-push origin main >/dev/null || fail_test "pre-push refused a push with no denylist"
+output="$(push origin main)" || fail_test "pre-push refused a push with no denylist"
+assert_contains "$output" 'no list of private terms'
+
+# Without a list here, the one in the private machines repository beside this one
+# is fetched, and a push fetches it again. This gh knows acme/machines.
+printf '%s\n' '#!/bin/sh' 'for path; do :; done' 'echo "$path" >>"$TEST_GH_LOG"' \
+  'file="$TEST_MACHINES/${path##*/}"' \
+  '[ "$path" = "repos/acme/machines/contents/${path##*/}" ] && [ -e "$file" ] || { echo "Not Found"; exit 1; }' \
+  'exec cat "$file"' >"$fake_bin/gh"
+chmod +x "$fake_bin/gh"
+export TEST_GH_LOG="$TMP_ROOT/gh-log" TEST_MACHINES="$TMP_ROOT/machines"
+mkdir "$TEST_MACHINES"
+git -C "$scratch" remote set-url --push origin "$remote"
+add_line() { printf '%s\n' "$1" >"$scratch/line" && git -C "$scratch" add line; }
+for address in https://github.com/acme/supernova.git git@github-personal:acme/supernova.git; do
+  git -C "$scratch" remote set-url origin "$address"
+  rm -rf "$scratch/.local/shared"
+  printf 'Quuxcorp' >"$TEST_MACHINES/denylist"
+  add_line 'about quuxcorp'
+  output="$(commit -m 'docs: mention a shared private term')" && fail_test "pre-commit missed the shared list for $address"
+  assert_contains "$output" 'line: about quuxcorp'
+done
+# Both lists count, and so do both lists of accepted lines.
+printf 'Zorblax' >"$scratch/.local/denylist"
+printf 'about quuxcorp\n' >"$TEST_MACHINES/denylist.allow"
+rm -rf "$scratch/.local/shared"
+rm "$scratch/.local/denylist"
+commit -m 'docs: mention an accepted shared term' >/dev/null || fail_test "the shared list of accepted lines was ignored"
+printf 'Zorblax' >"$scratch/.local/denylist"
+for term in zorblax quuxcorp; do
+  add_line "$term again"
+  commit -m 'docs: mention either term' >/dev/null && fail_test "pre-commit missed $term with two lists"
+done
+rm "$scratch/.local/denylist"
+# A commit asks only when there is no list yet; a push gets the newest one.
+: >"$TEST_GH_LOG"
+add_line 'about frobnitz'
+commit -m 'docs: mention a new term' >/dev/null || fail_test "pre-commit refused an unlisted term"
+[[ ! -s "$TEST_GH_LOG" ]] || fail_test "a commit fetched a list that was there"
+printf 'quuxcorp\nfrobnitz\n' >"$TEST_MACHINES/denylist"
+output="$(push origin main)" && fail_test "pre-push didn't use the newest list"
+assert_contains "$output" 'line: about frobnitz'
+# When it can't be read, the last copy still counts.
+mv "$TEST_MACHINES" "$TEST_MACHINES.away"
+output="$(push origin main)" && fail_test "pre-push forgot the list when it couldn't be read"
+assert_contains "$output" 'line: about frobnitz'
+git -C "$scratch" -c core.hooksPath=/dev/null reset -q --hard origin/main
+
+# Another worktree uses the lists of the main checkout.
+git -C "$scratch" worktree add -q "$TMP_ROOT/worktree" -b elsewhere
+printf 'about quuxcorp\n' >"$TMP_ROOT/worktree/other"
+rm "$scratch/.local/shared/denylist.allow"
+git -C "$TMP_ROOT/worktree" add other
+output="$(PATH="$fake_bin:$base_path" git -C "$TMP_ROOT/worktree" commit -qm 'docs: mention it in a worktree' 2>&1)" &&
+  fail_test "pre-commit missed a private term in a worktree"
+assert_contains "$output" 'other: about quuxcorp'
+
+# A work machine doesn't push without a list, unless its owner says there is none.
+rm -rf "$scratch/.local/shared"
+printf 'WORK_ENV=true\n' >"$scratch/.local/.env.zsh"
+add_line 'nothing special'
+commit -m 'docs: add a plain line' >/dev/null || fail_test "pre-commit needs a list on a work machine"
+output="$(push origin main)" && fail_test "pre-push accepted a push from a work machine without a list"
+assert_contains "$output" 'gh auth login --web'
+printf '# none\n' >"$scratch/.local/denylist"
+output="$(push origin main)" || fail_test "pre-push refused a work machine that has no private terms: $output"
+assert_not_contains "$output" 'private terms'
 
 printf '[PASS] Git hook checks\n'

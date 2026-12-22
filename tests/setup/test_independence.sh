@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # setup-test: Overlay independence
 # This repository reads a work overlay only through WORK_ROOT and WORK_DIR, so
-# no tracked file may name a particular overlay checkout or its old home. With
-# an untracked .local/denylist, every tracked file is also checked against it.
+# no tracked file may name a particular overlay checkout or its old home. With a
+# list of private terms, every tracked file is also checked against it.
 set -euo pipefail
 
 REPO_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -16,13 +16,8 @@ if hits="$(git grep -n -I -i -E "$pattern" -- . ':!tests/setup/test_independence
   fail_test "fixed overlay references:"$'\n'"$hits"
 fi
 
-if git ls-files --error-unmatch .local/denylist .local/denylist.allow >/dev/null 2>&1; then
-  fail_test ".local/denylist must stay untracked"
-fi
-if [[ -s .local/denylist ]]; then
-  output="$(.githooks/check-denylist --tree 2>&1)" || fail_test "$output"
-else
-  printf 'SKIP: no .local/denylist, so only fixed overlay references were checked\n'
-fi
+[[ -z "$(git ls-files .local | grep denylist)" ]] || fail_test "a denylist must stay untracked"
+output="$(.githooks/check-denylist --tree 2>&1)" || fail_test "$output"
+[[ -z "$output" ]] || printf 'SKIP: %s\n' "$output"
 
 printf 'PASS: overlay independence\n'
