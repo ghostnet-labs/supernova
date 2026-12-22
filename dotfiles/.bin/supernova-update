@@ -20,8 +20,9 @@ Description:
   way.
 
   It never moves a checkout backwards, and leaves one alone that has uncommitted
-  changes, is on another branch, or has commits of its own. Codex and Claude
-  settings changed on this machine stay, unless the release changes those files.
+  changes, is on another branch, or has commits of its own. That counts as a
+  failure once a newer version has waited three days. Codex and Claude settings
+  changed on this machine stay, unless the release changes those files.
 
 Options:
   --status      Show this machine'\''s last update, or every machine'\''s with a
@@ -53,6 +54,7 @@ repo_dir="$(cd -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../.." 
 readonly repo_dir
 readonly state_dir="$repo_dir/.local/update"
 readonly pending="$state_dir/pending"
+readonly waiting_since="$state_dir/waiting-since"
 readonly reports="$state_dir/reports.git"
 readonly label="local.supernova-update"
 readonly agent_plist="$HOME/Library/LaunchAgents/$label.plist"
@@ -69,8 +71,8 @@ readonly machine
 
 # Checkouts with a newer version, and the version each one goes to.
 dirs=() targets=()
-# Why a checkout was left alone.
-problems=()
+# What went wrong, and which work in progress kept a checkout from a newer version.
+problems=() waiting=()
 rebuild_apps=false
 reported=false
 
@@ -97,27 +99,26 @@ newest_version() {
   printf '%s\n' "${tag:-origin/main}"
 }
 
-# Queue a checkout that has a newer version. Fails, saying why in problems, for
-# one that must be left alone.
+# Queue a checkout that has a newer version, or note in waiting that work in
+# progress holds it up. Fails for one whose files aren't a clean main.
 plan_checkout() {
-  local dir="$1" name="${1##*/}" target changed
+  local dir="$1" name="${1##*/}" branch changed target busy=""
+  branch="$(git -C "$dir" branch --show-current)"
   changed="$(git -C "$dir" status --porcelain --untracked-files=no | head -n 1)"
-  if [[ "$(git -C "$dir" branch --show-current)" != main ]]; then
-    problems+=("$name is not on main")
+  if [[ "$branch" != main ]]; then
+    busy="$name is on ${branch:-no branch}, not main"
   elif [[ -n "$changed" ]]; then
-    problems+=("$name has uncommitted changes (${changed:3})")
-  elif ! fetch "$dir"; then
-    problems+=("$name could not be fetched")
-  else
-    target="$(newest_version "$dir")"
-    git -C "$dir" merge-base --is-ancestor "$target" HEAD && return 0
-    if git -C "$dir" merge-base --is-ancestor HEAD "$target"; then
-      dirs+=("$dir") targets+=("$target")
-      return 0
-    fi
-    problems+=("$name has commits that are not in $target")
+    busy="$name has uncommitted changes (${changed:3})"
   fi
-  return 1
+  fetch "$dir" || { problems+=("$name could not be fetched"); return 1; }
+
+  target="$(newest_version "$dir")"
+  if ! git -C "$dir" merge-base --is-ancestor "$target" HEAD; then
+    [[ -n "$busy" ]] || git -C "$dir" merge-base --is-ancestor HEAD "$target" ||
+      busy="$name has commits that are not in $target"
+    if [[ -n "$busy" ]]; then waiting+=("$busy"); else dirs+=("$dir") targets+=("$target"); fi
+  fi
+  [[ -z "$busy" ]]
 }
 
 # Return each checkout an unfinished update moved to where it was, unless it has
@@ -176,12 +177,25 @@ report() {
 # Rebuild apps last, so an update that goes back never touched them. A failed
 # build leaves the old copy running, and the next run tries again.
 finish() {
+  local message="$1" result=ok days
   if [[ "$rebuild_apps" == true ]] && is_macos; then
     "$repo_dir/dotfiles/.bin/reinstall-apps" --stale || problems+=("an app did not rebuild (reinstall-apps --stale)")
   fi
-  if ((${#problems[@]} == 0)); then report ok "$1"; return 0; fi
-  report failed "$1, but $(join "${problems[@]}")"
-  return 1
+  if ((${#problems[@]} > 0)); then
+    result=failed
+    message+=", but $(join "${problems[@]}")"
+  fi
+  if ((${#waiting[@]} > 0)); then
+    # Work in progress is normal; work that was forgotten needs a reminder.
+    [[ -e "$waiting_since" ]] || date +%s >"$waiting_since"
+    days=$((($(date +%s) - $(<"$waiting_since")) / 86400))
+    ((days < 3)) || result=failed
+    message+=". Waiting for your work$( ((days < 3)) || printf ' for %s days' "$days"): $(join "${waiting[@]}")"
+  else
+    rm -f -- "$waiting_since"
+  fi
+  report "$result" "$message"
+  [[ "$result" == ok ]]
 }
 
 update() {
@@ -191,7 +205,7 @@ update() {
     report failed "Not updated: $(join "${problems[@]}")"
     return 1
   elif ((${#dirs[@]} == 0)); then
-    finish "Nothing newer"
+    finish "$( ((${#waiting[@]} > 0)) && printf 'Not updated' || printf 'Nothing newer')"
     return
   fi
 
