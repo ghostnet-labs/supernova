@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # toolbox: setup update | Keep this machine on the newest supernova release.
-# toolbox-args: [--status|--now|--install [--report URL]|--uninstall]
+# toolbox-args: [--status|--now|--install [--first] [--report URL]|--uninstall]
 # toolbox-example: supernova-update
 # toolbox-example: supernova-update --now
 # Move this checkout to the newest release, apply it, and go back if it breaks.
@@ -19,6 +19,10 @@ Description:
   installs those this Mac does not have yet. A work overlay is updated the same
   way.
 
+  A nightly update takes a release a day after this machine first saw it, except
+  on the machine that goes first, so a bad one shows there before the others
+  have it.
+
   It never moves a checkout backwards, and leaves one alone that has uncommitted
   changes, is on another branch, or has commits of its own. That counts as a
   failure once a newer version has waited three days. Codex and Claude settings
@@ -28,12 +32,15 @@ Options:
   --status      Show this machine'\''s last update, or every machine'\''s with a
                 report repository (default).
   --now         Update now. In a terminal, setup asks before it repairs and can
-                ask for your password; otherwise it runs unattended, and a
-                release that needs your password is not kept.
+                ask for your password, and a release does not wait a day;
+                otherwise it runs unattended, and a release that needs your
+                password is not kept.
   --install     Update every night at 5:00, or once the machine is awake again.
                 Results also go to a private GitHub repository named machines
                 with the same owner as supernova, if this machine can write to
                 it. A work machine keeps its results to itself.
+  --first       With --install, let this machine take a release a day before
+                the others.
   --report URL  With --install, record results in this Git repository instead,
                 as a machines/NAME branch. Use a private one: results name the
                 machine and what failed.
@@ -44,6 +51,7 @@ Examples:
   supernova-update
   supernova-update --now
   supernova-update --install
+  supernova-update --install --first
   supernova-update --install --report git@github.com:you/machines.git
 
 Environment:
@@ -71,14 +79,16 @@ readonly machine
 
 # Checkouts with a newer version, and the version each one goes to.
 dirs=() targets=()
-# What went wrong, and which work in progress kept a checkout from a newer version.
-problems=() waiting=()
+# What went wrong, which work in progress kept a checkout from a newer version,
+# and which releases are too new.
+problems=() waiting=() held=()
 rebuild_apps=false
 reported=false
 
 is_macos() { [[ "$(uname -s)" == Darwin ]]; }
 version_of() { git -C "$1" describe --tags --always; }
 report_remote() { git -C "$repo_dir" config --local supernova.reportRemote; }
+goes_first() { [[ "$(git -C "$repo_dir" config --local --type=bool supernova.updateFirst)" == true ]]; }
 join() { local text; text="$(printf '%s; ' "$@")"; printf '%s' "${text%; }"; }
 
 # Right after waking, a machine may not be online yet. Without --force, a release
@@ -99,8 +109,24 @@ newest_version() {
   printf '%s\n' "${tag:-origin/main}"
 }
 
+# Whether release $2 of checkout $1 has to wait: only the machine that goes first,
+# or someone at a terminal, takes it within a day of seeing it. An hour less than
+# a day, so that the next nightly run counts.
+too_new() {
+  local seen="$state_dir/seen-${1##*/}" version="" since=""
+  [[ "$2" != origin/main ]] || return 1
+  read -r version since 2>/dev/null <"$seen" || true
+  if [[ "$version" != "$2" ]]; then
+    since="$(date +%s)"
+    printf '%s %s\n' "$2" "$since" >"$seen"
+  fi
+  if goes_first || [[ -t 0 && -t 1 ]]; then return 1; fi
+  (($(date +%s) - since < 23 * 3600))
+}
+
 # Queue a checkout that has a newer version, or note in waiting that work in
-# progress holds it up. Fails for one whose files aren't a clean main.
+# progress holds it up, or in held that the version is too new. Fails for one
+# whose files aren't a clean main.
 plan_checkout() {
   local dir="$1" name="${1##*/}" branch changed target busy=""
   branch="$(git -C "$dir" branch --show-current)"
@@ -116,7 +142,9 @@ plan_checkout() {
   if ! git -C "$dir" merge-base --is-ancestor "$target" HEAD; then
     [[ -n "$busy" ]] || git -C "$dir" merge-base --is-ancestor HEAD "$target" ||
       busy="$name has commits that are not in $target"
-    if [[ -n "$busy" ]]; then waiting+=("$busy"); else dirs+=("$dir") targets+=("$target"); fi
+    if too_new "$dir" "$target"; then held+=("$name $target is new and follows in a day")
+    elif [[ -n "$busy" ]]; then waiting+=("$busy")
+    else dirs+=("$dir") targets+=("$target"); fi
   fi
   [[ -z "$busy" ]]
 }
@@ -185,6 +213,7 @@ finish() {
     result=failed
     message+=", but $(join "${problems[@]}")"
   fi
+  ((${#held[@]} == 0)) || message+=". $(join "${held[@]}")"
   if ((${#waiting[@]} > 0)); then
     # Work in progress is normal; work that was forgotten needs a reminder.
     [[ -e "$waiting_since" ]] || date +%s >"$waiting_since"
@@ -205,7 +234,7 @@ update() {
     report failed "Not updated: $(join "${problems[@]}")"
     return 1
   elif ((${#dirs[@]} == 0)); then
-    finish "$( ((${#waiting[@]} > 0)) && printf 'Not updated' || printf 'Nothing newer')"
+    finish "$( ((${#waiting[@]} + ${#held[@]} > 0)) && printf 'Not updated' || printf 'Nothing newer')"
     return
   fi
 
@@ -291,7 +320,7 @@ show_status() {
     if [[ "$result" == ok ]]; then setup_status_pass "$row"; else setup_status_fail "$row"; fi
   done <<<"$lines"
   if [[ -f "$agent_plist" || -f "$units_dir/supernova-update.timer" ]]; then
-    setup_status_info "$machine is on $(version_of "$repo_dir") and updates every night at 5:00"
+    setup_status_info "$machine is on $(version_of "$repo_dir") and updates every night at 5:00$(! goes_first || printf ', a day before the others')"
   else
     setup_status_info "$machine is on $(version_of "$repo_dir") and doesn't update by itself; supernova-update --install turns that on"
   fi
@@ -425,6 +454,7 @@ connect() {
 }
 
 install() {
+  [[ "$2" == false ]] || git -C "$repo_dir" config --local supernova.updateFirst true
   if [[ -n "$1" ]]; then
     can_send "$1" || { setup_status_fail "Can't write to the report repository $1"; return 1; }
     git -C "$repo_dir" config --local supernova.reportRemote "$1"
@@ -445,15 +475,22 @@ uninstall() {
     rm -f -- "$units_dir/supernova-update.timer" "$units_dir/supernova-update.service"
     systemctl --user daemon-reload
   fi
+  git -C "$repo_dir" config --local --unset supernova.updateFirst || true
   setup_status_pass "This machine no longer updates by itself"
 }
 
 # One function, read whole before it runs: an update replaces this file.
 main() {
-  local action="${1:---status}" report_url=""
-  if [[ "$action" == --install && $# -eq 3 && "$2" == --report && -n "$3" ]]; then
-    report_url="$3"
-  elif (($# > 1)); then
+  local action="${1:---status}" report_url="" first=false
+  (($# == 0)) || shift
+  while [[ "$action" == --install && $# -gt 0 ]]; do
+    case "$1" in
+      --first) first=true; shift ;;
+      --report) [[ -n "${2:-}" ]] || break; report_url="$2"; shift 2 ;;
+      *) break ;;
+    esac
+  done
+  if (($# > 0)); then
     usage >&2
     return 2
   fi
@@ -461,7 +498,7 @@ main() {
     -h | --help) usage ;;
     --status) show_status ;;
     --now) run_update ;;
-    --install) install "$report_url" ;;
+    --install) install "$report_url" "$first" ;;
     --uninstall) uninstall ;;
     *) printf 'error: unknown option: %s\n' "$action" >&2; usage >&2; return 2 ;;
   esac
