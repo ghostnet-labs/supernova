@@ -1015,13 +1015,15 @@ confirm_repairs() {
   esac
 }
 
-# Commits need a name and an email, and only the user knows them. bootstrap.sh
-# asks later, once GitHub can suggest them.
-offer_identity() {
-  local identity="$REPO_DIR/dotfiles/.bin/git-identity"
-  [[ "$DRY_RUN" != true && "$UNATTENDED" != true && "${SETUP_ASK_IDENTITY:-true}" == true ]] || return 0
+# Only the user can sign in to GitHub, and knows the name and email for commits.
+# bootstrap.sh makes both offers itself, after setup.
+offer_accounts() {
+  local identity="$REPO_DIR/dotfiles/.bin/git-identity" status=0
+  [[ "$DRY_RUN" != true && "$UNATTENDED" != true && "${SETUP_OFFERS:-true}" == true ]] || return 0
   is_interactive || return 0
-  "$identity" --is-ready || "$identity"
+  "$REPO_DIR/setup/github-sign-in.sh" --if-missing || status=1
+  "$identity" --is-ready || "$identity" || status=1
+  return "$status"
 }
 
 run_fix_mode() {
@@ -1050,7 +1052,7 @@ run_fix_mode() {
       else
         setup_status_summary "Setup is healthy; no repairs are needed."
       fi
-      offer_identity
+      offer_accounts
       return
     fi
     setup_status_summary "No managed repairs are available; manual action is required."
@@ -1104,7 +1106,7 @@ run_fix_mode() {
     done
   fi
   setup_status_summary "$resolved_count resolved, $remaining_count remaining, $new_count new."
-  offer_identity || repair_status=1
+  offer_accounts || repair_status=1
 
   if [[ $repair_status -ne 0 ]]; then
     return "$repair_status"

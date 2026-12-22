@@ -449,7 +449,7 @@ assert_contains "$unattended_output" $'APPLY=false  metadata unattended=true\n'
 assert_not_contains "$unattended_output" 'Apply these managed repairs?'
 
 # Confirmed repair scans exactly twice and reports only the final delta.
-confirmed_output="$(SETUP_ASK_IDENTITY=false SETUP_LOCAL_ENV_FILE="$ENV_FILE" /bin/bash -c '
+confirmed_output="$(SETUP_OFFERS=false SETUP_LOCAL_ENV_FILE="$ENV_FILE" /bin/bash -c '
   SETUP_SOURCE_ONLY=true
   source "$1"
   scans=0
@@ -492,7 +492,7 @@ assert_contains "$confirmed_output" 'SCANS=2'
 assert_count "$confirmed_output" 'metadata differs' 1
 
 # A repair that leaves an issue names it at the end, not just in the counts.
-unresolved_output="$(SETUP_ASK_IDENTITY=false SETUP_LOCAL_ENV_FILE="$ENV_FILE" /bin/bash -c '
+unresolved_output="$(SETUP_OFFERS=false SETUP_LOCAL_ENV_FILE="$ENV_FILE" /bin/bash -c '
   SETUP_SOURCE_ONLY=true
   source "$1"
   is_interactive() { return 0; }
@@ -512,18 +512,22 @@ unresolved_output="$(SETUP_ASK_IDENTITY=false SETUP_LOCAL_ENV_FILE="$ENV_FILE" /
 ' _ "$SETUP")" || true
 assert_contains "$unresolved_output" $'── Still needs attention\n!  metadata differs\n\n[SUMMARY] 0 resolved, 1 remaining, 0 new.'
 
-# After a repair, a missing commit identity is asked for, unless nobody can answer,
-# nothing may change, or bootstrap.sh asks later.
-mkdir -p "$TMP_ROOT/identity/dotfiles/.bin"
-printf '#!/bin/sh\n[ -z "$1" ] || exit "${FAKE_READY:-1}"\necho asked\n' >"$TMP_ROOT/identity/dotfiles/.bin/git-identity"
-chmod +x "$TMP_ROOT/identity/dotfiles/.bin/git-identity"
-offer_identity_with() {
-  /bin/bash -c 'SETUP_SOURCE_ONLY=true; source "$1"; REPO_DIR="$2"; is_interactive() { return 0; }; eval "$3"; offer_identity' \
-    _ "$SETUP" "$TMP_ROOT/identity" "$1"
+# After a repair, a missing GitHub account and commit identity are asked for, unless
+# nobody can answer, nothing may change, or bootstrap.sh asks later.
+mkdir -p "$TMP_ROOT/offers/dotfiles/.bin" "$TMP_ROOT/offers/setup"
+printf '#!/bin/sh\necho "sign-in $*"\nexit "${FAKE_SIGN_IN:-0}"\n' >"$TMP_ROOT/offers/setup/github-sign-in.sh"
+printf '#!/bin/sh\n[ -z "$1" ] || exit "${FAKE_READY:-1}"\necho identity\n' >"$TMP_ROOT/offers/dotfiles/.bin/git-identity"
+chmod +x "$TMP_ROOT/offers/setup/github-sign-in.sh" "$TMP_ROOT/offers/dotfiles/.bin/git-identity"
+offers_with() {
+  /bin/bash -c 'SETUP_SOURCE_ONLY=true; source "$1"; REPO_DIR="$2"; is_interactive() { return 0; }; eval "$3"; offer_accounts' \
+    _ "$SETUP" "$TMP_ROOT/offers" "$1"
 }
-assert_equals "$(offer_identity_with :)" asked
-for quiet in UNATTENDED=true DRY_RUN=true SETUP_ASK_IDENTITY=false 'is_interactive() { return 1; }' 'export FAKE_READY=0'; do
-  assert_equals "$(offer_identity_with "$quiet")" ''
+assert_equals "$(offers_with :)" $'sign-in --if-missing\nidentity'
+assert_equals "$(offers_with 'export FAKE_READY=0')" 'sign-in --if-missing'
+output="$(offers_with 'export FAKE_SIGN_IN=1')" && fail_test "a failed sign-in passed"
+assert_equals "$output" $'sign-in --if-missing\nidentity'
+for quiet in UNATTENDED=true DRY_RUN=true SETUP_OFFERS=false 'is_interactive() { return 1; }'; do
+  assert_equals "$(offers_with "$quiet")" ''
 done
 
 # The command no longer exposes subprocess override seams.

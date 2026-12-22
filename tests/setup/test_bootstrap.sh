@@ -148,7 +148,8 @@ assert_contains "$url_clone" "git clone https://example.com/me/new-overlay.git $
 # A private overlay on a new computer: setup installs gh, a sign-in follows, and
 # the clone uses HTTPS whatever address was given. An existing gh skips setup.
 private_checkout="$TMP_ROOT/private/supernova"
-mkdir -p "$private_checkout/dotfiles/.bin"
+mkdir -p "$private_checkout/dotfiles/.bin" "$private_checkout/setup"
+cp "$REPO_DIR/setup/github-sign-in.sh" "$private_checkout/setup"
 printf '#!/bin/sh\necho "setup $*"\ntouch "%s/gh-installed"\n' "$TMP_ROOT/private" >"$private_checkout/setup.sh"
 printf '#!/bin/sh\n[ -e "%s/gh-installed" ] || exit 127\necho "gh $*"\n[ "$2" != setup-git ] || touch "%s/signed-in"\n' \
   "$TMP_ROOT/private" "$TMP_ROOT/private" >"$private_checkout/dotfiles/.bin/gh"
@@ -173,11 +174,11 @@ assert_contains "$private_clone" "git clone https://github.com/me/private-overla
 # Setup gets the chosen scope; a failure prints the exact rerun command.
 setup_checkout="$TMP_ROOT/setup-run"
 mkdir "$setup_checkout"
-printf '#!/bin/sh\nprintf "setup %%s\\n" "$* ask=$SETUP_ASK_IDENTITY"\nexit "${FAKE_SETUP_STATUS:-0}"\n' >"$setup_checkout/setup.sh"
+printf '#!/bin/sh\nprintf "setup %%s\\n" "$* offers=$SETUP_OFFERS"\nexit "${FAKE_SETUP_STATUS:-0}"\n' >"$setup_checkout/setup.sh"
 chmod +x "$setup_checkout/setup.sh"
 setup_output="$(BOOTSTRAP_DESTINATION="$setup_checkout" in_bootstrap '
   BOOTSTRAP_SETUP_ARGS=(--work --job acme --work-root /overlay); bootstrap_run_setup')"
-assert_contains "$setup_output" 'setup --fix --work --job acme --work-root /overlay ask=false'
+assert_contains "$setup_output" 'setup --fix --work --job acme --work-root /overlay offers=false'
 assert_contains "$setup_output" 'Open a new terminal window'
 setup_failure_status=0
 setup_failure_output="$(BOOTSTRAP_DESTINATION="$setup_checkout" FAKE_SETUP_STATUS=7 in_bootstrap '
@@ -185,28 +186,15 @@ setup_failure_output="$(BOOTSTRAP_DESTINATION="$setup_checkout" FAKE_SETUP_STATU
 [[ "$setup_failure_status" -ne 0 ]] || fail_test "a setup failure unexpectedly passed"
 assert_contains "$setup_failure_output" "Rerun it with: cd $setup_checkout && ./setup.sh --fix --personal"
 
-# A GitHub sign-in is offered until the answer is no, so that a work computer can
-# have a personal and a work account.
+# The GitHub sign-in is offered where the checkout has the step for it.
 sign_in_checkout="$TMP_ROOT/sign-in"
-mkdir -p "$sign_in_checkout/dotfiles/.bin"
-offer_sign_in() {
-  BOOTSTRAP_DESTINATION="$sign_in_checkout" in_bootstrap 'bootstrap_offer_sign_in <<<"$1"' "$1" 2>&1
-}
-[[ -z "$(offer_sign_in y)" ]] || fail_test "a sign-in was offered by a checkout without its gh"
-printf '%s\n' '#!/bin/sh' "accounts='$TMP_ROOT/accounts'" 'case "$1 $2" in' \
-  '--accounts*) cat "$accounts" 2>/dev/null ;;' \
-  '"auth login") [ -z "${FAKE_LOGIN_FAILS:-}" ] || exit 1; echo "account$(($(cat "$accounts" 2>/dev/null | wc -l) + 1))" >>"$accounts" ;;' \
-  'esac' >"$sign_in_checkout/dotfiles/.bin/gh"
-chmod +x "$sign_in_checkout/dotfiles/.bin/gh"
-sign_in_output="$(offer_sign_in "")" || fail_test "declining a sign-in failed"
-assert_contains "$sign_in_output" 'Sign in to GitHub? [y/N]'
-assert_contains "$sign_in_output" 'Skipped. To sign in later, run: gh auth login'
-sign_in_output="$(FAKE_LOGIN_FAILS=1 offer_sign_in y)" && fail_test "a failed sign-in passed"
-assert_contains "$sign_in_output" 'Try again with: gh auth login'
-sign_in_output="$(offer_sign_in $'y\ny\nn')" || fail_test "two sign-ins were reported as failed"
-assert_contains "$sign_in_output" 'Signed in as account1. Add another account? [y/N]'
-assert_contains "$sign_in_output" 'Signed in as account1 and account2. Add another account? [y/N]'
-assert_not_contains "$sign_in_output" 'Skipped'
+mkdir -p "$sign_in_checkout/dotfiles/.bin" "$sign_in_checkout/setup"
+offer_sign_in() { BOOTSTRAP_DESTINATION="$sign_in_checkout" in_bootstrap 'bootstrap_offer_sign_in' 2>&1; }
+[[ -z "$(offer_sign_in)" ]] || fail_test "a sign-in was offered by a checkout without the step"
+printf '#!/bin/sh\necho "offered $*"\nexit "${FAKE_SIGN_IN:-0}"\n' >"$sign_in_checkout/setup/github-sign-in.sh"
+chmod +x "$sign_in_checkout/setup/github-sign-in.sh"
+assert_equals "$(offer_sign_in)" 'offered '
+! FAKE_SIGN_IN=1 offer_sign_in >/dev/null || fail_test "a failed sign-in passed"
 
 # The commit identity is asked for where the checkout has the command for it and
 # something is missing. setup.sh leaves that question to this step.

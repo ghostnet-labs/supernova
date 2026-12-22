@@ -110,14 +110,6 @@ bootstrap_discover_work_jobs() {
   done | sort -u
 }
 
-# Sign in to a GitHub account, and let Git use it. The checkout's gh runs the
-# real one, which setup installs.
-bootstrap_sign_in() {
-  local gh="$BOOTSTRAP_DESTINATION/dotfiles/.bin/gh"
-  "$gh" auth login --hostname github.com --git-protocol https --web &&
-    "$gh" auth setup-git --hostname github.com
-}
-
 # Clone the overlay at URL $1 into $2. A private one on a new computer needs a
 # GitHub sign-in first, and so setup, which installs gh.
 bootstrap_clone_work_root() {
@@ -128,9 +120,9 @@ bootstrap_clone_work_root() {
       printf "•  This computer can't read %s yet, so it signs in to GitHub first.\n" "$url"
       if ! "$BOOTSTRAP_DESTINATION/dotfiles/.bin/gh" --version >/dev/null 2>&1; then
         printf '•  Setup runs now, to install gh for that, and once more afterwards for work.\n'
-        (cd "$BOOTSTRAP_DESTINATION" && SETUP_ASK_IDENTITY=false ./setup.sh --fix --personal) || return 1
+        (cd "$BOOTSTRAP_DESTINATION" && SETUP_OFFERS=false ./setup.sh --fix --personal) || return 1
       fi
-      bootstrap_sign_in || return 1
+      "$BOOTSTRAP_DESTINATION/setup/github-sign-in.sh" --now || return 1
     fi
   fi
   git clone "$url" "$2"
@@ -194,16 +186,16 @@ bootstrap_select_scope() {
 }
 
 bootstrap_run_setup() {
-  # The commit identity is asked for after the GitHub sign-in, which suggests it.
-  if ! (cd "$BOOTSTRAP_DESTINATION" && SETUP_ASK_IDENTITY=false ./setup.sh --fix "${BOOTSTRAP_SETUP_ARGS[@]}"); then
+  # Setup would offer the sign-in and ask for the commit identity; that comes later here.
+  if ! (cd "$BOOTSTRAP_DESTINATION" && SETUP_OFFERS=false ./setup.sh --fix "${BOOTSTRAP_SETUP_ARGS[@]}"); then
     bootstrap_fail "Setup did not finish." "Rerun it with: cd $BOOTSTRAP_DESTINATION && ./setup.sh --fix ${BOOTSTRAP_SETUP_ARGS[*]}"
     return 1
   fi
   printf '✓  Done. Open a new terminal window to start the configured shell.\n'
 }
 
-# These offers are made here because setup.sh --fix is rerun and would ask again
-# after every no.
+# setup.sh --fix makes the first two offers too, where something is missing. It is
+# rerun and would ask again after every no, so the others are made only here.
 bootstrap_offer_extras() {
   local status=0
   bootstrap_offer_sign_in || status=1
@@ -215,30 +207,9 @@ bootstrap_offer_extras() {
 
 # Offer to sign in to GitHub, once for each account.
 bootstrap_offer_sign_in() {
-  local response accounts gh="$BOOTSTRAP_DESTINATION/dotfiles/.bin/gh"
-
-  # An existing checkout can be older than its gh.
-  "$gh" --version >/dev/null 2>&1 || return 0
-
-  printf '\n•  Optional: sign in to GitHub, to push and to use private repositories.\n'
-  printf '   You can add a personal and a work account; each repository gets the right one.\n'
-  while :; do
-    accounts="$("$gh" --accounts)" || accounts=""
-    if [[ -n "$accounts" ]]; then
-      printf 'Signed in as %s. Add another account? [y/N] ' "${accounts//$'\n'/ and }"
-    else
-      printf 'Sign in to GitHub? [y/N] '
-    fi
-    IFS= read -r response || response=""
-    case "$response" in
-      y|Y|yes|Yes|YES) ;;
-      *)
-        [[ -n "$accounts" ]] || printf '•  Skipped. To sign in later, run: gh auth login\n'
-        return 0
-        ;;
-    esac
-    bootstrap_sign_in || { bootstrap_fail "The GitHub sign-in did not finish; the rest of setup is done." "Try again with: gh auth login"; return 1; }
-  done
+  local sign_in="$BOOTSTRAP_DESTINATION/setup/github-sign-in.sh"
+  # An existing checkout can be older than this step.
+  [[ ! -x "$sign_in" ]] || "$sign_in"
 }
 
 # Ask for the name and email Git needs for commits, where something is missing.
