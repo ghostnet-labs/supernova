@@ -215,6 +215,11 @@ assert_equals "$(git -C "$tmp/reports" rev-list --count machines/test-mac)" 1
 git clone -q "$origin" "$tmp/other/supernova"
 git -C "$tmp/other/supernova" config supernova.reportRemote "$tmp/reports"
 assert_contains "$(/bin/bash "$tmp/other/supernova/dotfiles/.bin/supernova-update" --status)" '✓  test-mac             v0.16.0'
+# When it can't be read, a machine still shows its own.
+git -C "$machine" config supernova.reportRemote "$tmp/gone"
+rm -rf "$machine/.local/update/reports.git"
+assert_contains "$(/bin/bash "$updater" 2>&1)" '✓  test-mac             v0.16.0'
+git -C "$machine" config supernova.reportRemote "$tmp/reports"
 
 # Installing schedules the nightly run; uninstalling removes it.
 : >"$CALLS"
