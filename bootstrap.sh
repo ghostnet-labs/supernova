@@ -20,8 +20,9 @@ Description:
   otherwise read-only over HTTPS. It asks for Personal or Work scope; Work
   also asks for the work overlay checkout (a path, or a Git URL to clone next
   to this checkout) and the job. Bootstrap itself installs no packages. It ends
-  by offering to update this computer every night and, on a Mac that can run
-  orchy, to install it; Enter means no to both.
+  by offering to sign in to GitHub, asking for the name and email for your
+  commits if Git has none, and offering to update this computer every night and,
+  on a Mac that can run orchy, to install it. Enter skips each.
 
 Options:
   -h, --help  Show this help menu and exit without changing the machine.
@@ -109,6 +110,38 @@ bootstrap_discover_work_jobs() {
   done | sort -u
 }
 
+# Sign in to a GitHub account, and let Git use it. The checkout's gh runs the
+# real one, which setup installs.
+bootstrap_sign_in() {
+  local gh="$BOOTSTRAP_DESTINATION/dotfiles/.bin/gh"
+  "$gh" auth login --hostname github.com --git-protocol https --web &&
+    "$gh" auth setup-git --hostname github.com
+}
+
+# Clone the overlay at URL $1 into $2. A private one on a new computer needs a
+# GitHub sign-in first, and so setup, which installs gh.
+bootstrap_clone_work_root() {
+  local url="$1"
+  if ! bootstrap_can_clone "$url" && [[ "$url" == *github*[:/]*/* ]]; then
+    url="https://github.com/${url#*github*[:/]}"
+    if ! bootstrap_can_clone "$url"; then
+      printf "•  This computer can't read %s yet, so it signs in to GitHub first.\n" "$url"
+      if ! "$BOOTSTRAP_DESTINATION/dotfiles/.bin/gh" --version >/dev/null 2>&1; then
+        printf '•  Setup runs now, to install gh for that, and once more afterwards for work.\n'
+        (cd "$BOOTSTRAP_DESTINATION" && ./setup.sh --fix --personal) || return 1
+      fi
+      bootstrap_sign_in || return 1
+    fi
+  fi
+  git clone "$url" "$2"
+}
+
+# Whether Git can read URL $1 with what this computer has, without asking.
+bootstrap_can_clone() {
+  GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=/bin/false GIT_SSH_COMMAND="ssh -o BatchMode=yes -o ConnectTimeout=8" \
+    git ls-remote "$1" HEAD >/dev/null 2>&1
+}
+
 # Print the overlay checkout's path: an existing directory, or a Git URL cloned
 # (or already cloned) next to this checkout.
 bootstrap_prepare_work_root() {
@@ -116,7 +149,7 @@ bootstrap_prepare_work_root() {
   case "$1" in
     *://* | *@*:*)
       destination="$(dirname "$BOOTSTRAP_DESTINATION")/$(basename "${1%.git}")"
-      [[ -d "$destination/.git" ]] || git clone "$1" "$destination" >&2 || return 1
+      [[ -d "$destination/.git" ]] || bootstrap_clone_work_root "$1" "$destination" >&2 || return 1
       ;;
     *) destination="${1/#\~/$HOME}" ;;
   esac
@@ -172,9 +205,68 @@ bootstrap_run_setup() {
 # after every no.
 bootstrap_offer_extras() {
   local status=0
+  bootstrap_offer_sign_in || status=1
+  bootstrap_offer_identity || status=1
   bootstrap_offer_updates || status=1
   bootstrap_offer_orchy || status=1
   return "$status"
+}
+
+# Offer to sign in to GitHub, once for each account.
+bootstrap_offer_sign_in() {
+  local response account gh="$BOOTSTRAP_DESTINATION/dotfiles/.bin/gh"
+
+  # An existing checkout can be older than its gh.
+  "$gh" --version >/dev/null 2>&1 || return 0
+
+  printf '\n•  Optional: sign in to GitHub, to push and to use private repositories.\n'
+  printf '   You can add a personal and a work account; each repository gets the right one.\n'
+  while :; do
+    account="$("$gh" --active-account)" || account=""
+    if [[ -n "$account" ]]; then
+      printf 'Signed in as %s. Add another account? [y/N] ' "$account"
+    else
+      printf 'Sign in to GitHub? [y/N] '
+    fi
+    IFS= read -r response || response=""
+    case "$response" in
+      y|Y|yes|Yes|YES) ;;
+      *)
+        [[ -n "$account" ]] || printf '•  Skipped. To sign in later, run: gh auth login\n'
+        return 0
+        ;;
+    esac
+    bootstrap_sign_in || { bootstrap_fail "The GitHub sign-in did not finish; the rest of setup is done." "Try again with: gh auth login"; return 1; }
+  done
+}
+
+# Ask for the name and email Git needs for commits, where it has none. The active
+# GitHub account suggests both, with the address GitHub gives out to keep the real
+# one private.
+bootstrap_offer_identity() {
+  local name="" email="" suggested response
+  [[ -z "$(git config user.email)" ]] || return 0
+  # When this fails, gh prints GitHub's error where the answer would be.
+  if suggested="$("$BOOTSTRAP_DESTINATION/dotfiles/.bin/gh" api user \
+    --jq '.name // .login, "\(.id)+\(.login)@users.noreply.github.com"' 2>/dev/null)"; then
+    name="${suggested%%$'\n'*}"
+    email="${suggested##*$'\n'}"
+  fi
+
+  printf '\n•  Commits show a name and an email to everyone who can read the repository.\n'
+  printf 'Name for your commits%s: ' "${name:+ [$name]}"
+  IFS= read -r response || response=""
+  name="${response:-$name}"
+  if [[ -n "$name" ]]; then
+    printf 'Email for your commits%s: ' "${email:+ [$email]}"
+    IFS= read -r response || response=""
+    email="${response:-$email}"
+  fi
+  if [[ -z "$name" || -z "$email" ]]; then
+    printf '•  Skipped. Git asks for both at your first commit.\n'
+    return 0
+  fi
+  git config --global user.name "$name" && git config --global user.email "$email"
 }
 
 # Offer nightly updates once, where they aren't on already.

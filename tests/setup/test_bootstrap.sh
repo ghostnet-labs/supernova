@@ -141,9 +141,34 @@ url_reuse="$(BOOTSTRAP_DESTINATION="$url_root/supernova" in_bootstrap '
   bootstrap_prepare_work_root git@example.com:me/existing-overlay.git')"
 [[ "$url_reuse" == "$(cd -- "$url_root/existing-overlay" && pwd)" ]] || fail_test "an existing overlay clone was not reused: $url_reuse"
 url_clone="$(BOOTSTRAP_DESTINATION="$url_root/supernova" in_bootstrap '
-  git() { printf "git %s\n" "$*" >&2; mkdir -p "$3"; }
+  git() { [[ "$1" != ls-remote ]] || return 0; printf "git %s\n" "$*" >&2; mkdir -p "$3"; }
   bootstrap_prepare_work_root https://example.com/me/new-overlay.git' 2>&1)"
 assert_contains "$url_clone" "git clone https://example.com/me/new-overlay.git $url_root/new-overlay"
+
+# A private overlay on a new computer: setup installs gh, a sign-in follows, and
+# the clone uses HTTPS whatever address was given. An existing gh skips setup.
+private_checkout="$TMP_ROOT/private/supernova"
+mkdir -p "$private_checkout/dotfiles/.bin"
+printf '#!/bin/sh\necho "setup $*"\ntouch "%s/gh-installed"\n' "$TMP_ROOT/private" >"$private_checkout/setup.sh"
+printf '#!/bin/sh\n[ -e "%s/gh-installed" ] || exit 127\necho "gh $*"\n[ "$2" != setup-git ] || touch "%s/signed-in"\n' \
+  "$TMP_ROOT/private" "$TMP_ROOT/private" >"$private_checkout/dotfiles/.bin/gh"
+chmod +x "$private_checkout/setup.sh" "$private_checkout/dotfiles/.bin/gh"
+clone_private() {
+  BOOTSTRAP_DESTINATION="$private_checkout" in_bootstrap '
+    signed_in="$2"
+    git() {
+      if [[ "$1" == ls-remote ]]; then [[ -e "$signed_in" ]]; return; fi
+      printf "git %s\n" "$*"; mkdir -p "$3"
+    }
+    bootstrap_prepare_work_root "$1"' "$1" "$TMP_ROOT/private/signed-in" 2>&1
+}
+private_clone="$(clone_private git@github.com:me/private-overlay.git)"
+assert_contains "$private_clone" $'setup --fix --personal\ngh auth login --hostname github.com --git-protocol https --web\ngh auth setup-git --hostname github.com'
+assert_contains "$private_clone" "git clone https://github.com/me/private-overlay.git $TMP_ROOT/private/private-overlay"
+rm -rf "$TMP_ROOT/private/signed-in" "$TMP_ROOT/private/private-overlay"
+private_clone="$(clone_private git@github-personal:me/private-overlay.git)"
+assert_not_contains "$private_clone" 'setup --fix'
+assert_contains "$private_clone" "git clone https://github.com/me/private-overlay.git"
 
 # Setup gets the chosen scope; a failure prints the exact rerun command.
 setup_checkout="$TMP_ROOT/setup-run"
@@ -159,6 +184,57 @@ setup_failure_output="$(BOOTSTRAP_DESTINATION="$setup_checkout" FAKE_SETUP_STATU
   BOOTSTRAP_SETUP_ARGS=(--personal); bootstrap_run_setup' 2>&1)" || setup_failure_status=$?
 [[ "$setup_failure_status" -ne 0 ]] || fail_test "a setup failure unexpectedly passed"
 assert_contains "$setup_failure_output" "Rerun it with: cd $setup_checkout && ./setup.sh --fix --personal"
+
+# A GitHub sign-in is offered until the answer is no, so that a work computer can
+# have a personal and a work account.
+sign_in_checkout="$TMP_ROOT/sign-in"
+mkdir -p "$sign_in_checkout/dotfiles/.bin"
+offer_sign_in() {
+  BOOTSTRAP_DESTINATION="$sign_in_checkout" in_bootstrap 'bootstrap_offer_sign_in <<<"$1"' "$1" 2>&1
+}
+[[ -z "$(offer_sign_in y)" ]] || fail_test "a sign-in was offered by a checkout without its gh"
+printf '%s\n' '#!/bin/sh' "accounts='$TMP_ROOT/accounts'" 'case "$1 $2" in' \
+  '--active-account*) tail -n 1 "$accounts" 2>/dev/null ;;' \
+  '"auth login") [ -z "${FAKE_LOGIN_FAILS:-}" ] || exit 1; echo "account$(($(cat "$accounts" 2>/dev/null | wc -l) + 1))" >>"$accounts" ;;' \
+  'esac' >"$sign_in_checkout/dotfiles/.bin/gh"
+chmod +x "$sign_in_checkout/dotfiles/.bin/gh"
+sign_in_output="$(offer_sign_in "")" || fail_test "declining a sign-in failed"
+assert_contains "$sign_in_output" 'Sign in to GitHub? [y/N]'
+assert_contains "$sign_in_output" 'Skipped. To sign in later, run: gh auth login'
+sign_in_output="$(FAKE_LOGIN_FAILS=1 offer_sign_in y)" && fail_test "a failed sign-in passed"
+assert_contains "$sign_in_output" 'Try again with: gh auth login'
+sign_in_output="$(offer_sign_in $'y\ny\nn')" || fail_test "two sign-ins were reported as failed"
+assert_contains "$sign_in_output" 'Signed in as account1. Add another account? [y/N]'
+assert_contains "$sign_in_output" 'Signed in as account2. Add another account? [y/N]'
+assert_not_contains "$sign_in_output" 'Skipped'
+
+# Commits need a name and an email. The GitHub account suggests both, with the
+# address GitHub gives out instead of the real one, and Enter takes them.
+identity_home="$TMP_ROOT/identity-home"
+mkdir -p "$identity_home"
+printf '#!/bin/sh\n[ -e "%s/accounts" ] && [ "$1 $2" = "api user" ] && printf "Me Myself\\n12+me@users.noreply.github.com\\n"\n' \
+  "$TMP_ROOT" >"$sign_in_checkout/dotfiles/.bin/gh"
+offer_identity() {
+  HOME="$identity_home" XDG_CONFIG_HOME="$identity_home/.config" GIT_CONFIG_NOSYSTEM=1 BOOTSTRAP_DESTINATION="$sign_in_checkout" \
+    in_bootstrap 'cd /; bootstrap_offer_identity <<<"$1"' "$1" 2>&1
+}
+identity() { HOME="$identity_home" git config --global --get-regexp '^user\.' | tr '\n' ' '; }
+identity_output="$(offer_identity $'\n')" || fail_test "accepting the suggested identity failed"
+assert_contains "$identity_output" 'Name for your commits [Me Myself]: '
+assert_contains "$identity_output" 'Email for your commits [12+me@users.noreply.github.com]: '
+assert_equals "$(identity)" 'user.name Me Myself user.email 12+me@users.noreply.github.com '
+[[ -z "$(offer_identity $'\n')" ]] || fail_test "an identity was asked for where Git has one"
+rm "$identity_home/.gitconfig" "$TMP_ROOT/accounts"
+# gh prints GitHub's error where the answer would be.
+printf '#!/bin/sh\necho "{"; echo "  \\"message\\": \\"Bad credentials\\"}"; exit 1\n' >"$sign_in_checkout/dotfiles/.bin/gh"
+identity_output="$(offer_identity $'Someone\nsomeone@localhost')" || fail_test "typing an identity failed"
+assert_contains "$identity_output" 'Name for your commits: '
+assert_contains "$identity_output" 'Email for your commits: '
+assert_equals "$(identity)" 'user.name Someone user.email someone@localhost '
+rm "$identity_home/.gitconfig"
+identity_output="$(offer_identity $'\n')" || fail_test "skipping the identity failed"
+assert_contains "$identity_output" 'Skipped. Git asks for both at your first commit.'
+[[ ! -e "$identity_home/.gitconfig" ]] || fail_test "a skipped identity was saved"
 
 # Nightly updates are offered once, where the checkout has the updater and it
 # isn't on yet. Only a yes turns it on, and a failure says how to retry.
@@ -198,10 +274,12 @@ grep -qF 'label="local.supernova-update"' "$REPO_DIR/dotfiles/.bin/supernova-upd
 # When turning updates on fails, orchy is still offered, but the failure counts.
 extras_status=0
 extras_output="$(in_bootstrap '
+  bootstrap_offer_sign_in() { echo "offer sign-in"; }
+  bootstrap_offer_identity() { echo "offer identity"; }
   bootstrap_offer_updates() { echo "offer updates"; return 1; }
   bootstrap_offer_orchy() { echo "offer orchy"; }
   bootstrap_offer_extras')" || extras_status=$?
-assert_equals "$extras_output" $'offer updates\noffer orchy'
+assert_equals "$extras_output" $'offer sign-in\noffer identity\noffer updates\noffer orchy'
 assert_equals "$extras_status" 1
 
 # orchy is offered once, only on a Mac that can run it and doesn't have it.
