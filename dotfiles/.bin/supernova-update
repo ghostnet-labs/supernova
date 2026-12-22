@@ -177,8 +177,7 @@ finish() {
 }
 
 update() {
-  local i before after skip reason versions=() mode=(--fix --unattended)
-  [[ -t 0 && -t 1 ]] && mode=(--fix)
+  local i before after skip reason retry versions=()
 
   if ((${#dirs[@]} == 0 && ${#problems[@]} > 0)); then
     report failed "Not updated: $(join "${problems[@]}")"
@@ -203,14 +202,23 @@ update() {
   done
 
   skip="$(unchanged_settings)"
-  SETUP_FIX_SKIP="$skip" "$repo_dir/setup.sh" "${mode[@]}" || true
+  : >"$state_dir/fix"
+  if [[ -t 0 && -t 1 ]]; then
+    SETUP_FIX_SKIP="$skip" "$repo_dir/setup.sh" --fix || true
+  else
+    SETUP_FIX_SKIP="$skip" "$repo_dir/setup.sh" --fix --unattended 2>&1 | tee "$state_dir/fix" || true
+  fi
   after="$(count_failures "$state_dir/check-after")"
   if ((after > before)); then
     # grep finds nothing when the check printed nothing.
     reason="$(grep -Fvxf "$state_dir/check-before" "$state_dir/check-after" | sed -n 's/^   //p' | head -n 1)" || true
+    retry="To retry, run"
+    # The first is setup's own wording, the others what sudo says to an installer.
+    ! grep -qiE 'needs your password|a password is required|a terminal is required' "$state_dir/fix" ||
+      retry="A repair needs your password: run"
     go_back
     SETUP_FIX_SKIP="$skip" "$repo_dir/setup.sh" --fix --unattended || true
-    report failed "Went back from $(join "${versions[@]}"): ${reason:-setup.sh --check failed}. To retry, run supernova-update --now in a terminal"
+    report failed "Went back from $(join "${versions[@]}"): ${reason:-setup.sh --check failed}. $retry supernova-update --now in a terminal"
     return 1
   fi
   rm -f -- "$pending"

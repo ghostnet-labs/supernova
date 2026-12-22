@@ -53,10 +53,10 @@ unattended_output="$(HOME="$TMP_ROOT" SETUP_REPAIR_UNATTENDED=true /bin/bash -c 
   chsh() { printf "unexpected chsh\n"; }
   setup_account_login_shell() { printf "/bin/other\n"; }
   grep() { return 0; }
-  run_sudo_spinner "msg" true || printf "sudo refused\n"
+  run_sudo_spinner "msg" true || printf "sudo refused: %s\n" "$LAST_SPINNER_FAILURE_OUTPUT"
   configure_zsh_shell
 ' _ "$REPAIR" 2>&1)"
-assert_contains "$unattended_output" $'sudo -n -v\nsudo refused'
+assert_contains "$unattended_output" $'sudo -n -v\nsudo refused: sudo needs your password'
 assert_contains "$unattended_output" 'Changing the login shell needs your password'
 assert_not_contains "$unattended_output" 'unexpected chsh'
 
