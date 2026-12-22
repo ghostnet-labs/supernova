@@ -36,7 +36,7 @@ readonly repo_dir
 source "$repo_dir/setup/status_output.sh"
 readonly image="${REHEARSAL_IMAGE:-ghcr.io/cirruslabs/macos-golden-gate-vanilla:27.0}"
 readonly vm="supernova-rehearsal-$$"
-tmp="" address=""
+tmp=""
 
 clean_up() {
   tart stop "$vm" --timeout 5 >/dev/null 2>&1 || true
@@ -44,42 +44,88 @@ clean_up() {
   rm -rf -- "$tmp"
 }
 
-# The image can only be entered with a password, so the key goes in through its disk.
-add_key() {
-  local attached disk container volume=""
-  attached="$(diskutil image attach --noMount --mountOptions owners "$HOME/.tart/vms/$vm/disk.img")"
+# Run a command while the disk of the virtual Mac, which must be off, is mounted at
+# $tmp/data. Files go in and out this way, because a job of launchd can lose its
+# network connection to a virtual Mac.
+with_disk() {
+  local attached disk container volume="" status=0
+  attached="$(diskutil image attach --noMount "$HOME/.tart/vms/$vm/disk.img")"
   disk="$(awk '/GUID_partition_scheme/ { print $1 }' <<<"$attached")"
   for container in $(awk '/Apple_APFS_Container/ { print $1 }' <<<"$attached"); do
     volume+="$(diskutil list "$container" | awk '$3 == "Volume" && $4 == "Data" { print $NF }')"
   done
-  mkdir "$tmp/data"
-  diskutil mount -mountPoint "$tmp/data" "$volume" >/dev/null
-  (umask 077 && mkdir -p "$tmp/data/Users/admin/.ssh" && cp "$tmp/key.pub" "$tmp/data/Users/admin/.ssh/authorized_keys")
+  mkdir -p "$tmp/data"
+  # Without owners, what goes in belongs to nobody there, and launchd ignores it.
+  diskutil mount -mountOptions owners -mountPoint "$tmp/data" "$volume" >/dev/null
+  "$@" || status=$?
   diskutil unmount "$volume" >/dev/null
   diskutil eject "$disk" >/dev/null
+  return "$status"
 }
 
-# Run a function of this script on the virtual Mac.
-on_mac() {
-  ssh -i "$tmp/key" -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=no \
-    -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=5 -o ServerAliveInterval=15 \
-    "admin@$address" "exec /bin/bash -c $(printf '%q' "$(declare -f mac_env "$1"); set -e; mac_env; $*")"
+# A login agent starts the rehearsal when the virtual Mac logs in by itself.
+put_in() {
+  local home="$tmp/data/Users/admin" plist argument i=0
+  plist="$home/Library/LaunchAgents/local.rehearsal.plist"
+  mkdir -p "$home/rehearsal" "${plist%/*}"
+  cp -R "$tmp/supernova.git" "$tmp/bootstrap.sh" "$tmp/run.sh" "$home/rehearsal/"
+  echo 'the virtual Mac did not start the rehearsal' >"$home/rehearsal/stopped"
+  : >"$home/rehearsal/log"
+  plutil -create xml1 "$plist"
+  plutil -insert Label -string local.rehearsal "$plist"
+  plutil -insert ProgramArguments -array "$plist"
+  for argument in /bin/bash /Users/admin/rehearsal/run.sh; do
+    plutil -insert "ProgramArguments.$((i++))" -string "$argument" "$plist"
+  done
+  plutil -insert RunAtLoad -bool true "$plist"
+  plutil -insert StandardOutPath -string /Users/admin/rehearsal/log "$plist"
+  plutil -insert StandardErrorPath -string /Users/admin/rehearsal/log "$plist"
 }
 
-# Everything on the virtual Mac gets supernova from the copy in its home folder.
-mac_env() {
-  export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="url.$HOME/supernova.git.insteadOf"
+take_out() {
+  rm -rf -- "$tmp/data/Users/admin/rehearsal/supernova.git"
+  cp -R "$tmp/data/Users/admin/rehearsal" "$tmp/result"
+}
+
+# The functions named mac_ run on the virtual Mac, in ~/rehearsal.
+mac_rehearse() {
+  local app _
+  cd "$HOME/rehearsal"
+  # This ends the rehearsal by turning the virtual Mac off. Started first, because
+  # sudo asks for a password later.
+  sudo sh -c "while [ ! -e '$PWD/done' ]; do sleep 1; done; shutdown -h now" &
+  trap 'touch "$HOME/rehearsal/done"; sleep 600' EXIT
+  # Everything here gets supernova from the copy in this folder.
+  export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="url.$PWD/supernova.git.insteadOf"
   export GIT_CONFIG_VALUE_0=https://github.com/ghostnet-labs/supernova.git
   updater="$HOME/dev/supernova/dotfiles/.bin/supernova-update"
-}
 
-mac_receive() { tar -xf - -C "$HOME"; }
+  echo 'bootstrap.sh of the last release failed' >stopped
+  # A login agent can start before the network is up.
+  for _ in {1..30}; do ! curl -sI -m 5 https://github.com >/dev/null || break; sleep 2; done
+  mac_bootstrap
+  echo 'the last release did not install its apps' >stopped
+  mac_install_apps
+  echo 'an app could not be quit' >stopped
+  app="$(mac_open_apps | head -n 1)"
+  [[ -z "$app" ]] || mac_quit "$app"
+  printf '%s\n' "$app" >quit
+  mac_open_apps >open-before
+  mac_failures >failures-before
+  echo 'the update never ended' >stopped
+  printf '\n── Updating to %s\n' "$1"
+  mac_update "$1" || touch update-failed
+  mac_open_apps >open-after
+  mac_failures >failures-after
+  git -C "$HOME/dev/supernova" describe --tags >version
+  rm stopped
+}
 
 # Personal scope and the repairs; Enter skips every other question.
 mac_bootstrap() {
   expect -c '
     set timeout 1800
-    spawn -noecho /bin/bash $env(HOME)/bootstrap.sh
+    spawn -noecho /bin/bash bootstrap.sh
     expect {
       -ex {[2] Work: } { send "1\r"; exp_continue }
       -ex {managed repairs? [y/N] } { send "y\r"; exp_continue }
@@ -101,10 +147,11 @@ mac_install_apps() {
 }
 
 mac_open_apps() { ps -axo comm= | sed -nE 's|^(/Users/[^/]*)?/Applications/([^/]*)\.app/Contents/MacOS/.*|\2|p' | sort -u; }
-mac_failures() { cd "$HOME/dev/supernova" && ./setup.sh --check 2>&1 | sed -n 's/^.*✗  *//p' | sort -u; }
+mac_failures() { { "$HOME/dev/supernova/setup.sh" --check 2>&1 || true; } | sed -n 's/^.*✗  *//p' | sort -u; }
 
 # Quit an app as its Quit menu does. launchd starts one that was killed again.
 mac_quit() {
+  local _
   osascript -l JavaScript -e 'ObjC.import("AppKit"); $.NSWorkspace.sharedWorkspace.runningApplications.js
     .filter(app => app.localizedName.js === "'"$1"'").forEach(app => app.terminate)' >/dev/null
   for _ in {1..20}; do pgrep -qf "/Applications/$1.app/Contents/MacOS/" || return 0; sleep 1; done
@@ -112,15 +159,13 @@ mac_quit() {
 }
 
 mac_update() {
-  git -C "$HOME/supernova.git" update-ref refs/heads/main candidate
-  git -C "$HOME/supernova.git" tag "$1" candidate
+  git -C supernova.git update-ref refs/heads/main candidate
+  git -C supernova.git tag "$1" candidate
   "$updater" --now </dev/null
 }
 
-mac_version() { git -C "$HOME/dev/supernova" describe --tags; }
-
 rehearse() {
-  local version="$1" ref="$2" last free app line problems=()
+  local version="$1" ref="$2" last free pid line _ problems=()
   [[ "$version" =~ ^v[0-9]+(\.[0-9]+)+$ ]] || { setup_status_fail "Not a version: $version"; return 2; }
   command -v tart >/dev/null || { setup_status_fail "Tart is missing: brew install cirruslabs/cli/tart"; return 1; }
   free="$(df -g "$HOME" | awk 'NR == 2 { print $4 }')"
@@ -138,32 +183,29 @@ rehearse() {
   git -C "$tmp/supernova.git" symbolic-ref HEAD refs/heads/main
   git -C "$repo_dir" show "$last:bootstrap.sh" >"$tmp/bootstrap.sh"
 
-  ssh-keygen -q -t ed25519 -N '' -f "$tmp/key"
+  # shellcheck disable=SC2046
+  printf '%s\nset -eo pipefail\nmac_rehearse %s\n' \
+    "$(declare -f $(compgen -A function mac_))" "$version" >"$tmp/run.sh"
+
   tart clone "$image" "$vm"
-  add_key
+  with_disk put_in
   tart run --no-graphics "$vm" >"$tmp/vm.log" 2>&1 &
-  address="$(tart ip "$vm" --wait 120)" || { cat "$tmp/vm.log"; return 1; }
-  for _ in {1..30}; do on_mac true 2>/dev/null && break; sleep 2; done
-  tar -C "$tmp" -cf - supernova.git bootstrap.sh | on_mac mac_receive
-
-  on_mac mac_bootstrap || { setup_status_fail "bootstrap.sh of $last failed on a new Mac"; return 1; }
-  on_mac mac_install_apps
-  app="$(on_mac mac_open_apps | head -n 1)"
-  [[ -z "$app" ]] || on_mac mac_quit "'$app'"
-  on_mac mac_open_apps >"$tmp/open-before"
-  on_mac mac_failures >"$tmp/failures-before"
-
-  setup_status_section "Updating to $version"
-  on_mac mac_update "$version" || problems+=("the update failed")
-  on_mac mac_open_apps >"$tmp/open-after"
-  on_mac mac_failures >"$tmp/failures-after"
+  pid=$!
+  for _ in {1..600}; do kill -0 "$pid" 2>/dev/null || break; sleep 5; done
+  if kill -0 "$pid" 2>/dev/null; then tart stop "$vm" --timeout 60; fi
+  wait "$pid" || true
+  with_disk take_out || { cat "$tmp/vm.log"; setup_status_fail "The virtual Mac did not start"; return 1; }
+  cat "$tmp/result/log"
 
   setup_status_section "Result"
-  [[ "$(on_mac mac_version)" == "$version" ]] || problems+=("the Mac is on $(on_mac mac_version)")
-  while IFS= read -r line; do problems+=("new failure: $line"); done < <(comm -13 "$tmp/failures-before" "$tmp/failures-after")
-  while IFS= read -r line; do problems+=("$line was closed and is open now"); done < <(comm -13 "$tmp/open-before" "$tmp/open-after")
-  while IFS= read -r line; do problems+=("$line was open and is closed now"); done < <(comm -23 "$tmp/open-before" "$tmp/open-after")
-  setup_status_info "Quit before the update: ${app:-none}. Open after it: $(paste -s -d , "$tmp/open-after" | sed 's/,/, /g')"
+  cd "$tmp/result"
+  if [[ -e stopped ]]; then setup_status_fail "$(<stopped)"; return 1; fi
+  [[ ! -e update-failed ]] || problems+=("the update failed")
+  [[ "$(<version)" == "$version" ]] || problems+=("the Mac is on $(<version)")
+  while IFS= read -r line; do problems+=("new failure: $line"); done < <(comm -13 failures-before failures-after)
+  while IFS= read -r line; do problems+=("$line was closed and is open now"); done < <(comm -13 open-before open-after)
+  while IFS= read -r line; do problems+=("$line was open and is closed now"); done < <(comm -23 open-before open-after)
+  setup_status_info "Quit before the update: $(<quit). Open after it: $(paste -s -d , open-after | sed 's/,/, /g')"
   if ((${#problems[@]} > 0)); then
     for line in "${problems[@]}"; do setup_status_fail "$line"; done
     return 1
