@@ -45,10 +45,13 @@ happen before the repository is on the machine, then hands off to setup:
    (a path, or a Git URL to clone next to this checkout) and the job name.
 4. It runs `./setup.sh --fix` with that scope, which installs everything else.
    Open a new terminal window afterwards to start the configured shell.
-5. It offers to [keep the computer up to date](#keeping-machines-up-to-date)
-   every night, and can sign it in to GitHub so its results show up with your
-   other machines'. Pressing Enter skips either.
-6. On a Mac with Apple silicon and macOS 14 or later, it offers to install
+5. It offers to sign in to GitHub, with [one account or
+   several](#github-accounts). A private work overlay needs that sooner, so
+   there setup and the sign-in come before step 3's clone. If Git has no name
+   and email for your commits yet, it asks for them and suggests your account's.
+6. It offers to [keep the computer up to date](#keeping-machines-up-to-date)
+   every night. Pressing Enter skips it.
+7. On a Mac with Apple silicon and macOS 14 or later, it offers to install
    [orchy](https://github.com/ghostnet-labs/orchy), which runs crews of AI
    agents and needs an Anthropic API key. Pressing Enter skips it. Setup
    doesn't manage orchy afterwards; `orchy --install` updates it.
@@ -126,9 +129,8 @@ work overlay is updated the same way, or follows its `main` when it has no
 - A failed update shows a macOS notification.
 - To see every machine in one place, create a private GitHub repository named
   `machines` with the same owner as the one you cloned. `--install` connects a
-  personal machine to it, after a GitHub sign-in if it needs one; a `gh` that is
-  signed in to another account is left alone. A work machine's results stay on
-  it, as they could name work tools. For a repository
+  personal machine to it, after a GitHub sign-in if it needs one. A work machine's
+  results stay on it, as they could name work tools. For a repository
   elsewhere, run `supernova-update --install --report URL`; keep it private too,
   because results name the machine and what failed.
 - To see the results from a machine that doesn't update by itself, run
@@ -140,6 +142,31 @@ To replace a bad release, publish a newer one; deleting its tag on GitHub
 doesn't remove it from machines that already fetched it. Anyone who can merge to
 `main` and tag a release can change every machine that follows it. Tags that
 aren't on `main` are ignored.
+
+## GitHub accounts
+
+A machine can be signed in to a personal and a work GitHub account at once,
+without `gh auth switch`. Sign in to each with `gh auth login`. `dotfiles/.bin/gh`
+then runs the real `gh` as the right account for each repository, and Git gets
+the same one for `https://github.com` addresses:
+
+- A repository goes to the account that owns it, or else to the only account that
+  can write to it, or the only one that can read it. The choice is remembered for
+  that owner.
+- Where that doesn't settle it, such as in someone else's public repository or
+  outside a checkout, the active account is used, as with plain `gh`. `gh auth
+  switch` changes which one that is.
+- To choose by hand, run `git config --global gh-account.OWNER.login ACCOUNT`.
+- SSH addresses, `GH_TOKEN`, and other GitHub hosts work as before. So do programs
+  that start Homebrew's `gh` by its full path: they get the active account.
+
+Commits use the name and email in your Git settings, whatever the account. To
+use others for one owner's repositories, put them in a file and include it:
+
+```bash
+git config --file ~/.gitconfig-work user.email you@work.example
+git config --global 'includeIf.hasconfig:remote.*.url:https://github.com/OWNER/**.path' ~/.gitconfig-work
+```
 
 ## What setup manages
 
