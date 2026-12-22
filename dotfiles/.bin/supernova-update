@@ -263,9 +263,8 @@ show_status() {
     git -C "$reports" fetch -q --prune "$remote" '+refs/heads/machines/*:refs/heads/machines/*' ||
       setup_status_warning "$remote could not be read; these results may be old"
     lines="$(git -C "$reports" for-each-ref --format='%(contents:subject)' refs/heads/machines)"
-  elif [[ -r "$state_dir/last" ]]; then
-    lines="$(cat "$state_dir/last")"
   fi
+  [[ -n "$lines" || ! -r "$state_dir/last" ]] || lines="$(cat "$state_dir/last")"
   while IFS=$'\t' read -r name result version when message; do
     [[ -n "$name" ]] || continue
     row="$(printf '%-20s %-20s %s  %s' "$name" "$version" "$when" "$message")"
