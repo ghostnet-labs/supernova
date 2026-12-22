@@ -103,6 +103,21 @@ assert_equals "$status" 1
 [[ ! -e "$tmp/.local/app-builds/gamma" ]] || fail_test "a failed install was recorded"
 assert_equals "$("$run" --stale --list gamma | cut -f1)" "gamma"
 
+# An app that waits for a tool, such as Codex on a new Mac, is skipped by --stale
+# and stays stale. Asked for by name, it fails.
+rm -f "$tmp/dotfiles/.bin/alpha"
+printf '#!/usr/bin/env bash\necho "error: codex not found" >&2\nexit 3\n' >"$tmp/dotfiles/.bin/alpha"
+chmod +x "$tmp/dotfiles/.bin/alpha"
+output="$("$run" --stale alpha beta)" || fail_test "an app waiting for a tool failed --stale"
+assert_contains "$output" '– alpha skipped: error: codex not found'
+assert_contains "$output" '✓ Reinstalled 1 apps in'
+[[ ! -e "$tmp/.local/app-builds/alpha" ]] || fail_test "a skipped app was recorded"
+status=0
+"$run" alpha >/dev/null || status=$?
+assert_equals "$status" 1
+printf '#!/usr/bin/env bash\necho "alpha $*" >>"$CALLS"\n' >"$tmp/dotfiles/.bin/alpha"
+rm "$tmp/.local/app-builds/beta"
+
 # The post-merge hook names stale apps after a pull and never fails it.
 mkdir -p "$tmp/.githooks"
 cp "$root/.githooks/post-merge" "$tmp/.githooks/post-merge"

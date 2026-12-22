@@ -186,7 +186,7 @@ install_app() {
   local codex_path="${CODEX_BIN:-$(command -v codex || true)}"
   if [[ -z "$codex_path" || ! -x "$codex_path" ]]; then
     printf 'error: codex not found; install it or set CODEX_BIN\n' >&2
-    exit 1
+    exit 3 # reinstall-apps --stale waits for it.
   fi
 
   # Global so the EXIT trap can still see it after this function returns.
