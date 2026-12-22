@@ -80,5 +80,23 @@ exit 1' >"$tmp/bin/swiftc"
   rm -rf -- "$tmp/apps/Setup Doctor.app"
   install_doctor 1
   [[ -s "$QUIT_LOG" ]] || fail_test 'a new app was not opened'
+  # So is one that launchd starts, which starts it again whenever it is loaded.
+  printf '#!/usr/bin/env bash\nexit "$QUIT_PGREP_STATUS"\n' >"$tmp/bin/pgrep"
+  printf '#!/usr/bin/env bash\n[[ "$1" != print ]] || exit 1\necho opened >>"$QUIT_LOG"\n' >"$tmp/bin/launchctl"
+  chmod +x "$tmp/bin/launchctl"
+  for installer in gh-activity-bar codex-bal-bar; do
+    install_agent_app() {
+      : >"$QUIT_LOG"
+      QUIT_PGREP_STATUS="$1" PATH="$tmp/bin:$PATH" HOME="$tmp/home" CODEX_BIN=/usr/bin/true \
+        "$root/dotfiles/.bin/$installer" --install >"$tmp/installer.log" 2>&1 || fail_test "$(cat "$tmp/installer.log")"
+    }
+    install_agent_app 1
+    [[ -s "$QUIT_LOG" ]] || fail_test "$installer did not start a new app"
+    install_agent_app 1
+    [[ ! -s "$QUIT_LOG" ]] || fail_test "$installer started an app that was closed"
+    [[ -f "$tmp/home/Library/LaunchAgents/local.$installer.plist" ]] || fail_test "$installer no longer starts at login"
+    install_agent_app 0
+    [[ -s "$QUIT_LOG" ]] || fail_test "$installer did not start an app that was open"
+  done
 fi
 printf 'PASS: App installer quit guard\n'

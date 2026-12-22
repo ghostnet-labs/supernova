@@ -140,6 +140,9 @@ install_app() {
   # Only this app is replaced, after its new build validates.
   previous_loaded=false
   if agent_loaded; then previous_loaded=true; fi
+  # Loading the agent starts the app, so for one that was quit that waits for the next login.
+  local closed=false
+  if app_is_closed "$app_path/Contents/MacOS/$executable"; then closed=true previous_loaded=false; fi
   stop_agent
   runtime_stopped=true
   quit_app "$app_path/Contents/MacOS/$executable"
@@ -152,9 +155,10 @@ install_app() {
   codesign --verify --deep --strict "$app_path"
   python3 "$source_dir/install_support.py" verify "$source_dir" "$app_path"
   /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$app_path"
-  start_agent
-  local running=false _
+  [[ "$closed" == true ]] || start_agent
+  local running="$closed" _
   for _ in {1..50}; do
+    [[ "$running" == false ]] || break
     if launchctl print "$domain/$agent_label" 2>/dev/null | grep -q 'state = running'; then running=true; break; fi
     sleep 0.1
   done

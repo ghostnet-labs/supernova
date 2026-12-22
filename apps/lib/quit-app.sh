@@ -1,11 +1,17 @@
 #!/usr/bin/env bash
 # Sourced by app installers after a successful build, before replacing the bundle.
 
+# pgrep/pkill take a regex: install paths may contain dots, brackets, or other metacharacters.
+running_pattern() { printf '^%s([[:space:]]|$)' "$(printf '%s' "$1" | sed 's/[][\\.^$*+?{}()|]/\\&/g')"; }
+
+# An app that a login agent starts: check this before stopping the agent, and
+# start it again only if this failed.
+app_is_closed() { [[ -e "${1%/Contents/MacOS/*}" ]] && ! pgrep -qf "$(running_pattern "$1")"; }
+
 quit_app() {
   local executable_path="$1" running status=0 _
   app_was_closed=false
-  # pgrep/pkill take a regex: install paths may contain dots, brackets, or other metacharacters.
-  running="^$(printf '%s' "$executable_path" | sed 's/[][\\.^$*+?{}()|]/\\&/g')([[:space:]]|$)"
+  running="$(running_pattern "$executable_path")"
   pkill -f "$running" || status=$?
   case "$status" in
     0) ;;
