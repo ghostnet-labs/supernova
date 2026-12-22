@@ -898,6 +898,9 @@ apply_rectangle_settings() {
   done
 }
 
+# macOS can't find an app by its name right after installing it.
+start_rectangle() { open /Applications/Rectangle.app 2>/dev/null || open -a Rectangle; }
+
 # Writes the managed settings, then starts Rectangle so it registers its login
 # item and asks for Accessibility. A running copy reads them at its next launch.
 configure_rectangle() {
@@ -911,7 +914,7 @@ configure_rectangle() {
 
   if pgrep -x Rectangle >/dev/null; then
     info "Restart Rectangle to use its new settings"
-  elif run_spinner "Starting Rectangle" open -a Rectangle; then
+  elif run_spinner "Starting Rectangle" start_rectangle; then
     pass "Rectangle started; allow it under Accessibility if macOS asks"
   else
     warn "Rectangle could not be started; open it once to finish setup"
