@@ -457,11 +457,24 @@ Do these by hand:
 `main` is always usable. Tested points are tagged as releases; the first is
 [v0.1.0](https://github.com/ghostnet-labs/supernova/releases/tag/v0.1.0), and
 the [Releases page](https://github.com/ghostnet-labs/supernova/releases) says
-what changed in each. To send what is on `main` to every machine that runs
-[`supernova-update`](#keeping-machines-up-to-date), make the next one. Collect
-changes for it: each release starts the day over that the other machines wait.
-Rehearse it first, on a Mac with [Tart](https://tart.run): that updates a new
-virtual Mac from the last release to this one and shows what breaks.
+what changed in each. A release sends what is on `main` to every machine that
+runs [`supernova-update`](#keeping-machines-up-to-date).
+
+The machine that goes first can publish them by itself, every night at 4:00:
+
+```sh
+.github/scripts/publish-release.sh --install     # --uninstall stops it
+.github/scripts/publish-release.sh --dry-run     # say whether main is ready
+```
+
+It publishes only when `main` has a change that reaches a machine, all checks
+passed, this machine runs the last release without problems, and a rehearsal
+passes. The rehearsal needs [Tart](https://tart.run): it updates a new virtual
+Mac from the last release to the next one and shows what breaks. `supernova-update`
+shows the last result as `releases`. Nobody reads a change between its merge and
+the release, and the rehearsal covers neither Linux nor a work overlay.
+
+To make one yourself, for example with notes of your own:
 
 ```sh
 .github/scripts/rehearse-release.sh v0.2.0
