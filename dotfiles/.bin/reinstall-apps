@@ -33,7 +33,8 @@ Description:
 Options:
   APP           Reinstall only this app, named by its apps/ directory
                 (default: every app).
-  --stale       Rebuild only apps whose source changed since their last install.
+  --stale       Rebuild only apps whose source changed since their last install,
+                and remove Hardware Planner, which was dropped. Its data stays.
   --list        Print each app and its installer instead of reinstalling.
   -h, --help    Show this help message and exit.
 
@@ -141,6 +142,16 @@ if ((${#names[@]} == 0)); then
   exit 1
 fi
 if [[ "$stale" == true ]]; then
+  # Macs that got Hardware Planner from here have a record of it.
+  if [[ "$list" != true && -e "$builds/hardware-planner" ]]; then
+    # shellcheck source=/dev/null
+    source "$lib_dir/quit-app.sh"
+    planner="$HOME/Applications/Hardware Planner.app"
+    if quit_app "$planner/Contents/MacOS/HardwarePlanner"; then
+      rm -rf -- "$planner" "$builds/hardware-planner"
+      printf '✓ Removed Hardware Planner\n'
+    fi
+  fi
   total=${#names[@]}
   keep=()
   for i in "${!names[@]}"; do

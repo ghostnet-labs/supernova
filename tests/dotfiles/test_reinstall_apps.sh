@@ -133,4 +133,21 @@ git -C "$tmp" -c user.name=test -c user.email=test@example.com commit -qm "fix: 
 "$run" >/dev/null
 assert_equals "$("$tmp/.githooks/post-merge" 2>&1)" ""
 
+# Hardware Planner was dropped: --stale removes a copy this command installed,
+# keeps its data, and leaves any other copy alone.
+cp "$root/apps/lib/quit-app.sh" "$tmp/apps/lib/"
+export HOME="$tmp/home"
+planner="$HOME/Applications/Hardware Planner.app"
+data="$HOME/Library/Application Support/Hardware Planner"
+mkdir -p "$planner/Contents/MacOS" "$data"
+"$run" --stale >/dev/null
+[[ -e "$planner" ]] || fail_test "--stale removed an app it had not installed"
+echo old >"$tmp/.local/app-builds/hardware-planner"
+"$run" --stale --list >/dev/null
+[[ -e "$planner" ]] || fail_test "--list removed an app"
+assert_contains "$("$run" --stale)" '✓ Removed Hardware Planner'
+[[ ! -e "$planner" && ! -e "$tmp/.local/app-builds/hardware-planner" ]] || fail_test "a dropped app was not removed"
+[[ -d "$data" ]] || fail_test "removing a dropped app removed its data"
+assert_not_contains "$("$run" --stale)" 'Removed'
+
 printf 'PASS: Reinstall apps\n'
