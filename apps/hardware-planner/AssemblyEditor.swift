@@ -1,12 +1,15 @@
 import SwiftUI
 
+// Not @State: from the macOS 27 SDK on, that is a macro only Xcode can expand.
+private typealias ViewState = SwiftUI.State
+
 struct AssemblyEditor: View {
     var project: HardwareProject
     var save: (HardwareProject) -> Void
     private let original: AssemblyRevision?
-    @State private var assembly: AssemblyRevision
-    @State private var error: String?
-    @State private var removedConnections = 0
+    @ViewState private var assembly: AssemblyRevision
+    @ViewState private var error: String?
+    @ViewState private var removedConnections = 0
     @Environment(\.dismiss) private var dismiss
 
     init(project: HardwareProject, original: AssemblyRevision? = nil, save: @escaping (HardwareProject) -> Void) {
@@ -137,8 +140,8 @@ struct EndpointPicker: View {
 struct OfferEditor: View {
     var project: HardwareProject
     var save: (HardwareProject) -> Void
-    @State private var offer: Offer
-    @State private var error: String?
+    @ViewState private var offer: Offer
+    @ViewState private var error: String?
     @Environment(\.dismiss) private var dismiss
 
     init(project: HardwareProject, save: @escaping (HardwareProject) -> Void) {

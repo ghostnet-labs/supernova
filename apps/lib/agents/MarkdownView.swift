@@ -1,6 +1,9 @@
 import AppKit
 import SwiftUI
 
+// Not @State: from the macOS 27 SDK on, that is a macro only Xcode can expand.
+private typealias ViewState = SwiftUI.State
+
 private final class MarkdownDocument {
     let blocks: [MarkdownBlock]
     init(_ text: String) { blocks = MessageMarkdown.parse(text) }
@@ -92,7 +95,7 @@ struct MarkdownMessage: View {
 struct CopyTextButton: View {
     let text: String
     var label = "Copy"
-    @State private var copied = false
+    @ViewState private var copied = false
     var body: some View {
         Button {
             NSPasteboard.general.clearContents()

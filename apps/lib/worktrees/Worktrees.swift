@@ -1,6 +1,9 @@
 import AppKit
 import SwiftUI
 
+// Not @State: from the macOS 27 SDK on, that is a macro only Xcode can expand.
+private typealias ViewState = SwiftUI.State
+
 struct WorktreeRecord: Identifiable, Hashable {
     let repository: String
     let repositoryRoot: String
@@ -1227,10 +1230,10 @@ struct DiffSheet: View {
     let source: DiffSource
     let done: () -> Void
     var embedded = false
-    @State private var document = DiffDocument()
-    @State private var selection: DiffFile.ID?
-    @State private var loading = true
-    @State private var error: String?
+    @ViewState private var document = DiffDocument()
+    @ViewState private var selection: DiffFile.ID?
+    @ViewState private var loading = true
+    @ViewState private var error: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -1587,10 +1590,10 @@ struct RepositoryHeader: View {
 struct NewWorktreeSheet: View {
     let request: CreateRequest
     let done: () -> Void
-    @State private var branch: String
-    @State private var path: String
-    @State private var createBranch = false
-    @State private var error = ""
+    @ViewState private var branch: String
+    @ViewState private var path: String
+    @ViewState private var createBranch = false
+    @ViewState private var error = ""
 
     init(request: CreateRequest, done: @escaping () -> Void) {
         self.request = request
@@ -1797,11 +1800,11 @@ enum ListRow: Identifiable {
 struct WorktreeManagerView: View {
     @StateObject private var model: WorktreeModel
     @FocusState private var searchFocused: Bool
-    @State private var createFrom: CreateRequest?
-    @State private var diffFor: DiffSource?
-    @State private var confirmRemove: RemovalPlan?
-    @State private var preparingRemoval = false
-    @State private var confirmRebase: [WorktreeRecord]?
+    @ViewState private var createFrom: CreateRequest?
+    @ViewState private var diffFor: DiffSource?
+    @ViewState private var confirmRemove: RemovalPlan?
+    @ViewState private var preparingRemoval = false
+    @ViewState private var confirmRebase: [WorktreeRecord]?
     /// Repository roots the user collapsed, newline-separated so the choice survives relaunches.
     @AppStorage("collapsedRepositories") private var collapsedStore = ""
     /// Pinned repository roots, newline-separated; pinned repositories sort first.

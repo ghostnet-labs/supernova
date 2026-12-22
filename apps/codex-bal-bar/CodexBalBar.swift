@@ -6,6 +6,9 @@ import Charts
 import Combine
 import SwiftUI
 
+// Not @State: from the macOS 27 SDK on, that is a macro only Xcode can expand.
+private typealias ViewState = SwiftUI.State
+
 // MARK: - Data
 
 struct DailyUsage: Identifiable {
@@ -869,7 +872,7 @@ struct BalancePanel: View {
     @ObservedObject var model: BalanceModel
     let onSizeChange: () -> Void
     @AppStorage("selectedService") private var service: Service = .codex
-    @State private var swipeMonitor: Any?
+    @ViewState private var swipeMonitor: Any?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -1158,7 +1161,7 @@ struct Meter: View {
 struct UsageChart: View {
     let days: [DailyUsage]
     var onThisMac = false
-    @State private var hovered: Date?
+    @ViewState private var hovered: Date?
 
     // Weekly ticks from the oldest day, skipping any too close to the trailing
     // edge for its label to fit.

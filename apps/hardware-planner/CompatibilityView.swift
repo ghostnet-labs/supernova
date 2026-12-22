@@ -2,16 +2,19 @@ import SwiftUI
 import AppKit
 import UniformTypeIdentifiers
 
+// Not @State: from the macOS 27 SDK on, that is a macro only Xcode can expand.
+private typealias ViewState = SwiftUI.State
+
 struct CompatibilityWorkspace: View {
     let project: HardwareProject
     let onAccept: (HardwareProject) -> Void
-    @State private var report: CompatibilityReport?
-    @State private var showChange = false
-    @State private var overrideFinding: CompatibilityFinding?
-    @State private var overrideReason = ""
-    @State private var overrideAuthor = ""
-    @State private var error = ""
-    @State private var filter: CheckOutcome?
+    @ViewState private var report: CompatibilityReport?
+    @ViewState private var showChange = false
+    @ViewState private var overrideFinding: CompatibilityFinding?
+    @ViewState private var overrideReason = ""
+    @ViewState private var overrideAuthor = ""
+    @ViewState private var error = ""
+    @ViewState private var filter: CheckOutcome?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -134,13 +137,13 @@ private struct HardwareChangeSheet: View {
     let project: HardwareProject
     let onAccept: (HardwareProject) -> Void
     @Environment(\.dismiss) private var dismiss
-    @State private var itemID: UUID?
-    @State private var replacementID: UUID?
-    @State private var quantity = 1
-    @State private var offerID: UUID?
-    @State private var interfaceMap: [UUID: UUID] = [:]
-    @State private var preview: HardwareChangePreview?
-    @State private var error = ""
+    @ViewState private var itemID: UUID?
+    @ViewState private var replacementID: UUID?
+    @ViewState private var quantity = 1
+    @ViewState private var offerID: UUID?
+    @ViewState private var interfaceMap: [UUID: UUID] = [:]
+    @ViewState private var preview: HardwareChangePreview?
+    @ViewState private var error = ""
     var item: AssemblyItem? { project.selectedAssembly?.items.first { $0.id == itemID } }
     var original: PartRevision? { item.flatMap { project.part($0.partRevisionID) } }
     var replacement: PartRevision? { replacementID.flatMap(project.part) }

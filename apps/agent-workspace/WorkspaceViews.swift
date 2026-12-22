@@ -1,6 +1,9 @@
 import AppKit
 import SwiftUI
 
+// Not @State: from the macOS 27 SDK on, that is a macro only Xcode can expand.
+private typealias ViewState = SwiftUI.State
+
 struct WorkspaceView: View {
     private enum SidebarMode: String, CaseIterable {
         case sessions = "Sessions", repositories = "Repositories"
@@ -14,11 +17,11 @@ struct WorkspaceView: View {
     @ObservedObject var model: WorkspaceModel
     @AppStorage("Workspace.recentExpanded") private var recentExpanded = true
     @AppStorage("pinnedRepositories") private var pinnedRepositories = ""
-    @State private var expandedSubagents: Set<String> = []
-    @State private var archiveConfirmation = false
-    @State private var showingThemes = false
-    @State private var showingSearch = false
-    @State private var showingSessionDetails = false
+    @ViewState private var expandedSubagents: Set<String> = []
+    @ViewState private var archiveConfirmation = false
+    @ViewState private var showingThemes = false
+    @ViewState private var showingSearch = false
+    @ViewState private var showingSessionDetails = false
     @FocusState private var searchFocused: Bool
 
     var body: some View {
@@ -576,7 +579,7 @@ private extension View {
 
 private struct WorkspaceSidebarRowStyle: ViewModifier {
     let selected: Bool
-    @State private var hovering = false
+    @ViewState private var hovering = false
     func body(content: Content) -> some View {
         content
             .background(SidebarSelection(isSelected: selected).frame(width: 0, height: 0))
@@ -595,7 +598,7 @@ private struct WorkspaceToolbarButtonStyle: ButtonStyle {
     private struct Content: View {
         let configuration: Configuration
         @Environment(\.isEnabled) private var enabled
-        @State private var hovering = false
+        @ViewState private var hovering = false
         var body: some View {
             configuration.label
                 .font(AppFont.system(size: 14))

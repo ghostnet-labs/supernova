@@ -1,14 +1,17 @@
 import AppKit
 import SwiftUI
 
+// Not @State: from the macOS 27 SDK on, that is a macro only Xcode can expand.
+private typealias ViewState = SwiftUI.State
+
 enum PlannerSection: String, CaseIterable { case overview = "Project", parts = "Parts", assemblies = "Assemblies", bom = "BOM", alternatives = "Alternatives", compatibility = "Compatibility", changes = "Changes" }
 
 struct PlannerView: View {
     @ObservedObject var model: PlannerModel
-    @State private var section: PlannerSection = .overview
-    @State private var newProject = false
-    @State private var projectName = ""
-    @State private var sheet: PlannerSheet?
+    @ViewState private var section: PlannerSection = .overview
+    @ViewState private var newProject = false
+    @ViewState private var projectName = ""
+    @ViewState private var sheet: PlannerSheet?
 
     init(model: PlannerModel, section: PlannerSection = .overview) {
         self.model = model; _section = State(initialValue: section)
@@ -226,8 +229,8 @@ struct BOMView: View {
 
 struct AlternativeComparisonView: View {
     var project: HardwareProject
-    @State private var first: UUID?
-    @State private var second: UUID?
+    @ViewState private var first: UUID?
+    @ViewState private var second: UUID?
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {

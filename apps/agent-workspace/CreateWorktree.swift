@@ -1,5 +1,8 @@
 import SwiftUI
 
+// Not @State: from the macOS 27 SDK on, that is a macro only Xcode can expand.
+private typealias ViewState = SwiftUI.State
+
 enum WorkspaceAgent: String, CaseIterable, Identifiable {
     case none = "None", codex = "Codex", claude = "Claude"
     var id: String { rawValue }
@@ -50,10 +53,10 @@ struct WorkspaceCreateSheet: View {
     @ObservedObject var model: WorktreeModel
     let done: () -> Void
     @StateObject private var creation = WorkspaceCreation()
-    @State private var branch: String
-    @State private var path: String
-    @State private var createBranch = false
-    @State private var agent: WorkspaceAgent = .none
+    @ViewState private var branch: String
+    @ViewState private var path: String
+    @ViewState private var createBranch = false
+    @ViewState private var agent: WorkspaceAgent = .none
 
     init(request: CreateRequest, model: WorktreeModel, done: @escaping () -> Void) {
         self.request = request; self.model = model; self.done = done
