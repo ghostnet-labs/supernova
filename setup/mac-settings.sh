@@ -29,6 +29,20 @@ for setting in "${settings[@]}"; do
   defaults write "$domain" "$key" "-$value_type" "$value" ||
     { printf '✗  %s could not be set\n' "$key" >&2; exit 1; }
 done
+
+# Those count from the next login. These apply them now, as System Settings does.
+# hidutil takes nanoseconds, where the settings above are in sixtieths of a second.
+applied=true
+hidutil property --set '{"HIDInitialKeyRepeat":250000000,"HIDKeyRepeat":33333333}' >/dev/null || applied=false
+# macOS has no command for dark mode, and scripting System Events asks for a permission.
+osascript -l JavaScript -e '
+  $.NSBundle.bundleWithPath("/System/Library/PrivateFrameworks/SkyLight.framework").load
+  ObjC.bindFunction("SLSSetAppearanceThemeLegacy", ["void", ["bool"]])
+  $.SLSSetAppearanceThemeLegacy(true)' >/dev/null 2>&1 || applied=false
 # The Dock reads its settings when it starts, and macOS starts it again by itself.
 killall Dock 2>/dev/null || true
-printf '✓  Mac settings applied. Log out and back in for dark mode and key repeat.\n'
+if [[ "$applied" == true ]]; then
+  printf '✓  Mac settings applied\n'
+else
+  printf '✓  Mac settings saved. Log out and back in to use all of them.\n'
+fi
