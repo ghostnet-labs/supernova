@@ -94,6 +94,7 @@ readonly app_dir="${GH_ACTIVITY_BAR_APP_DIR:-$HOME/Applications}"
 readonly app_path="$app_dir/$app_name.app"
 readonly agent_plist="$HOME/Library/LaunchAgents/$agent_label.plist"
 readonly domain="gui/$(id -u)"
+source "$source_dir/../lib/quit-app.sh"
 
 require() {
   local command
@@ -191,13 +192,16 @@ install_app() {
   printf '→ Building %s\n' "$app_name"
   build_app "$build_root/$app_name.app"
 
+  # Loading the agent starts the app, so for one that was quit that waits for the next login.
+  local closed=false
+  ! app_is_closed "$app_path/Contents/MacOS/$executable" || closed=true
   stop_agent
   mkdir -p "$app_dir"
   rm -rf -- "$app_path"
   mv "$build_root/$app_name.app" "$app_path"
   write_agent_plist
-  start_agent
-  printf '✓ Installed %s and started it at login: %s\n' "$app_name" "$app_path"
+  [[ "$closed" == true ]] || start_agent
+  printf '✓ Installed %s, which starts at login: %s\n' "$app_name" "$app_path"
 }
 
 # The chosen folder, else the one the login agent starts with.

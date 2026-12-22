@@ -68,6 +68,7 @@ printf '%s\n' '#!/bin/sh' 'pending="$WORKSPACE_TEST_STATE.removing"' 'case "$1" 
   'bootstrap|kickstart) test "${WORKSPACE_TEST_FAIL_START:-0}" != 1 || exit 1; test -f "$pending" || touch "$WORKSPACE_TEST_STATE" ;;' \
   '*) exit 2 ;;' 'esac' > "$scratch/bin/launchctl"
 printf '%s\n' '#!/bin/sh' 'exit 1' > "$scratch/bin/pkill"
+printf '%s\n' '#!/bin/sh' 'test -f "$WORKSPACE_TEST_STATE" && test "${WORKSPACE_TEST_QUIT:-0}" != 1' > "$scratch/bin/pgrep"
 printf '%s\n' '#!/bin/sh' 'exit 0' > "$scratch/bin/open"
 chmod +x "$scratch/bin/"*
 run() {
@@ -135,6 +136,10 @@ cmp "$scratch/previous.plist" "$plist" || fail_test 'rollback changed login conf
 run --start
 run --install > "$scratch/reinstall.log" 2>&1 || { cat "$scratch/reinstall.log"; fail_test 'reinstall'; }
 [[ -f "$WORKSPACE_TEST_STATE" && ! -f "$WORKSPACE_TEST_STATE.removing" ]] || fail_test 'reinstall left the login agent stopped'
+# Someone quit it: launchd still has the agent, and would start it again.
+WORKSPACE_TEST_QUIT=1 run --install > "$scratch/reinstall.log" 2>&1 || { cat "$scratch/reinstall.log"; fail_test 'reinstall of a closed app'; }
+[[ ! -f "$WORKSPACE_TEST_STATE" && -f "$plist" ]] || fail_test 'reinstall started an app that was closed, or dropped its login agent'
+run --start
 run --open
 run --stop
 assert_contains "$(run --status)" 'running: no'
