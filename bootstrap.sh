@@ -19,10 +19,11 @@ Description:
   ./setup.sh --fix in it. It clones over SSH when a GitHub key works, and
   otherwise read-only over HTTPS. It asks for Personal or Work scope; Work
   also asks for the work overlay checkout (a path, or a Git URL to clone next
-  to this checkout) and the job. Bootstrap itself installs no packages. It ends
-  by offering to sign in to GitHub, asking for the name and email for your
-  commits if Git has none, and offering to update this computer every night and,
-  on a Mac that can run orchy, to install it. Enter skips each.
+  to this checkout) and the job. Where Git is missing, it installs it first: with
+  the Apple Command Line Tools on a Mac, or with apt or dnf on Linux. It ends by
+  offering to sign in to GitHub, asking for the name and email for your commits
+  if Git has none, and offering to update this computer every night and, on a Mac
+  that can run orchy, to install it. Enter skips each.
 
 Options:
   -h, --help  Show this help menu and exit without changing the machine.
@@ -44,18 +45,37 @@ bootstrap_fail() {
   return 1
 }
 
-bootstrap_check_prerequisites() {
+# Install Git, which a new computer doesn't have.
+bootstrap_install_git() {
   if [[ "${OSTYPE:-}" == darwin* ]]; then
     # /usr/bin/git exists without the Command Line Tools but only opens their installer.
-    xcode-select -p >/dev/null 2>&1 ||
-      bootstrap_fail "Apple Command Line Tools are required." "Run: xcode-select --install, then rerun bootstrap."
-  elif ! command -v git >/dev/null 2>&1; then
-    if command -v apt-get >/dev/null 2>&1; then
-      bootstrap_fail "Git is required." "Run: sudo apt-get update && sudo apt-get install -y git, then rerun bootstrap."
-    else
-      bootstrap_fail "Git is required." "Run: sudo dnf install -y git, then rerun bootstrap."
-    fi
+    ! xcode-select -p >/dev/null 2>&1 || return 0
+    printf "•  Installing Apple's command line tools, which have Git. This takes a few minutes.\n"
+    printf '   Enter the password of this Mac if it asks; nothing shows while you type it.\n'
+    bootstrap_install_apple_tools && xcode-select -p >/dev/null 2>&1 ||
+      bootstrap_fail "Apple's command line tools were not installed." "Run: xcode-select --install, then rerun bootstrap."
+    return
   fi
+  ! command -v git >/dev/null 2>&1 || return 0
+  printf '•  Installing Git. Enter your password for this computer if it asks; nothing shows while you type it.\n'
+  if command -v apt-get >/dev/null 2>&1; then
+    sudo apt-get update -qq && sudo apt-get install -y -qq git >/dev/null ||
+      bootstrap_fail "Git was not installed." "Run: sudo apt-get update && sudo apt-get install -y git, then rerun bootstrap."
+  else
+    sudo dnf install -y -q git ||
+      bootstrap_fail "Git was not installed." "Run: sudo dnf install -y git, then rerun bootstrap."
+  fi
+}
+
+# softwareupdate lists the tools only while the marker file exists. One sudo for
+# all of it, so the password is asked for once.
+bootstrap_install_apple_tools() {
+  sudo /bin/bash -c '
+    marker=/tmp/.com.apple.dt.CommandLineTools.installondemand.in-progress
+    trap "rm -f $marker" EXIT
+    touch "$marker"
+    label="$(softwareupdate --list 2>&1 | sed -n "s/.*Label: \(Command Line Tools.*\)/\1/p" | sort -V | tail -n 1)"
+    [[ -n "$label" ]] && softwareupdate --install "$label"'
 }
 
 bootstrap_ssh_url() {
@@ -271,7 +291,7 @@ bootstrap_main() {
   esac
   [[ -t 0 && -t 1 ]] || { bootstrap_fail "Bootstrap needs an interactive terminal."; return 2; }
 
-  bootstrap_check_prerequisites || return 1
+  bootstrap_install_git || return 1
   bootstrap_clone || return 1
   bootstrap_select_scope || return 1
   bootstrap_run_setup || return 1
