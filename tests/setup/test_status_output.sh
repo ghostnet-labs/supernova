@@ -131,4 +131,10 @@ spinner_tail="$(TERM=xterm-256color NO_COLOR=1 SETUP_STATUS_FORCE_TTY=true SETUP
 [[ "$spinner_tail" == *'⠋  Installing eza · 100%'* ]] ||
   fail_test "spinner did not show the command's latest output: $(printf '%q' "$spinner_tail")"
 
+# Only the end of the output is read, which can start in the middle of a character.
+printf '✓%.0s' {1..200} >"$command_output"
+printf '\nPouring gh' >>"$command_output"
+latest_line="$(LC_ALL=en_US.UTF-8 /bin/bash -c 'source "$1"; setup_status_latest_line "$2"' _ "$STATUS_OUTPUT" "$command_output" 2>&1)" || true
+[[ "$latest_line" == 'Pouring gh' ]] || fail_test "a cut character broke the latest output: $latest_line"
+
 printf '[PASS] shared status output checks\n'

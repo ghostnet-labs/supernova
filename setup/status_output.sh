@@ -35,10 +35,11 @@ setup_status_width() {
 }
 
 # The last non-empty line a command wrote to FILE, without terminal escapes;
-# progress bars that redraw with \r count as separate lines.
+# progress bars that redraw with \r count as separate lines. LC_ALL=C because the
+# first character can be cut in half.
 setup_status_latest_line() {
-  tail -c 400 "$1" 2>/dev/null | tr '\r' '\n' |
-    sed -e $'s/\033\\[[0-9;?]*[A-Za-z]//g' -e '/^[[:space:]]*$/d' | tail -n 1
+  tail -c 400 "$1" 2>/dev/null | LC_ALL=C tr '\r' '\n' |
+    LC_ALL=C sed -e $'s/\033\\[[0-9;?]*[A-Za-z]//g' -e '/^[[:space:]]*$/d' | tail -n 1
 }
 
 # One transient line naming the current step; the next status line replaces it.
