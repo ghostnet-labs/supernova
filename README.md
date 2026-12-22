@@ -46,7 +46,8 @@ happen before the repository is on the machine, then hands off to setup:
 4. It runs `./setup.sh --fix` with that scope, which installs everything else.
    Open a new terminal window afterwards to start the configured shell.
 5. It offers to [keep the computer up to date](#keeping-machines-up-to-date)
-   every night. Pressing Enter skips it.
+   every night, and can sign it in to GitHub so its results show up with your
+   other machines'. Pressing Enter skips either.
 6. On a Mac with Apple silicon and macOS 14 or later, it offers to install
    [orchy](https://github.com/ghostnet-labs/orchy), which runs crews of AI
    agents and needs an Anthropic API key. Pressing Enter skips it. Setup
@@ -122,10 +123,15 @@ work overlay is updated the same way, or follows its `main` when it has no
   terminal to type it.
 - Codex and Claude settings you changed on a machine stay, unless the release
   changes `dotfiles/codex/config.toml` or `dotfiles/.claude/settings.managed.json`.
-- A failed update shows a macOS notification. To see every machine in one place,
-  pass a private Git repository to each: `supernova-update --install --report URL`.
-  Results name the machine and what failed, so don't use a public one. To see
-  them from a machine that doesn't update by itself, run
+- A failed update shows a macOS notification.
+- To see every machine in one place, create a private GitHub repository named
+  `machines` with the same owner as the one you cloned. `--install` connects a
+  personal machine to it, after a GitHub sign-in if it needs one; a `gh` that is
+  signed in to another account is left alone. A work machine's results stay on
+  it, as they could name work tools. For a repository
+  elsewhere, run `supernova-update --install --report URL`; keep it private too,
+  because results name the machine and what failed.
+- To see the results from a machine that doesn't update by itself, run
   `git config supernova.reportRemote URL` in its checkout.
 - The log is `.local/update/update.log` on macOS and
   `journalctl --user -u supernova-update` on Linux.

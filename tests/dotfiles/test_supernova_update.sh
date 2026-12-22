@@ -221,6 +221,111 @@ rm -rf "$machine/.local/update/reports.git"
 assert_contains "$(/bin/bash "$updater" 2>&1)" '✓  test-mac             v0.16.0'
 git -C "$machine" config supernova.reportRemote "$tmp/reports"
 
+# Without --report, a personal machine connects to the private repository named
+# machines beside supernova's. Folders stand in for GitHub: one for what anyone
+# can read, one for what a signed-in machine can, and one for what an SSH key can.
+hub="$tmp/hub"
+mkdir -p "$hub/anyone/me" "$hub/ssh/me"
+printf '[url "%s/anyone/"]\n\tinsteadOf = https://github.com/\n[url "%s/ssh/"]\n\tinsteadOf = git@github.com:\n' "$hub" "$hub" >"$tmp/gitconfig"
+export GIT_CONFIG_GLOBAL="$tmp/gitconfig"
+# connect ORIGIN [ANSWER] installs from a checkout of ORIGIN, in a terminal when
+# there is an answer to type, and leaves the result in output and remote.
+connect() {
+  git -C "$machine" config --unset supernova.reportRemote || true
+  git -C "$machine" config remote.origin.url "$1"
+  if (($# == 1)); then
+    output="$(/bin/bash "$updater" --install </dev/null 2>&1)" || fail_test "--install failed: $output"
+  else
+    output="$(python3 -c 'import os, pty, sys
+pid, fd = pty.fork()
+if pid == 0:
+    os.execvp("/bin/bash", ["/bin/bash", sys.argv[1], "--install"])
+os.write(fd, sys.argv[2].encode() + b"\n")
+out = b""
+while True:
+    try:
+        chunk = os.read(fd, 4096)
+    except OSError:
+        break
+    if not chunk:
+        break
+    out += chunk
+print(out.decode())
+sys.exit(os.waitpid(pid, 0)[1] != 0)' "$updater" "$2")" || fail_test "--install failed in a terminal: $output"
+  fi
+  remote="$(git -C "$machine" config supernova.reportRemote)" || remote=none
+}
+printf '%s\n' '#!/bin/sh' 'echo "gh $*" >>"$CALLS"' '[ "$1 $2" != "auth status" ] || [ -e "$HOME/gh-account" ] || exit 1' \
+  '[ "$1" != api ] || { [ "$(cat "$HOME/gh-account")" = personal ] && echo true; exit; }' \
+  '[ "$1 $2" != "auth setup-git" ] || [ -e "$HOME/no-access" ] || git init -q --bare "$HUB/anyone/me/machines.git"' >"$HOME/.local/bin/gh"
+chmod +x "$HOME/.local/bin/gh"
+export HUB="$hub"
+
+# This is a work machine until here. Its results could name work tools, so they
+# stay on it.
+git init -q --bare "$hub/ssh/me/machines.git"
+connect git@github.com:me/supernova.git
+assert_equals "$remote" none
+assert_contains "$output" 'This is a work machine'
+export SETUP_LOCAL_ENV_FILE=/dev/null
+# On a personal one, an SSH key that can write there is enough.
+connect git@github.com:me/supernova.git
+assert_equals "$remote" git@github.com:me/machines.git
+assert_contains "$output" 'Results go to me/machines'
+assert_equals "$(git -C "$hub/ssh/me/machines.git" for-each-ref)" ""
+git -C "$machine" config remote.origin.url "$origin"
+run_update 0
+assert_contains "$(git -C "$hub/ssh/me/machines.git" for-each-ref --format='%(refname)')" refs/heads/machines/test-mac
+# A repository it was given stays.
+git -C "$machine" config supernova.reportRemote "$tmp/reports"
+/bin/bash "$updater" --install >/dev/null
+assert_equals "$(git -C "$machine" config supernova.reportRemote)" "$tmp/reports"
+
+# That key is used too when supernova itself was cloned over HTTPS.
+connect https://github.com/me/supernova.git
+assert_equals "$remote" git@github.com:me/machines.git
+rm -rf "$hub/ssh/me/machines.git"
+
+# Without access, a terminal offers a GitHub sign-in; without one, or after a
+# no, results stay on the machine and updates are still turned on.
+: >"$CALLS"
+connect https://github.com/me/supernova.git
+assert_equals "$remote" none
+assert_not_contains "$output" 'Connect it with'
+connect https://github.com/me/supernova.git n
+assert_equals "$remote" none
+assert_contains "$output" 'Connect it with your GitHub account? [y/N]'
+assert_contains "$output" 'updates every night at 5:00'
+assert_not_contains "$(cat "$CALLS")" 'gh auth login'
+# A gh that is signed in to another account, such as a work one, is left alone.
+: >"$CALLS"
+echo work >"$HOME/gh-account"
+connect https://github.com/me/supernova.git y
+assert_equals "$remote" none
+assert_contains "$output" "gh is signed in to an account that can't write to me/machines"
+assert_not_contains "$(cat "$CALLS")" 'gh auth login'
+assert_not_contains "$(cat "$CALLS")" 'gh auth setup-git'
+# With the right account, git only has to use it.
+echo personal >"$HOME/gh-account"
+connect https://github.com/me/supernova.git y
+assert_equals "$remote" https://github.com/me/machines.git
+assert_not_contains "$(cat "$CALLS")" 'gh auth login'
+rm -rf "$HOME/gh-account" "$hub/anyone/me/machines.git"
+touch "$HOME/no-access"
+connect https://github.com/me/supernova.git y
+assert_equals "$remote" none
+assert_contains "$output" "can't write to me/machines"
+rm "$HOME/no-access"
+connect https://github.com/me/supernova.git y
+assert_equals "$remote" https://github.com/me/machines.git
+assert_contains "$(cat "$CALLS")" 'gh auth login --hostname github.com --git-protocol https --web'
+# Now anyone can read it, as with a public repository, so it isn't used.
+connect https://github.com/me/supernova.git
+assert_equals "$remote" none
+assert_contains "$output" 'me/machines is public'
+export GIT_CONFIG_GLOBAL=/dev/null
+git -C "$machine" config remote.origin.url "$origin"
+
 # Installing schedules the nightly run; uninstalling removes it.
 : >"$CALLS"
 /bin/bash "$updater" --install >/dev/null

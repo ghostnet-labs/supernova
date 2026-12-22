@@ -30,7 +30,10 @@ Options:
                 ask for your password; otherwise it runs unattended, and a
                 release that needs your password is not kept.
   --install     Update every night at 5:00, or once the machine is awake again.
-  --report URL  With --install, also record each result in this Git repository,
+                Results also go to a private GitHub repository named machines
+                with the same owner as supernova, if this machine can write to
+                it. A work machine keeps its results to itself.
+  --report URL  With --install, record results in this Git repository instead,
                 as a machines/NAME branch. Use a private one: results name the
                 machine and what failed.
   --uninstall   Stop the nightly update.
@@ -54,7 +57,11 @@ readonly reports="$state_dir/reports.git"
 readonly label="local.supernova-update"
 readonly agent_plist="$HOME/Library/LaunchAgents/$label.plist"
 readonly units_dir="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
+readonly env_file="${SETUP_LOCAL_ENV_FILE:-$repo_dir/.local/.env.zsh}"
 source "$repo_dir/setup/status_output.sh"
+
+# launchd, systemd and bootstrap start this without the shell's PATH.
+export PATH="$repo_dir/dotfiles/.bin:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/home/linuxbrew/.linuxbrew/bin:$PATH"
 
 machine="$(scutil --get LocalHostName 2>/dev/null || uname -n)"
 machine="${machine%%.*}"
@@ -232,7 +239,6 @@ on_exit() {
 }
 
 run_update() {
-  local env_file="${SETUP_LOCAL_ENV_FILE:-$repo_dir/.local/.env.zsh}"
   mkdir -p "$state_dir"
   if ! mkdir "$state_dir/lock" 2>/dev/null && kill -0 "$(cat "$state_dir/lock/pid" 2>/dev/null)" 2>/dev/null; then
     setup_status_fail "Another update is running"
@@ -242,8 +248,7 @@ run_update() {
   trap on_exit EXIT
   setup_status_section "supernova-update $(date '+%Y-%m-%d %H:%M')"
 
-  # launchd and systemd start this without the shell's PATH or work overlay.
-  export PATH="$repo_dir/dotfiles/.bin:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/home/linuxbrew/.linuxbrew/bin:$PATH"
+  # launchd and systemd start this without the shell's work overlay.
   unset WORK_ENV JOB WORK_ROOT
   # shellcheck disable=SC1090
   [[ ! -r "$env_file" ]] || source "$env_file"
@@ -338,10 +343,80 @@ install_timer() {
     setup_status_warning "Updates run only while you're logged in; to change that, run: sudo loginctl enable-linger $(id -un)"
 }
 
+is_work_machine() (
+  unset WORK_ENV
+  # shellcheck disable=SC1090
+  [[ ! -r "$env_file" ]] || source "$env_file"
+  [[ "${WORK_ENV:-false}" == true ]]
+)
+
+# Whether this machine can record results in repository $1, without asking for a
+# password: the nightly run can't type one. Nothing is sent.
+can_send() {
+  GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=/bin/false GIT_SSH_COMMAND="ssh -o BatchMode=yes -o ConnectTimeout=8" \
+    git -C "$repo_dir" -c core.hooksPath=/dev/null push -q --dry-run --force "$1" "HEAD:refs/heads/machines/$machine"
+}
+
+# Offer to give git access to repository $1 through gh, signing in if needed. A
+# gh that is signed in to another account, such as a work one, is left alone.
+offer_sign_in() {
+  local response signed_in=false
+  if gh auth status --hostname github.com >/dev/null 2>&1; then
+    signed_in=true
+    if [[ "$(gh api "repos/$1" --jq .permissions.push 2>/dev/null)" != true ]]; then
+      setup_status_warning "gh is signed in to an account that can't write to $1, so it was left alone"
+      return 0
+    fi
+  fi
+  printf '\n•  Optional: results can also go to your private repository %s,\n' "$1"
+  printf '   which shows every machine in one place. This machine has no access to it yet.\n'
+  printf 'Connect it with your GitHub account? [y/N] '
+  IFS= read -r response || response=""
+  case "$response" in y | Y | yes | Yes | YES) ;; *) return 0 ;; esac
+  [[ "$signed_in" == true ]] ||
+    gh auth login --hostname github.com --git-protocol https --web || return 0
+  gh auth setup-git --hostname github.com || true
+}
+
+# Without --report, a personal machine's results go to the private repository
+# named machines beside supernova's, if there is one.
+connect() {
+  local url name candidate
+  if report_remote >/dev/null; then return 0; fi
+  if is_work_machine; then
+    setup_status_info "This is a work machine, so its results stay on it; they could name work tools"
+    return 0
+  fi
+  url="$(git -C "$repo_dir" config remote.origin.url)" || return 0
+  url="${url%/*}/machines.git"
+  name="${url%/*}"
+  name="${name##*[:/]}/machines"
+  if GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=/bin/false git -c credential.helper= ls-remote "https://github.com/$name.git" >/dev/null 2>&1; then
+    setup_status_warning "$name is public, so results stay on this machine"
+    return 0
+  fi
+  # A checkout cloned over HTTPS can be on a machine whose SSH key can write there.
+  for candidate in "$url" "git@github-personal:$name.git" "git@github.com:$name.git" sign-in; do
+    if [[ "$candidate" == sign-in ]]; then
+      [[ "$url" == https://github.com/* && -t 0 && -t 1 ]] && command -v gh >/dev/null || break
+      offer_sign_in "$name"
+      candidate="$url"
+    fi
+    if can_send "$candidate" 2>/dev/null; then
+      git -C "$repo_dir" config --local supernova.reportRemote "$candidate"
+      setup_status_pass "Results go to $name"
+      return 0
+    fi
+  done
+  setup_status_info "Results stay on this machine: it can't write to $name. To try again, run supernova-update --install"
+}
+
 install() {
   if [[ -n "$1" ]]; then
-    git ls-remote "$1" >/dev/null || { setup_status_fail "Can't read the report repository $1"; return 1; }
+    can_send "$1" || { setup_status_fail "Can't write to the report repository $1"; return 1; }
     git -C "$repo_dir" config --local supernova.reportRemote "$1"
+  else
+    connect
   fi
   mkdir -p "$state_dir"
   if is_macos; then install_agent; else install_timer; fi
