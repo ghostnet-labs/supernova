@@ -129,31 +129,38 @@ jobs:
   test-macos:
     name: Test on macOS
     # Runs on pull requests and on pushes to main, so every commit on main is
-    # tested on macOS as well as Ubuntu.
-    runs-on: macos-latest
+    # tested on macOS as well as Ubuntu. GitHub's Macs are often all taken, so it
+    # runs on the self-hosted Mac Studio, except for pull requests from forks.
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'macos-latest' || fromJSON('["self-hosted", "macOS", "ARM64"]') }}
     timeout-minutes: 30
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
       # Ruff and ShellCheck are left out: the Ubuntu job lints, so the lint rows
       # are skipped here.
-      - name: Install test dependencies
+      - name: Install Homebrew test dependencies
+        if: runner.environment == 'github-hosted'
+        run: brew install yq fzf atuin gitleaks tmux
+      - name: Install the Python tools
         run: |
-          brew install yq fzf atuin gitleaks tmux
           python3 -m venv "$RUNNER_TEMP/venv"
           "$RUNNER_TEMP/venv/bin/pip" install rich==14.3.3 textual==8.0.1
           echo "$RUNNER_TEMP/venv/bin" >>"$GITHUB_PATH"
-      # The fzf, Atuin, gitleaks and tmux tests skip without their tool.
+      # The fzf, Atuin, gitleaks and tmux tests skip without their tool. On the
+      # Studio they are installed once by hand.
       - name: Check the test tools are installed
         run: |
+          yq --version | grep -q mikefarah
           fzf --version
           atuin --version
           gitleaks version
           tmux -V
       # Swift compiles are most of the macOS run; keep them between runs. The
       # key changes with any Swift source, so a run restores the newest cache
-      # and saves its own; the cache prunes itself to its size limit.
+      # and saves its own; the cache prunes itself to its size limit. On the Studio
+      # the folder simply stays.
       - name: Restore the Swift compile cache
+        if: runner.environment == 'github-hosted'
         uses: actions/cache@v6
         with:
           path: ~/Library/Caches/setup-swiftc-cache
@@ -162,4 +169,5 @@ jobs:
       - name: Run ./setup.sh --test
         env:
           NO_COLOR: "1"
+          SETUP_TEST_JOBS: "6"
         run: SETUP_SWIFTC_CACHE="$HOME/Library/Caches/setup-swiftc-cache" ./setup.sh --test
