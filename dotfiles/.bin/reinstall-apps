@@ -26,7 +26,8 @@ Description:
   Each successful install records the committed source it was built from (its
   apps/ directory, apps/lib, and its installer) in .local/app-builds/. --stale
   rebuilds only apps whose committed source has changed since, or that have no
-  record yet. A build from uncommitted edits is not recorded, so the app stays
+  record yet, and skips one whose installer exits 3 because a tool it needs
+  isn'\''t installed. A build from uncommitted edits is not recorded, so the app stays
   stale until it is rebuilt from a clean tree.
 
 Options:
@@ -184,12 +185,18 @@ trap 'rm -rf -- "$logs"' EXIT
 printf '→ Rebuilding %d apps in parallel\n' "${#names[@]}"
 started=$SECONDS
 pids=()
+skipped=0
 for i in "${!names[@]}"; do
   # Each job prints its own row, so rows appear in the order builds finish.
   (
-    if "${commands[i]}" --install </dev/null >"$logs/${names[i]}" 2>&1; then
+    status=0
+    "${commands[i]}" --install </dev/null >"$logs/${names[i]}" 2>&1 || status=$?
+    if ((status == 0)); then
       record "${names[i]}" "${stamps[i]}"
       printf '%s %s (%ds)\n' "$ok" "${names[i]}" "$((SECONDS - started))"
+    elif ((status == 3)) && [[ "$stale" == true ]]; then
+      printf '– %s skipped: %s\n' "${names[i]}" "$(tail -n 1 "$logs/${names[i]}")"
+      exit 3
     else
       printf '%s %s (%ds)\n' "$bad" "${names[i]}" "$((SECONDS - started))"
       exit 1
@@ -200,7 +207,9 @@ done
 
 failed=()
 for i in "${!pids[@]}"; do
-  wait "${pids[i]}" || failed+=("${names[i]}")
+  status=0
+  wait "${pids[i]}" || status=$?
+  case "$status" in 0) ;; 3) skipped=$((skipped + 1)) ;; *) failed+=("${names[i]}") ;; esac
 done
 
 if ((${#failed[@]})); then
@@ -211,4 +220,4 @@ if ((${#failed[@]})); then
   printf '\n%s %d of %d apps failed: %s\n' "$bad" "${#failed[@]}" "${#names[@]}" "${failed[*]}"
   exit 1
 fi
-printf '\n%s Reinstalled %d apps in %ds\n' "$ok" "${#names[@]}" "$((SECONDS - started))"
+printf '\n%s Reinstalled %d apps in %ds\n' "$ok" "$((${#names[@]} - skipped))" "$((SECONDS - started))"
