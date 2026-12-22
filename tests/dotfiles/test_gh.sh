@@ -139,9 +139,11 @@ gh --git-is-ready || fail_test "a helper chosen by hand was not left alone"
 gh auth login --hostname github.com
 assert_equals "$(git config --global --get-all credential.https://github.com.helper)" store
 
-# Without the real gh, it says how to get it.
+# Without the real gh, it says how to get it. /usr/bin can have one.
+mkdir "$tmp/tools"
+ln -s "$(command -v bash)" "$(command -v dirname)" "$tmp/tools"
 status=0
-output="$(PATH="$root/dotfiles/.bin:/usr/bin:/bin" GH_SEARCH_PATH='' gh --version 2>&1)" || status=$?
+output="$(PATH="$root/dotfiles/.bin:$tmp/tools" GH_SEARCH_PATH='' gh --version 2>&1)" || status=$?
 assert_equals "$status" 127
 assert_contains "$output" './setup.sh --fix'
 
