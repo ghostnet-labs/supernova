@@ -4,7 +4,7 @@
 # hand, so a machine can be signed in to a personal and a work account without
 # `gh auth switch`. Git asks it too, once `gh auth setup-git` has run. The choice
 # for an owner is kept in ~/.gitconfig; to make it by hand, run
-# `git config --global gh-account.OWNER.login ACCOUNT`.
+# `git config --global gh-account.OWNER.login ACCOUNT` and `git identity --refresh`.
 set -u -o pipefail
 
 self="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/gh"
@@ -73,9 +73,10 @@ account_for() {
     [[ "$access" != true ]] || writers+=("$login")
   done
   if ((${#writers[@]} == 1)); then login="${writers[0]}"
-  elif ((${#readers[@]} == 1)); then login="${readers[0]}"
+  elif ((${#readers[@]} == 1)) && [[ "$(accounts | wc -l)" -ge 2 ]]; then login="${readers[0]}"
   else return 1; fi
   git config --global "gh-account.$owner.login" "$login"
+  refresh_identity
   printf '%s\n' "$login"
 }
 
@@ -85,6 +86,9 @@ account_or_active() {
   if [[ "$(accounts | wc -l)" -ge 2 ]] && name="$(repository "$1")" && account_for "$name"; then return 0; fi
   accounts user
 }
+
+# The email of commits follows the account.
+refresh_identity() { "${self%/*}/git-identity" --refresh >/dev/null 2>&1 || true; }
 
 token_of() { "$gh" auth token --hostname github.com ${1:+--user "$1"} 2>/dev/null; }
 
@@ -135,19 +139,23 @@ use_for_git() {
 
 git_helper="!$(printf '%q' "$self") auth git-credential"
 
-# For setup.sh and supernova-update.
+# For setup.sh, bootstrap.sh, supernova-update and git-identity.
 case "${1:-}" in
+  --accounts) accounts; exit ;;
   --active-account) accounts user; exit ;;
   --git-is-ready) git_is_ready; exit ;;
 esac
 
 gh="$(real_gh)" || { printf 'gh is not installed; run ./setup.sh --fix in the supernova checkout\n' >&2; exit 127; }
 case "${1:-} ${2:-}" in
+  # The account that owns or can write to repository or address $2.
+  '--account-for '*) name="$(repository "$2")" && account_for "$name"; exit ;;
   # For Agent Workspace: the token for repository $2.
   '--token-for '*) token_of "$(account_or_active "$2")" || token_of; exit ;;
   'auth login' | 'auth setup-git')
     "$gh" "$@" || exit
     use_for_git
+    refresh_identity
     exit
     ;;
   'auth git-credential')

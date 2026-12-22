@@ -173,11 +173,11 @@ assert_contains "$private_clone" "git clone https://github.com/me/private-overla
 # Setup gets the chosen scope; a failure prints the exact rerun command.
 setup_checkout="$TMP_ROOT/setup-run"
 mkdir "$setup_checkout"
-printf '#!/bin/sh\nprintf "setup %%s\\n" "$*"\nexit "${FAKE_SETUP_STATUS:-0}"\n' >"$setup_checkout/setup.sh"
+printf '#!/bin/sh\nprintf "setup %%s\\n" "$* ask=$SETUP_ASK_IDENTITY"\nexit "${FAKE_SETUP_STATUS:-0}"\n' >"$setup_checkout/setup.sh"
 chmod +x "$setup_checkout/setup.sh"
 setup_output="$(BOOTSTRAP_DESTINATION="$setup_checkout" in_bootstrap '
   BOOTSTRAP_SETUP_ARGS=(--work --job acme --work-root /overlay); bootstrap_run_setup')"
-assert_contains "$setup_output" 'setup --fix --work --job acme --work-root /overlay'
+assert_contains "$setup_output" 'setup --fix --work --job acme --work-root /overlay ask=false'
 assert_contains "$setup_output" 'Open a new terminal window'
 setup_failure_status=0
 setup_failure_output="$(BOOTSTRAP_DESTINATION="$setup_checkout" FAKE_SETUP_STATUS=7 in_bootstrap '
@@ -194,7 +194,7 @@ offer_sign_in() {
 }
 [[ -z "$(offer_sign_in y)" ]] || fail_test "a sign-in was offered by a checkout without its gh"
 printf '%s\n' '#!/bin/sh' "accounts='$TMP_ROOT/accounts'" 'case "$1 $2" in' \
-  '--active-account*) tail -n 1 "$accounts" 2>/dev/null ;;' \
+  '--accounts*) cat "$accounts" 2>/dev/null ;;' \
   '"auth login") [ -z "${FAKE_LOGIN_FAILS:-}" ] || exit 1; echo "account$(($(cat "$accounts" 2>/dev/null | wc -l) + 1))" >>"$accounts" ;;' \
   'esac' >"$sign_in_checkout/dotfiles/.bin/gh"
 chmod +x "$sign_in_checkout/dotfiles/.bin/gh"
@@ -205,36 +205,17 @@ sign_in_output="$(FAKE_LOGIN_FAILS=1 offer_sign_in y)" && fail_test "a failed si
 assert_contains "$sign_in_output" 'Try again with: gh auth login'
 sign_in_output="$(offer_sign_in $'y\ny\nn')" || fail_test "two sign-ins were reported as failed"
 assert_contains "$sign_in_output" 'Signed in as account1. Add another account? [y/N]'
-assert_contains "$sign_in_output" 'Signed in as account2. Add another account? [y/N]'
+assert_contains "$sign_in_output" 'Signed in as account1 and account2. Add another account? [y/N]'
 assert_not_contains "$sign_in_output" 'Skipped'
 
-# Commits need a name and an email. The GitHub account suggests both, with the
-# address GitHub gives out instead of the real one, and Enter takes them.
-identity_home="$TMP_ROOT/identity-home"
-mkdir -p "$identity_home"
-printf '#!/bin/sh\n[ -e "%s/accounts" ] && [ "$1 $2" = "api user" ] && printf "Me Myself\\n12+me@users.noreply.github.com\\n"\n' \
-  "$TMP_ROOT" >"$sign_in_checkout/dotfiles/.bin/gh"
-offer_identity() {
-  HOME="$identity_home" XDG_CONFIG_HOME="$identity_home/.config" GIT_CONFIG_NOSYSTEM=1 BOOTSTRAP_DESTINATION="$sign_in_checkout" \
-    in_bootstrap 'cd /; bootstrap_offer_identity <<<"$1"' "$1" 2>&1
-}
-identity() { HOME="$identity_home" git config --global --get-regexp '^user\.' | tr '\n' ' '; }
-identity_output="$(offer_identity $'\n')" || fail_test "accepting the suggested identity failed"
-assert_contains "$identity_output" 'Name for your commits [Me Myself]: '
-assert_contains "$identity_output" 'Email for your commits [12+me@users.noreply.github.com]: '
-assert_equals "$(identity)" 'user.name Me Myself user.email 12+me@users.noreply.github.com '
-[[ -z "$(offer_identity $'\n')" ]] || fail_test "an identity was asked for where Git has one"
-rm "$identity_home/.gitconfig" "$TMP_ROOT/accounts"
-# gh prints GitHub's error where the answer would be.
-printf '#!/bin/sh\necho "{"; echo "  \\"message\\": \\"Bad credentials\\"}"; exit 1\n' >"$sign_in_checkout/dotfiles/.bin/gh"
-identity_output="$(offer_identity $'Someone\nsomeone@localhost')" || fail_test "typing an identity failed"
-assert_contains "$identity_output" 'Name for your commits: '
-assert_contains "$identity_output" 'Email for your commits: '
-assert_equals "$(identity)" 'user.name Someone user.email someone@localhost '
-rm "$identity_home/.gitconfig"
-identity_output="$(offer_identity $'\n')" || fail_test "skipping the identity failed"
-assert_contains "$identity_output" 'Skipped. Git asks for both at your first commit.'
-[[ ! -e "$identity_home/.gitconfig" ]] || fail_test "a skipped identity was saved"
+# The commit identity is asked for where the checkout has the command for it and
+# something is missing. setup.sh leaves that question to this step.
+offer_identity() { BOOTSTRAP_DESTINATION="$sign_in_checkout" in_bootstrap 'bootstrap_offer_identity' 2>&1; }
+[[ -z "$(offer_identity)" ]] || fail_test "an identity was asked for by a checkout without git-identity"
+printf '#!/bin/sh\n[ -z "$1" ] || exit "${FAKE_READY:-1}"\necho asked\n' >"$sign_in_checkout/dotfiles/.bin/git-identity"
+chmod +x "$sign_in_checkout/dotfiles/.bin/git-identity"
+assert_equals "$(offer_identity)" asked
+[[ -z "$(FAKE_READY=0 offer_identity)" ]] || fail_test "an identity was asked for where Git has one"
 
 # Nightly updates are offered once, where the checkout has the updater and it
 # isn't on yet. Only a yes turns it on, and a failure says how to retry.

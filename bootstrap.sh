@@ -128,7 +128,7 @@ bootstrap_clone_work_root() {
       printf "•  This computer can't read %s yet, so it signs in to GitHub first.\n" "$url"
       if ! "$BOOTSTRAP_DESTINATION/dotfiles/.bin/gh" --version >/dev/null 2>&1; then
         printf '•  Setup runs now, to install gh for that, and once more afterwards for work.\n'
-        (cd "$BOOTSTRAP_DESTINATION" && ./setup.sh --fix --personal) || return 1
+        (cd "$BOOTSTRAP_DESTINATION" && SETUP_ASK_IDENTITY=false ./setup.sh --fix --personal) || return 1
       fi
       bootstrap_sign_in || return 1
     fi
@@ -194,7 +194,8 @@ bootstrap_select_scope() {
 }
 
 bootstrap_run_setup() {
-  if ! (cd "$BOOTSTRAP_DESTINATION" && ./setup.sh --fix "${BOOTSTRAP_SETUP_ARGS[@]}"); then
+  # The commit identity is asked for after the GitHub sign-in, which suggests it.
+  if ! (cd "$BOOTSTRAP_DESTINATION" && SETUP_ASK_IDENTITY=false ./setup.sh --fix "${BOOTSTRAP_SETUP_ARGS[@]}"); then
     bootstrap_fail "Setup did not finish." "Rerun it with: cd $BOOTSTRAP_DESTINATION && ./setup.sh --fix ${BOOTSTRAP_SETUP_ARGS[*]}"
     return 1
   fi
@@ -214,7 +215,7 @@ bootstrap_offer_extras() {
 
 # Offer to sign in to GitHub, once for each account.
 bootstrap_offer_sign_in() {
-  local response account gh="$BOOTSTRAP_DESTINATION/dotfiles/.bin/gh"
+  local response accounts gh="$BOOTSTRAP_DESTINATION/dotfiles/.bin/gh"
 
   # An existing checkout can be older than its gh.
   "$gh" --version >/dev/null 2>&1 || return 0
@@ -222,9 +223,9 @@ bootstrap_offer_sign_in() {
   printf '\n•  Optional: sign in to GitHub, to push and to use private repositories.\n'
   printf '   You can add a personal and a work account; each repository gets the right one.\n'
   while :; do
-    account="$("$gh" --active-account)" || account=""
-    if [[ -n "$account" ]]; then
-      printf 'Signed in as %s. Add another account? [y/N] ' "$account"
+    accounts="$("$gh" --accounts)" || accounts=""
+    if [[ -n "$accounts" ]]; then
+      printf 'Signed in as %s. Add another account? [y/N] ' "${accounts//$'\n'/ and }"
     else
       printf 'Sign in to GitHub? [y/N] '
     fi
@@ -232,7 +233,7 @@ bootstrap_offer_sign_in() {
     case "$response" in
       y|Y|yes|Yes|YES) ;;
       *)
-        [[ -n "$account" ]] || printf '•  Skipped. To sign in later, run: gh auth login\n'
+        [[ -n "$accounts" ]] || printf '•  Skipped. To sign in later, run: gh auth login\n'
         return 0
         ;;
     esac
@@ -240,33 +241,12 @@ bootstrap_offer_sign_in() {
   done
 }
 
-# Ask for the name and email Git needs for commits, where it has none. The active
-# GitHub account suggests both, with the address GitHub gives out to keep the real
-# one private.
+# Ask for the name and email Git needs for commits, where something is missing.
 bootstrap_offer_identity() {
-  local name="" email="" suggested response
-  [[ -z "$(git config user.email)" ]] || return 0
-  # When this fails, gh prints GitHub's error where the answer would be.
-  if suggested="$("$BOOTSTRAP_DESTINATION/dotfiles/.bin/gh" api user \
-    --jq '.name // .login, "\(.id)+\(.login)@users.noreply.github.com"' 2>/dev/null)"; then
-    name="${suggested%%$'\n'*}"
-    email="${suggested##*$'\n'}"
-  fi
-
-  printf '\n•  Commits show a name and an email to everyone who can read the repository.\n'
-  printf 'Name for your commits%s: ' "${name:+ [$name]}"
-  IFS= read -r response || response=""
-  name="${response:-$name}"
-  if [[ -n "$name" ]]; then
-    printf 'Email for your commits%s: ' "${email:+ [$email]}"
-    IFS= read -r response || response=""
-    email="${response:-$email}"
-  fi
-  if [[ -z "$name" || -z "$email" ]]; then
-    printf '•  Skipped. Git asks for both at your first commit.\n'
-    return 0
-  fi
-  git config --global user.name "$name" && git config --global user.email "$email"
+  local identity="$BOOTSTRAP_DESTINATION/dotfiles/.bin/git-identity"
+  # An existing checkout can be older than its git-identity.
+  [[ -x "$identity" ]] || return 0
+  "$identity" --is-ready || "$identity"
 }
 
 # Offer nightly updates once, where they aren't on already.
