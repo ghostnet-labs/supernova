@@ -12,6 +12,7 @@ CLI_JOB=""
 CLI_WORK_ROOT=""
 WORK_FLAG_REQUESTED=false
 DRY_RUN=false
+UNATTENDED=false
 HELP_REQUESTED=false
 FAILED_CHECK_LABELS=()
 FAILED_CHECK_DETAILS=()
@@ -32,7 +33,7 @@ Description:
   Use one command to test this repository, inspect the active machine setup,
   or repair observed setup issues. Test and check modes are read-only. Fix mode
   previews the managed repairs and requires explicit interactive confirmation
-  before changing the machine.
+  before changing the machine, unless --unattended is given.
 
 Modes:
   --test         Run repository syntax, lint, regression, CLI, and dry-run tests.
@@ -48,6 +49,8 @@ Options:
                  Work overlay checkout that holds PATH/NAME; implies --work and
                  requires --fix. Saved as WORK_ROOT for later runs.
   --dry-run      Preview --fix repairs without prompting or changing the machine.
+  --unattended   Let --fix repair without asking, for supernova-update. A repair
+                 that needs your password fails instead of waiting for it.
   -h, --help     Show this help menu and exit.
 
 Examples:
@@ -65,6 +68,8 @@ Environment:
   PATH                  Used to resolve commands and run repository tests.
   SETUP_LOCAL_ENV_FILE  Override the saved local setup configuration.
   SETUP_WORK_ROOT       Override the saved work overlay checkout (WORK_ROOT).
+  SETUP_FIX_SKIP        Settings --fix leaves as they are: codex, claude, or both,
+                        separated by a space (default: none).
   SETUP_CODEX_SYNC      Manage ~/.codex settings: auto (when Codex is in use),
                         true, or false (default: auto).
   SETUP_TEST_TIMEOUT    Seconds before a test check is stopped (default: 300).
@@ -142,6 +147,10 @@ parse_args() {
         DRY_RUN=true
         shift
         ;;
+      --unattended)
+        UNATTENDED=true
+        shift
+        ;;
       -h|--help)
         HELP_REQUESTED=true
         shift
@@ -174,6 +183,7 @@ parse_args() {
     [[ -n "$CLI_WORK_ROOT" ]] && invalid_options+=(--work-root)
     [[ "$DRY_RUN" == true ]] && invalid_options+=(--dry-run)
   fi
+  [[ "$MODE" != --fix && "$UNATTENDED" == true ]] && invalid_options+=(--unattended)
   if (( ${#invalid_options[@]} > 0 )); then
     setup_status_fail "$MODE cannot be combined with: ${invalid_options[*]}." >&2
     return 2
@@ -791,7 +801,7 @@ build_repair_plan() {
   for index in "${!SETUP_FINDING_IDS[@]}"; do
     finding_is_issue "${SETUP_FINDING_SEVERITIES[$index]}" || continue
     action="${SETUP_FINDING_REPAIR_IDS[$index]}"
-    [[ -n "$action" ]] || continue
+    [[ -n "$action" && " ${SETUP_FIX_SKIP:-} " != *" $action "* ]] || continue
     found=false
     if (( ${#discovered[@]} > 0 )); then
       for candidate in "${discovered[@]}"; do
@@ -1043,13 +1053,14 @@ run_fix_mode() {
     return 0
   fi
 
-  confirm_repairs || return $?
+  [[ "$UNATTENDED" == true ]] || confirm_repairs || return $?
   for finding_id in "${!SETUP_FINDING_IDS[@]}"; do
     finding_is_issue "${SETUP_FINDING_SEVERITIES[$finding_id]}" && initial_issue_ids+=("${SETUP_FINDING_IDS[$finding_id]}")
   done
 
   declare -F setup_repair_apply >/dev/null || source "$REPO_DIR/setup/repair.sh"
-  SETUP_REPAIR_WORK_ROOT="$FIX_WORK_ROOT" setup_repair_apply "$FIX_WORK_ENV" "$FIX_JOB" "${SETUP_PLAN_ACTION_IDS[@]}" || repair_status=$?
+  SETUP_REPAIR_WORK_ROOT="$FIX_WORK_ROOT" SETUP_REPAIR_UNATTENDED="$UNATTENDED" \
+    setup_repair_apply "$FIX_WORK_ENV" "$FIX_JOB" "${SETUP_PLAN_ACTION_IDS[@]}" || repair_status=$?
 
   setup_status_start "Verifying the repaired setup"
   refresh_runtime_environment

@@ -44,6 +44,22 @@ sudo_output="$(DRY_RUN=false /bin/bash -c '
 ' _ "$REPAIR")"
 assert_in_order "$sudo_output" clear "sudo -v"
 
+# With nobody there to type a password, sudo and chsh must fail, not wait.
+unattended_output="$(HOME="$TMP_ROOT" SETUP_REPAIR_UNATTENDED=true /bin/bash -c '
+  source "$1"
+  DRY_RUN=false
+  PLATFORM=macos
+  sudo() { printf "sudo %s\n" "$*"; [[ "$1" != -n ]]; }
+  chsh() { printf "unexpected chsh\n"; }
+  setup_account_login_shell() { printf "/bin/other\n"; }
+  grep() { return 0; }
+  run_sudo_spinner "msg" true || printf "sudo refused\n"
+  configure_zsh_shell
+' _ "$REPAIR" 2>&1)"
+assert_contains "$unattended_output" $'sudo -n -v\nsudo refused'
+assert_contains "$unattended_output" 'Changing the login shell needs your password'
+assert_not_contains "$unattended_output" 'unexpected chsh'
+
 dispatch_output="$(HOME="$TMP_ROOT" SETUP_LOCAL_ENV_FILE="$TMP_ROOT/env.zsh" /bin/bash -c '
   source "$1"
   detect_platform() { PLATFORM=ubuntu; }
