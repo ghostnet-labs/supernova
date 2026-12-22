@@ -41,8 +41,9 @@ happen before the repository is on the machine, then hands off to setup:
 1. It installs Git if it is missing: with Apple's Command Line Tools on macOS, or
    with apt or dnf on Linux. That asks for the computer's password.
 2. It clones the repository to `~/dev/supernova` over SSH when one of your
-   GitHub keys can read it, and otherwise read-only over HTTPS. An existing
-   checkout there is used as it is, never pulled or reset.
+   GitHub keys can read it, and otherwise read-only over HTTPS, and starts on the
+   newest [release](#releases). An existing checkout there is used as it is, never
+   pulled or reset.
 3. It asks for Personal or Work scope. Work also asks for the overlay checkout
    (a path, or a Git URL to clone next to this checkout) and the job name.
 4. It runs `./setup.sh --fix` with that scope, which installs everything else.
