@@ -272,6 +272,8 @@ run_sudo_spinner() {
   [[ "$DRY_RUN" == true ]] || setup_status_clear
   if [[ "$DRY_RUN" != true ]] && ! "${sudo_command[@]}" -v; then
     LAST_SPINNER_FAILURE_OUTPUT="sudo authentication failed"
+    [[ "${SETUP_REPAIR_UNATTENDED:-false}" != true ]] ||
+      LAST_SPINNER_FAILURE_OUTPUT="sudo needs your password; run ./setup.sh --fix in a terminal"
     return 1
   fi
   run_spinner "$msg" "${sudo_command[@]}" "$@"

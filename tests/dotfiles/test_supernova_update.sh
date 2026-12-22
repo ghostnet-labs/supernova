@@ -27,6 +27,8 @@ export PATH="$HOME/.local/bin:$PATH"
 # The updater reads the failure count and the indented messages --check prints.
 grep -qF 'setup_status_summary "$FAILURES failure(s), ' "$root/setup.sh" ||
   fail_test "setup.sh --check no longer ends with the count supernova-update reads"
+grep -qF 'LAST_SPINNER_FAILURE_OUTPUT="sudo needs your password' "$root/setup/repair.sh" ||
+  fail_test "a repair no longer says that it needs your password, which supernova-update reads"
 
 # release REPO TAG commits the working tree on main, and tags it unless TAG is "-".
 release() {
@@ -51,6 +53,7 @@ printf '%s\n' '#!/usr/bin/env bash' 'cd "$(dirname "$0")"' \
   '  printf "\n[SUMMARY] %s failure(s), 0 warning(s)\n" "$(cat failures "$HOME/failures" 2>/dev/null | grep -c .)"' \
   '  exit 1' 'fi' \
   'echo "setup $* at $(git describe --tags) skip=${SETUP_FIX_SKIP:-}" >>"$CALLS"' \
+  '[[ ! -e "$HOME/password" ]] || echo "  | sudo needs your password"' \
   '[[ ! -e "$HOME/die-in-fix" ]] || kill -9 "$PPID"' >"$origin/setup.sh"
 printf '#!/bin/sh\necho "reinstall-apps $* WORK_ROOT=${WORK_ROOT:-}" >>"$CALLS"\n[ ! -e "$HOME/apps-fail" ]\n' \
   >"$origin/dotfiles/.bin/reinstall-apps"
@@ -117,7 +120,13 @@ echo 'command new is missing' >"$origin/failures"
 release "$origin" v0.12.0
 run_update 1
 assert_equals "$(version "$machine")" v0.11.0
-assert_contains "$output" 'Went back from supernova v0.12.0: command new is missing'
+assert_contains "$output" 'Went back from supernova v0.12.0: command new is missing. To retry, run supernova-update --now in a terminal'
+
+# When a repair needed a password, the result says so.
+touch "$HOME/password"
+run_update 1
+assert_contains "$output" 'Went back from supernova v0.12.0: command new is missing. A repair needs your password: run supernova-update --now in a terminal'
+rm "$HOME/password"
 assert_contains "$(cat "$CALLS")" 'setup --fix --unattended at v0.12.0'
 assert_contains "$(cat "$CALLS")" 'setup --fix --unattended at v0.11.0'
 assert_not_contains "$(cat "$CALLS")" 'reinstall-apps'

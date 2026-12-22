@@ -115,12 +115,15 @@ its `main` when it has no `vX.Y.Z` tags.
 - A checkout that is on another branch, or has uncommitted changes or commits of
   its own, is left alone and reported.
 - A release that needs your password, for example for a new Linux system
-  package, isn't kept. Run `supernova-update --now` in a terminal to type it.
+  package, isn't kept, and the result says so. Run `supernova-update --now` in a
+  terminal to type it.
 - Codex and Claude settings you changed on a machine stay, unless the release
   changes `dotfiles/codex/config.toml` or `dotfiles/.claude/settings.managed.json`.
 - A failed update shows a macOS notification. To see every machine in one place,
   pass a private Git repository to each: `supernova-update --install --report URL`.
-  Results name the machine and what failed, so don't use a public one.
+  Results name the machine and what failed, so don't use a public one. To see
+  them from a machine that doesn't update by itself, run
+  `git config supernova.reportRemote URL` in its checkout.
 - The log is `.local/update/update.log` on macOS and
   `journalctl --user -u supernova-update` on Linux.
 
