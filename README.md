@@ -45,7 +45,9 @@ happen before the repository is on the machine, then hands off to setup:
    (a path, or a Git URL to clone next to this checkout) and the job name.
 4. It runs `./setup.sh --fix` with that scope, which installs everything else.
    Open a new terminal window afterwards to start the configured shell.
-5. On a Mac with Apple silicon and macOS 14 or later, it offers to install
+5. It offers to [keep the computer up to date](#keeping-machines-up-to-date)
+   every night. Pressing Enter skips it.
+6. On a Mac with Apple silicon and macOS 14 or later, it offers to install
    [orchy](https://github.com/ghostnet-labs/orchy), which runs crews of AI
    agents and needs an Anthropic API key. Pressing Enter skips it. Setup
    doesn't manage orchy afterwards; `orchy --install` updates it.
@@ -95,8 +97,8 @@ After a repair, open a new shell or run `source_zsh`.
 
 ## Keeping machines up to date
 
-`supernova-update` keeps a machine on the newest [release](#releases). Run it
-once on each machine that should follow releases, after `./setup.sh --fix`:
+`supernova-update` keeps a machine on the newest [release](#releases). Bootstrap
+offers to turn it on. Anywhere else, run it once after `./setup.sh --fix`:
 
 ```sh
 supernova-update --install   # update every night at 5:00, or at the next wake or start
@@ -443,8 +445,8 @@ hand:
   the `dotfiles/git/work.config` link, and the overlay's `JOB/.env.zsh`.
 
 Bootstrap itself only clones the checkout (and the overlay, if you gave it a
-Git URL), and installs orchy if you said yes; everything listed above comes
-from `./setup.sh --fix`.
+Git URL), and turns on nightly updates and installs orchy if you said yes;
+everything else listed above comes from `./setup.sh --fix`.
 
 `./setup.sh --check` warns about dangling links and counts the `~/.config`
 backups. Setup never removes backups, so delete them yourself once you are

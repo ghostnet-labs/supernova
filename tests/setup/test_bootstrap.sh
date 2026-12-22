@@ -160,6 +160,50 @@ setup_failure_output="$(BOOTSTRAP_DESTINATION="$setup_checkout" FAKE_SETUP_STATU
 [[ "$setup_failure_status" -ne 0 ]] || fail_test "a setup failure unexpectedly passed"
 assert_contains "$setup_failure_output" "Rerun it with: cd $setup_checkout && ./setup.sh --fix --personal"
 
+# Nightly updates are offered once, where the checkout has the updater and it
+# isn't on yet. Only a yes turns it on, and a failure says how to retry.
+updates_home="$TMP_ROOT/updates-home"
+updates_checkout="$TMP_ROOT/updates-checkout"
+mkdir -p "$updates_home" "$updates_checkout/dotfiles/.bin"
+offer_updates() {
+  HOME="$updates_home" XDG_CONFIG_HOME="$updates_home/.config" BOOTSTRAP_DESTINATION="$updates_checkout" \
+    in_bootstrap 'OSTYPE="$2"; bootstrap_offer_updates <<<"$1"' "$@" 2>&1
+}
+[[ -z "$(offer_updates y darwin25)" ]] || fail_test "updates were offered by a checkout without the updater"
+printf '#!/bin/sh\nprintf "updater %%s\\n" "$*"\nexit "${FAKE_UPDATER_STATUS:-0}"\n' >"$updates_checkout/dotfiles/.bin/supernova-update"
+chmod +x "$updates_checkout/dotfiles/.bin/supernova-update"
+for answer in "" n; do
+  updates_output="$(offer_updates "$answer" linux-gnu)" || fail_test "declining updates failed"
+  assert_contains "$updates_output" 'Keep this computer updated? [y/N]'
+  assert_contains "$updates_output" 'Skipped. To turn it on later, run: supernova-update --install'
+  assert_not_contains "$updates_output" 'updater --install'
+  assert_not_contains "$updates_output" 'Mac apps'
+done
+updates_output="$(offer_updates y darwin25)" || fail_test "turning updates on was reported as failed"
+assert_contains "$updates_output" 'updater --install'
+assert_contains "$updates_output" 'also installs the Mac apps'
+updates_output="$(FAKE_UPDATER_STATUS=1 offer_updates y darwin25)" && fail_test "a failure to turn updates on passed"
+assert_contains "$updates_output" 'Try again with: supernova-update --install'
+for installed in Library/LaunchAgents/local.supernova-update.plist .config/systemd/user/supernova-update.timer; do
+  mkdir -p "$updates_home/${installed%/*}"
+  touch "$updates_home/$installed"
+  [[ -z "$(offer_updates y darwin25)" ]] || fail_test "updates were offered where $installed turns them on already"
+  rm "$updates_home/$installed"
+done
+# supernova-update writes those two files under the names checked here.
+grep -qF 'label="local.supernova-update"' "$REPO_DIR/dotfiles/.bin/supernova-update" &&
+  grep -qF '"$units_dir/supernova-update.timer"' "$REPO_DIR/dotfiles/.bin/supernova-update" ||
+  fail_test "supernova-update no longer uses the file names bootstrap looks for"
+
+# When turning updates on fails, orchy is still offered, but the failure counts.
+extras_status=0
+extras_output="$(in_bootstrap '
+  bootstrap_offer_updates() { echo "offer updates"; return 1; }
+  bootstrap_offer_orchy() { echo "offer orchy"; }
+  bootstrap_offer_extras')" || extras_status=$?
+assert_equals "$extras_output" $'offer updates\noffer orchy'
+assert_equals "$extras_status" 1
+
 # orchy is offered once, only on a Mac that can run it and doesn't have it.
 # Only a yes downloads it, and a failed install says how to retry.
 orchy_home="$TMP_ROOT/orchy-home"
