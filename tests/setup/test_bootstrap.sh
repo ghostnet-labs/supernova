@@ -215,6 +215,12 @@ chmod +x "$sign_in_checkout/setup/github-sign-in.sh"
 assert_equals "$(offer_sign_in)" 'offered '
 ! FAKE_SIGN_IN=1 offer_sign_in >/dev/null || fail_test "a failed sign-in passed"
 
+# So are the Mac settings.
+offer_mac_settings() { BOOTSTRAP_DESTINATION="$sign_in_checkout" in_bootstrap 'bootstrap_offer_mac_settings' 2>&1; }
+[[ -z "$(offer_mac_settings)" ]] || fail_test "Mac settings were offered by a checkout without the step"
+cp "$sign_in_checkout/setup/github-sign-in.sh" "$sign_in_checkout/setup/mac-settings.sh"
+assert_equals "$(offer_mac_settings)" 'offered '
+
 # The commit identity is asked for where the checkout has the command for it and
 # something is missing. setup.sh leaves that question to this step.
 offer_identity() { BOOTSTRAP_DESTINATION="$sign_in_checkout" in_bootstrap 'bootstrap_offer_identity' 2>&1; }
@@ -264,10 +270,11 @@ extras_status=0
 extras_output="$(in_bootstrap '
   bootstrap_offer_sign_in() { echo "offer sign-in"; }
   bootstrap_offer_identity() { echo "offer identity"; }
+  bootstrap_offer_mac_settings() { echo "offer mac settings"; }
   bootstrap_offer_updates() { echo "offer updates"; return 1; }
   bootstrap_offer_orchy() { echo "offer orchy"; }
   bootstrap_offer_extras')" || extras_status=$?
-assert_equals "$extras_output" $'offer sign-in\noffer identity\noffer updates\noffer orchy'
+assert_equals "$extras_output" $'offer sign-in\noffer identity\noffer mac settings\noffer updates\noffer orchy'
 assert_equals "$extras_status" 1
 
 # orchy is offered once, only on a Mac that can run it and doesn't have it.

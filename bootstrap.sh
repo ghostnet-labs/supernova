@@ -22,8 +22,8 @@ Description:
   to this checkout) and the job. Where Git is missing, it installs it first: with
   the Apple Command Line Tools on a Mac, or with apt or dnf on Linux. It ends by
   offering to sign in to GitHub, asking for the name and email for your commits
-  if Git has none, and offering to update this computer every night and, on a Mac
-  that can run orchy, to install it. Enter skips each.
+  if Git has none, and offering a few Mac settings, to update this computer every
+  night and, on a Mac that can run orchy, to install it. Enter skips each.
 
 Options:
   -h, --help  Show this help menu and exit without changing the machine.
@@ -221,6 +221,7 @@ bootstrap_offer_extras() {
   local status=0
   bootstrap_offer_sign_in || status=1
   bootstrap_offer_identity || status=1
+  bootstrap_offer_mac_settings || status=1
   bootstrap_offer_updates || status=1
   bootstrap_offer_orchy || status=1
   return "$status"
@@ -239,6 +240,13 @@ bootstrap_offer_identity() {
   # An existing checkout can be older than its git-identity.
   [[ -x "$identity" ]] || return 0
   "$identity" --is-ready || "$identity"
+}
+
+# Offer dark mode, fast key repeat and a hidden Dock on a Mac.
+bootstrap_offer_mac_settings() {
+  local mac_settings="$BOOTSTRAP_DESTINATION/setup/mac-settings.sh"
+  # An existing checkout can be older than this step.
+  [[ ! -x "$mac_settings" ]] || "$mac_settings"
 }
 
 # Offer nightly updates once, where they aren't on already.

@@ -52,9 +52,11 @@ happen before the repository is on the machine, then hands off to setup:
    there setup and the sign-in come before step 3's clone. If Git has no name
    and email for your commits yet, it asks for them and suggests your account's.
    The sign-in copies a code and opens GitHub in the browser to paste it into.
-6. It offers to [keep the computer up to date](#keeping-machines-up-to-date)
+6. On a Mac, it offers [a few macOS settings](#macos-preferences). Pressing Enter
+   skips them.
+7. It offers to [keep the computer up to date](#keeping-machines-up-to-date)
    every night. Pressing Enter skips it.
-7. On a Mac with Apple silicon and macOS 14 or later, it offers to install
+8. On a Mac with Apple silicon and macOS 14 or later, it offers to install
    [orchy](https://github.com/ghostnet-labs/orchy), which runs crews of AI
    agents and needs an Anthropic API key. Pressing Enter skips it. Setup
    doesn't manage orchy afterwards; `orchy --install` updates it.
@@ -423,14 +425,19 @@ shows how to update or pause it.
 gh api --method POST repos/OWNER/REPO/rulesets --input .github/rulesets/main.json
 ```
 
-## Manual macOS preferences
+## macOS preferences
 
-Setup does not manage these. Set them by hand on a new Mac:
+Bootstrap offers these once, and `setup/mac-settings.sh` offers them on a Mac you
+already have. `./setup.sh --fix` never touches them, so what you change later in
+System Settings stays:
+
+- Dark mode.
+- The fastest key repeat, with the shortest delay before it starts.
+- The Dock on the right, hidden until you need it.
+
+Do these by hand:
 
 - Enable Touch ID.
-- Switch to dark mode.
-- Set key repeat to fast and delay until repeat to none.
-- Move the Dock to the right and turn on automatic hiding.
 - Sign in with your Apple ID, then install Amphetamine from the App Store.
 
 ## Releases
