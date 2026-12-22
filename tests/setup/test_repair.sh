@@ -371,7 +371,8 @@ assert_contains "$rectangle_configure_output" "defaults: write com.knollsoft.Rec
 assert_contains "$rectangle_configure_output" "defaults: write com.knollsoft.Rectangle launchOnLogin -bool true"
 assert_contains "$rectangle_configure_output" "defaults: write com.knollsoft.Rectangle subsequentExecutionMode -int 1"
 assert_contains "$rectangle_configure_output" "defaults: write com.knollsoft.Rectangle windowSnapping -int 2"
-assert_contains "$rectangle_configure_output" "open: -a Rectangle"
+# macOS can't find a just-installed app by its name yet.
+assert_contains "$rectangle_configure_output" "open: /Applications/Rectangle.app"
 assert_contains "$rectangle_configure_output" "allow it under Accessibility"
 
 rectangle_running_output="$(run_rectangle_configure macos true 0 0)"
