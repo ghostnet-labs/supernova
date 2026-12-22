@@ -76,7 +76,8 @@ with CI.
 
 Test and check modes are read-only and never contact remote services or
 telemetry. Fix mode shows the health report and repair plan, requires a typed
-`y` or `yes` in an interactive terminal, and rechecks afterward. It only
+`y` or `yes` in an interactive terminal (`--unattended` skips that, for
+[`supernova-update`](#keeping-machines-up-to-date)), and rechecks afterward. It only
 repairs managed state: it installs missing Homebrew or system packages, links
 dotfiles, enables the Git hooks, pins shell plugins, and creates work
 scaffolding. It upgrades a Homebrew package only when the installed one lacks
@@ -91,6 +92,42 @@ dangle or point into another setup checkout, and counts the
 never removes them.
 
 After a repair, open a new shell or run `source_zsh`.
+
+## Keeping machines up to date
+
+`supernova-update` keeps a machine on the newest [release](#releases). Run it
+once on each machine that should follow releases, after `./setup.sh --fix`:
+
+```sh
+supernova-update --install   # update every night at 5:00, or at the next wake or start
+supernova-update --now       # update right away
+supernova-update             # show the last result
+```
+
+Each update moves the checkout to the release's tag, runs
+`./setup.sh --fix --unattended`, and compares `./setup.sh --check` with the
+result from before. If more checks fail, the machine goes back to the version it
+was on; packages the release installed stay. Otherwise the macOS apps whose
+source changed are rebuilt. A work overlay is updated the same way, or follows
+its `main` when it has no `vX.Y.Z` tags.
+
+- On a Mac, `--install` also updates right away, and again at each login.
+- A checkout that is on another branch, or has uncommitted changes or commits of
+  its own, is left alone and reported.
+- A release that needs your password, for example for a new Linux system
+  package, isn't kept. Run `supernova-update --now` in a terminal to type it.
+- Codex and Claude settings you changed on a machine stay, unless the release
+  changes `dotfiles/codex/config.toml` or `dotfiles/.claude/settings.managed.json`.
+- A failed update shows a macOS notification. To see every machine in one place,
+  pass a private Git repository to each: `supernova-update --install --report URL`.
+  Results name the machine and what failed, so don't use a public one.
+- The log is `.local/update/update.log` on macOS and
+  `journalctl --user -u supernova-update` on Linux.
+
+To replace a bad release, publish a newer one; deleting its tag on GitHub
+doesn't remove it from machines that already fetched it. Anyone who can merge to
+`main` and tag a release can change every machine that follows it. Tags that
+aren't on `main` are ignored.
 
 ## What setup manages
 
@@ -169,6 +206,7 @@ loads.
 | `./setup.sh --test` | `$WORK_ROOT/tests/$JOB/test_*` as Work scope, plus Syntax and Help rows for `bin-$JOB/` and the overlay functions |
 | `./setup.sh --check`, `--fix` | Work checks and scaffolding in `$WORK_DIR` |
 | `reinstall-apps` | `$WORK_ROOT/apps/*/Info.plist`, installed by the matching command in `bin-$JOB/` |
+| `supernova-update` | The checkout itself, moved to its newest `vX.Y.Z` tag, or to `main` when it has none |
 
 `tests/fixtures/overlay/` is a complete example with job `acme`, and
 `tests/setup/test_overlay.sh` checks every hook with it on and off. Put
@@ -199,6 +237,7 @@ no option, each shows whether its app is installed; `--install` builds it from
 | Cloned GitHub repo activity menu bar app | `gh-activity-bar --install` |
 | Hardware projects, exact part revisions and purchasing BOMs | `hardware-planner --install`, `hardware-planner --open` |
 | Rebuild and restart every macOS app, including a work overlay's | `reinstall-apps`, `reinstall-apps --list` |
+| Keep this machine on the newest release | `supernova-update`, `supernova-update --install`, `supernova-update --now` |
 | Rebuild only the apps whose source changed since they were installed | `reinstall-apps --stale`, `reinstall-apps --stale --list` |
 | Find available helpers and commands; insert an editable example | `toolbox`, `toolbox --pick` |
 
@@ -349,7 +388,14 @@ Setup does not manage these. Set them by hand on a new Mac:
 `main` is always usable. Tested points are tagged as releases; the first is
 [v0.1.0](https://github.com/ghostnet-labs/supernova/releases/tag/v0.1.0), and
 the [Releases page](https://github.com/ghostnet-labs/supernova/releases) says
-what changed in each. To pin a
+what changed in each. To send what is on `main` to every machine that runs
+[`supernova-update`](#keeping-machines-up-to-date), make the next one:
+
+```sh
+gh release create v0.2.0 --generate-notes
+```
+
+To pin a
 machine to one, run `git checkout v0.1.0` in the checkout before
 `./setup.sh --fix`, and `git checkout main` to follow `main` again.
 
@@ -386,6 +432,7 @@ hand:
   Linux the MesloLGS NF fonts in `~/.local/share/fonts`. Remove them with
   `brew uninstall NAME` or `rm`; setup upgrades a package only when the
   installed one is too old for it.
+- **Nightly updates**: `supernova-update --uninstall` stops them.
 - **This checkout**: `core.hooksPath` is set to `.githooks`
   (`git config --unset core.hooksPath`), and `.local/.env.zsh` records the
   chosen scope. Work scope also adds the `.local/JOB-venv` Python environment,
