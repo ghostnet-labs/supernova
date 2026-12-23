@@ -33,11 +33,14 @@ enum RemoteSessions {
     // installation, login-shell output, or remote code version is involved.
     static func bootstrap(source: SessionSource, interval: Int) throws -> (command: String, payload: Data) {
         let script = try source.commandURL().resolvingSymlinksInPath()
-        let module = script.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("apps/agent-workspace/session_stream.py")
+        let modules = script.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("apps/agent-workspace")
         let payload = try JSONSerialization.data(withJSONObject: [
-            "script": String(contentsOf: script, encoding: .utf8), "module": String(contentsOf: module, encoding: .utf8)
-        ])
+            "script": String(contentsOf: script, encoding: .utf8),
+            "modules": Dictionary(uniqueKeysWithValues: ["session_stream", "mac_processes"].map {
+                ($0, try String(contentsOf: modules.appendingPathComponent($0 + ".py"), encoding: .utf8))
+            })
+        ] as [String: Any])
         let code = """
         import json, os, sys, types
         if sys.version_info < (3, 10): raise SystemExit('Remote sessions require Python 3.10 or newer')
@@ -49,9 +52,10 @@ enum RemoteSessions {
             chunks.append(chunk)
             remaining -= len(chunk)
         payload = json.loads(b''.join(chunks))
-        module = types.ModuleType('session_stream')
-        sys.modules['session_stream'] = module
-        exec(compile(payload['module'], '<session_stream>', 'exec'), module.__dict__)
+        for name, source in payload['modules'].items():
+            if name == 'mac_processes' and sys.platform != 'darwin': continue
+            module = sys.modules[name] = types.ModuleType(name)
+            exec(compile(source, f'<{name}>', 'exec'), module.__dict__)
         __file__ = '/agent-workspace/dotfiles/.bin/' + sys.argv[2]
         sys.argv = [__file__, '--stream-json', '--interval', sys.argv[3]]
         exec(compile(payload['script'], __file__, 'exec'), globals())
