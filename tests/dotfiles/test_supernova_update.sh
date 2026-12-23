@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # setup-test: Update from releases
+# setup-test-order: first
 # Runs supernova-update in scratch clones of a scratch origin whose setup.sh only
 # records its calls and reports the failures listed in the checkout.
 set -euo pipefail

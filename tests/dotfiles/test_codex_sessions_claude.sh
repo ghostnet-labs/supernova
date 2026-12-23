@@ -9,7 +9,7 @@ if [[ "$(uname -s)" != Darwin ]] || ! command -v swiftc >/dev/null 2>&1; then
 fi
 scratch="$(mktemp -d "${TMPDIR:-/tmp}/codex-claude-tests.XXXXXX")"
 trap 'rm -rf -- "$scratch"' EXIT
-swiftc -swift-version 5 -o "$scratch/check-claude" \
+swiftc -j4 -swift-version 5 -o "$scratch/check-claude" \
   "$repo_root/apps/lib/agents/Models.swift" \
   "$repo_root/apps/lib/TextLine.swift" \
   "$repo_root/apps/lib/agents/Projects.swift" \

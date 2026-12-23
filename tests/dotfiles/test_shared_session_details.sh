@@ -12,7 +12,7 @@ scratch="$(mktemp -d "${TMPDIR:-/tmp}/shared-session-tests.XXXXXX")"
 trap 'rm -rf -- "$scratch"' EXIT
 scratch="$(cd "$scratch" && pwd -P)"
 shared="$repo_root/apps/lib"
-swiftc -swift-version 5 -target "$(uname -m)-apple-macos14.0" -o "$scratch/check-shared-session-details" \
+swiftc -j4 -swift-version 5 -target "$(uname -m)-apple-macos14.0" -o "$scratch/check-shared-session-details" \
   "$shared/GitStatus.swift" "$shared/SessionPresentation.swift" "$shared/BranchRef.swift" \
   "$shared/octicons/Octicons.swift" "$repo_root/tests/dotfiles/fixtures/shared_session_details.swift"
 

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # setup-test: Agent app window lifecycle
+# setup-test-order: first
 set -euo pipefail
 root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
 source "$root/tests/lib/assert.sh"
@@ -22,7 +23,7 @@ fi
 scratch="$(mktemp -d "${TMPDIR:-/tmp}/agent-window-tests.XXXXXX")"
 trap 'rm -rf -- "$scratch"' EXIT
 export CLANG_MODULE_CACHE_PATH="${CLANG_MODULE_CACHE_PATH:-$scratch/module-cache}"
-swiftc -parse-as-library -swift-version 5 -target "$(uname -m)-apple-macos14.0" \
+swiftc -j4 -parse-as-library -swift-version 5 -target "$(uname -m)-apple-macos14.0" \
   "$root/apps/lib/agents/"*.swift "$root/apps/lib/"{BranchRef,GitStatus,GhosttyLaunch,SessionPresentation,TextLine}.swift \
   "$root/apps/lib/octicons/Octicons.swift" "$root/tests/dotfiles/fixtures/agent_window_lifecycle.swift" -o "$scratch/check-agent-window-lifecycle"
 for mode in early-open workspace legacy save-frame restore-frame; do

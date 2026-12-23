@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# setup-help: none (put on PATH by ./setup.sh --test when SETUP_SWIFTC_CACHE is set)
+# setup-help: none (put on PATH by ./setup.sh --test, always on macOS)
 # Cache swiftc results across test runs and checkouts. A compile is keyed on
 # the compiler, the SDK, each argument, and the contents of every file argument
 # (not its path), so separate checkouts of the same sources share entries. Only

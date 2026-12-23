@@ -588,7 +588,7 @@ printf '%s\n' '[
   {"id":"10","type":"SponsorshipEvent","created_at":"2026-10-01T06:00:00Z","actor":{"login":"erin"},"repo":{"name":"acme/rocket"},"payload":{}},
   {"type":"PushEvent"}
 ]' >"$TMP_ROOT/events.json"
-swiftc -O -parse-as-library -swift-version 5 -target "$(uname -m)-apple-macos14.0" \
+swiftc -j4 -O -parse-as-library -swift-version 5 -target "$(uname -m)-apple-macos14.0" \
   -o "$TMP_ROOT/check-gh-activity-bar" "$TMP_ROOT/App.swift" "$REPO_DIR/apps/lib/octicons/Octicons.swift" "$TMP_ROOT/Check.swift" 2>"$TMP_ROOT/build.log" ||
   fail_test "GitHub Activity app does not build: $(cat "$TMP_ROOT/build.log")"
 # Repository case differs on purpose: search and events name repos alike, but keys ignore case.
