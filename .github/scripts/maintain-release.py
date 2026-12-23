@@ -254,11 +254,11 @@ def objections(tree, start):
     return found
 
 
-def rehearse(version, commit):
-    """Return the log of a rehearsal that failed, or None."""
+def rehearse(tree, version, commit):
+    """Return the log of a rehearsal that failed, or None. It is the worktree's own, which the fix can have changed."""
     log = STATE / "rehearsal.log"
     with open(log, "w") as file:
-        done = subprocess.run([HERE / "rehearse-release.sh", version, commit], cwd=MAIN, stdin=subprocess.DEVNULL, stdout=file, stderr=subprocess.STDOUT,
+        done = subprocess.run([tree / ".github/scripts/rehearse-release.sh", version, commit], cwd=MAIN, stdin=subprocess.DEVNULL, stdout=file, stderr=subprocess.STDOUT,
                               env={**ENV, "REHEARSAL_VERSIONS": str(STATE / "versions")}, check=False)
     if done.returncode == 75:
         raise Stop(f"Retry: the fix could not be rehearsed: {log.read_text().splitlines()[-1]}")
@@ -304,7 +304,7 @@ def fix(version, start, reason):
             commit = run("git", "rev-parse", "HEAD", cwd=tree)
             if commit == start or run("git", "status", "--porcelain", cwd=tree) or not notes.exists():
                 raise Stop(f"Needs you: Claude said that it fixed {version}, but left no finished commit")
-            if not (log := rehearse(version, commit)):
+            if not (log := rehearse(tree, version, commit)):
                 break
             reason = "; ".join(re.findall(r"✗  *(.*)", log.read_text().rpartition("── Result")[2])) or "the rehearsal stopped"
             logs = str(log)

@@ -109,13 +109,18 @@ class MaintainTests(unittest.TestCase):
         self.assertNotIn("pushed", self.git("-C", self.home / "origin", "branch"), "Claude could push")
 
     def test_a_person_decides_about_tests_rules_and_deletions(self):
-        for change in ("echo loose >>tests/test_one", "rm tool", "echo x >AGENTS.md", "echo x >setup.sh", "echo x >.github/scripts/rehearse-release.sh"):
+        for change in ("echo loose >>tests/test_one", "rm tool", "echo x >AGENTS.md", "echo x >setup.sh", "echo : >>.github/scripts/rehearse-release.sh"):
             with self.subTest(change):
                 shutil.rmtree(self.home / "supernova/.local", ignore_errors=True)
                 self.write("fix", change)
                 said, calls = self.fix()
                 self.assertRegex(said, r"^Needs you: a fix for v1.0.1 passes, but (changes|deletes) .*https://example.com/1$")
                 self.assertNotIn("gh pr merge", calls)
+
+    def test_a_fixed_rehearsal_is_the_one_that_runs(self):
+        self.write("rehearsal", "── Result\n✗  a false alarm\n")
+        self.write("fix", "printf '#!/bin/sh\\n' >.github/scripts/rehearse-release.sh")
+        self.assertRegex(self.fix()[0], "^Needs you: a fix for v1.0.1 passes, but changes .github/scripts/rehearse-release.sh")
 
     def test_failed_checks_and_rehearsals_stop_it(self):
         self.write("fix", "echo $$ >tool")
