@@ -1081,20 +1081,6 @@ install_fzf_tab() {
   fi
 }
 
-# Removes the zj-radar program setup used to download.
-remove_old_zj_radar() {
-  local binary="$HOME/.local/bin/zj-radar"
-
-  setup_has_old_zj_radar || return 0
-  if [[ "$DRY_RUN" == true ]]; then
-    dry "Remove the unused download $binary"
-  elif rm -f -- "$binary"; then
-    pass "Removed the unused download $binary"
-  else
-    fail "Could not remove $binary"
-  fi
-}
-
 # Installs Nerd Fonts manually on Linux; macOS uses Homebrew Casks.
 install_fonts_linux() {
   [[ "$PLATFORM" == macos ]] && return 0
@@ -1582,7 +1568,6 @@ setup_repair_apply() (
   setup_repair_has_action hooks "$@" && configure_git_hooks
   setup_repair_has_action shell "$@" && configure_zsh_shell
   setup_repair_has_action fzf "$@" && install_fzf_tab
-  setup_repair_has_action radar "$@" && remove_old_zj_radar
   # metadata is in the list when this scope is new here.
   if setup_repair_has_action history "$@" || setup_repair_has_action metadata "$@"; then
     import_atuin_history

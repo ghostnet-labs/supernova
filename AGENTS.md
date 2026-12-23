@@ -10,7 +10,7 @@ Dotfiles and system setup repo. Manages shell/editor configs, install automation
 - `setup.sh` — Single public command for tests, health checks, repair previews, and confirmed repairs; `setup/` holds its internal modules, and `setup/dependencies.sh` is the shared contract for managed links, apps, plugins, commands, and Python requirements
 - `bootstrap.sh` — Downloads the newest release on a new computer and starts `setup/guide.sh`, the guided setup: every question first, one list to approve, then the installation with its progress. Installing and repairing themselves belong in `setup.sh`, not there
 - `tests/` — Regression tests run by `./setup.sh --test`, by area (`setup/`, `dotfiles/`, `github/`, `infra/`); `tests/fixtures/overlay/` is the fake `acme` work overlay
-- `apps/` — Swift menu bar apps (built and installed by their `NAME --install` command in `dotfiles/.bin/`), shared code in `apps/lib/`, and the Zellij plugin sources
+- `apps/` — Swift menu bar apps (built and installed by their `NAME --install` command in `dotfiles/.bin/`), and shared code in `apps/lib/`
 - `infra/runner-platform/` — Local ARM64 CI runner platform, independent of `setup.sh`; see its README
 - `.githooks/` — pre-commit (gitleaks, denylist), commit-msg, pre-push, and post-merge hooks
 - `.github/` — CI (`ci.yml` runs `./setup.sh --test`), the PR format check, the PR template, Dependabot, and the `main` ruleset

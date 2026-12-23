@@ -1,6 +1,6 @@
 #!/usr/bin/env zsh
 # setup-test: tw backends
-# Regression coverage for tw's tmux and Zellij backend dispatch.
+# Regression coverage for tw's Herdr and tmux backend dispatch.
 emulate -L zsh
 setopt pipefail
 exec </dev/null
@@ -23,22 +23,26 @@ call_log="$tmp_root/calls"
 mkdir -p "$navigator_dir"
 export TW_TEST_CALL_LOG="$call_log"
 
-for backend in tmux zellij; do
-  {
-    print -r -- '#!/bin/sh'
-    print -r -- "printf '%s\\n' \"$backend-fzf \$*\" >>\"\$TW_TEST_CALL_LOG\""
-  } >"$navigator_dir/$backend-fzf"
-  chmod +x "$navigator_dir/$backend-fzf"
-done
+{
+  print -r -- '#!/bin/sh'
+  print -r -- "printf '%s\\n' \"tmux-fzf \$*\" >>\"\$TW_TEST_CALL_LOG\""
+} >"$navigator_dir/tmux-fzf"
+chmod +x "$navigator_dir/tmux-fzf"
 
 tmux() {
   [[ "$1" == "list-sessions" ]] && return 0
   print -r -- "tmux $*" >>"$call_log"
 }
 
-zellij() {
-  print -r -- "zellij $*" >>"$call_log"
-}
+mkdir -p "$tmp_root/bin" "$tmp_root/dev/alpha/.git" "$tmp_root/dev/notes"
+{
+  print -r -- '#!/bin/sh'
+  print -r -- 'printf "%s\n" "herdr${*:+ $*} outer=${TMUX-}${TMUX_PANE-}" >>"$TW_TEST_CALL_LOG"'
+  print -r -- 'case "$*" in *"workspace list") printf "%s\n" "{\"result\":{\"workspaces\":[{\"label\":\"open\",\"workspace_id\":\"w7\"}]}}" ;; esac'
+} >"$tmp_root/bin/herdr"
+print -r -- $'#!/bin/sh\nhead -1' >"$tmp_root/bin/fzf"
+chmod +x "$tmp_root/bin/herdr" "$tmp_root/bin/fzf"
+path=("$tmp_root/bin" $path)
 
 assert_call() {
   local expected="$1"
@@ -47,42 +51,58 @@ assert_call() {
   : >"$call_log"
 }
 
-unset TMUX ZELLIJ ZELLIJ_SESSION_NAME TW_BACKEND
+unset TMUX TMUX_PANE TW_BACKEND HERDR_ENV
+suffix=" outer="
+
+# Herdr is the default, and gets nothing from a tmux that this shell was started from.
 tw
+assert_call "herdr$suffix"
+TMUX_PANE=%1 tw
+assert_call "herdr$suffix"
+TW_BACKEND=zellij tw
+assert_call "herdr$suffix"
+[[ "$(tw -ls)" == open ]] || fail_test "Herdr workspaces are not listed by name"
+: >"$call_log"
+
+list="herdr workspace list$suffix"
+tw open
+assert_call "$list"$'\n'"$list"$'\n'"herdr workspace focus w7$suffix"$'\n'"herdr$suffix"
+tw new
+assert_call "$list"$'\n'"$list"$'\n'"herdr workspace create --cwd $PWD --label new --focus$suffix"$'\n'"herdr$suffix"
+TW_PROJECT_ROOT="$tmp_root/dev" tw -p
+assert_call "$list"$'\n'"$list"$'\n'"herdr workspace create --cwd $tmp_root/dev/alpha --label alpha --focus$suffix"$'\n'"herdr$suffix"
+
+# Inside Herdr, tw doesn't attach again.
+HERDR_ENV=1
+assert_contains "$(tw)" "Already in Herdr"
+tw open
+assert_call "$list"$'\n'"$list"$'\n'"herdr workspace focus w7$suffix"
+
+# Herdr and tmux share Ctrl-a, so they are not nested, but can still list.
+nested_status=0
+nested_output="$(tw --tmux 2>&1)" || nested_status=$?
+[[ "$nested_status" == 1 ]] || fail_test "tw --tmux inside Herdr returned $nested_status"
+assert_contains "$nested_output" "inside herdr; detach with Ctrl-a d, then run: tw --tmux"
+tw --tmux -ls
+unset HERDR_ENV
+
+tw -t
 assert_call "tmux-fzf navigate"
-
-TW_BACKEND=zellij
-tw -p
-assert_call "zellij-fzf projects"
-
+tw --tmux projects
+assert_call "tmux-fzf projects"
+TW_BACKEND=tmux tw -p
+assert_call "tmux-fzf projects"
+tw -t validation
+assert_call "tmux has-session -t validation"$'\n'"tmux attach-session -t validation"
 TMUX=/tmp/tmux-fixture
 tw
 assert_call "tmux-fzf navigate"
+nested_output="$(tw --herdr 2>&1)" && fail_test "Herdr was started inside tmux"
+assert_contains "$nested_output" "inside tmux; detach"
+[[ ! -s "$call_log" ]] || fail_test "a refused switch contacted a backend"
+unset TMUX
 
-ZELLIJ_SESSION_NAME=active-zellij
-tw
-assert_call "zellij-fzf navigate"
-
-tw --tmux projects
-assert_call "tmux-fzf projects"
-
-tw -t projects
-assert_call "tmux-fzf projects"
-
-tw --zellij -ls
-assert_call "zellij list-sessions"
-
-tw -z -ls
-assert_call "zellij list-sessions"
-
-tw --zellij validation
-assert_call "zellij action switch-session validation"
-
-unset TMUX ZELLIJ ZELLIJ_SESSION_NAME
-tw --zellij validation
-assert_call "zellij attach -c validation"
-
-help_output="$(tw --zellij --help)" || fail_test "backend-qualified help failed"
+help_output="$(tw --tmux --help)" || fail_test "backend-qualified help failed"
 [[ "${help_output%%$'\n'*}" == "Usage:" ]] || fail_test "help does not begin with Usage"
 assert_contains "$help_output" $'\n\nDescription:'
 assert_contains "$help_output" $'\n\nOptions:'
@@ -90,13 +110,13 @@ assert_contains "$help_output" $'\n\nExamples:'
 assert_contains "$help_output" $'\n\nEnvironment:'
 assert_contains "$help_output" "TW_BACKEND"
 assert_contains "$help_output" "-t, --tmux"
-assert_contains "$help_output" "-z, --zellij"
+assert_contains "$help_output" "-H, --herdr"
 [[ ! -s "$call_log" ]] || fail_test "help contacted a backend"
 
 TW_BACKEND=invalid
 invalid_status=0
 invalid_output="$(tw 2>&1)" || invalid_status=$?
 [[ "$invalid_status" == 2 ]] || fail_test "invalid backend returned $invalid_status"
-assert_contains "$invalid_output" "must be 'tmux' or 'zellij'"
+assert_contains "$invalid_output" "must be 'herdr' or 'tmux'"
 
 print -r -- "PASS: tw backend dispatch checks"

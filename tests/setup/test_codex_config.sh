@@ -103,15 +103,6 @@ incompatible_output="$(REAL_YQ="$REAL_YQ" PATH="$INCOMPATIBLE_YQ_BIN:/usr/bin:/b
 assert_contains "$incompatible_output" "Active yq cannot encode the managed Codex TOML"
 assert_contains "$incompatible_output" "upgrade Homebrew yq"
 assert_not_contains "$incompatible_output" "only scalars are supported"
-[[ "$(yq -r -p=toml -o=tsv '.hooks | keys | length' "$SOURCE_CONFIG")" == 7 ]] ||
-  fail_test "tracked Codex config does not define all seven zj-radar hook events"
-for hook_event in PermissionRequest PostToolUse PreToolUse Stop SubagentStart SubagentStop UserPromptSubmit; do
-  assert_yq "$SOURCE_CONFIG" ".hooks.$hook_event | length" '1'
-  assert_yq "$SOURCE_CONFIG" ".hooks.${hook_event}[0].hooks | length" '1'
-  assert_yq "$SOURCE_CONFIG" ".hooks.${hook_event}[0].hooks[0].type" 'command'
-  assert_yq "$SOURCE_CONFIG" ".hooks.${hook_event}[0].hooks[0].command" 'ZJ_RADAR_CODEX_HOOK=v1 zj-radar notify codex'
-  assert_yq "$SOURCE_CONFIG" ".hooks.${hook_event}[0].hooks[0].timeout" '10'
-done
 [[ -x "$BELL_NOTIFIER" ]] || fail_test "portable Codex turn bell is not executable"
 bell_output="$TMP_ROOT/bell-output"
 bell_expected="$TMP_ROOT/bell-expected"
@@ -135,10 +126,22 @@ assert_yq "$fresh_home/.codex/config.toml" '.tui.status_line | length' '10'
 assert_yq "$fresh_home/.codex/config.toml" '.desktop.appearanceTheme' 'dark'
 assert_yq "$fresh_home/.codex/config.toml" '.shell_environment_policy.set.LANG' 'en_US.UTF-8'
 assert_yq "$fresh_home/.codex/config.toml" '.shell_environment_policy.set.LC_ALL' 'en_US.UTF-8'
-assert_yq "$fresh_home/.codex/config.toml" '.hooks.Stop[0].hooks[0].command' 'ZJ_RADAR_CODEX_HOOK=v1 zj-radar notify codex'
 [[ "$(source "$HELPER"; setup_codex_file_mode "$fresh_home/.codex/config.toml")" == 600 ]] || fail_test "fresh config mode is not 600"
 [[ "$(backup_count "$fresh_home")" == 0 ]] || fail_test "fresh install created a backup"
 assert_no_atomic_temp "$fresh_home"
+
+# Hooks of the removed zj-radar are taken out, and the user's own stay.
+radar_home="$TMP_ROOT/radar"
+radar_config="$radar_home/.codex/config.toml"
+mkdir -p "$radar_home/.codex"
+printf '%s\n' '[[hooks.Stop]]' '[[hooks.Stop.hooks]]' 'type = "command"' 'command = "ZJ_RADAR_CODEX_HOOK=v1 zj-radar notify codex"' \
+  '[[hooks.PreToolUse]]' '[[hooks.PreToolUse.hooks]]' 'type = "command"' 'command = "ZJ_RADAR_CODEX_HOOK=v1 zj-radar notify codex"' \
+  '[[hooks.PreToolUse]]' '[[hooks.PreToolUse.hooks]]' 'type = "command"' 'command = "own-hook"' >"$radar_config"
+run_sync "$radar_home" macos false >/dev/null
+assert_not_contains "$(cat "$radar_config")" "zj-radar"
+assert_yq "$radar_config" '.hooks | has("Stop")' 'false'
+assert_yq "$radar_config" '.hooks.PreToolUse | length' '1'
+assert_yq "$radar_config" '.hooks.PreToolUse[0].hooks[0].command' 'own-hook'
 
 merge_home="$TMP_ROOT/merge"
 merge_config="$merge_home/.codex/config.toml"

@@ -1,0 +1,129 @@
+#!/usr/bin/env -S python3 -IS
+# setup-help: none (run by the Alt+arrow keys in Herdr)
+# toolbox: internal herdr | Internal Alt+arrow keys for Herdr's panes and sidebar.
+# toolbox-args: left|right|up|down
+"""Move between Herdr's panes, or through its sidebar.
+
+Left from a tab's leftmost pane goes to the sidebar. There, up and down go
+through the spaces and then the agents, showing each one, and right goes back to
+the panes. So does pausing, so a later up or down moves between panes again.
+Errors go to herdr-arrows.log beside the session's socket.
+"""
+
+from __future__ import annotations
+
+import fcntl
+import json
+import os
+import socket
+import sys
+import time
+import traceback
+
+PAUSE_SECONDS = 4
+VIEW = "alt-arrows"
+
+
+def call(method: str, **params: object) -> dict:
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
+        connection.settimeout(2)
+        connection.connect(os.environ["HERDR_SOCKET_PATH"])
+        request = {"id": VIEW, "method": method, "params": params}
+        connection.sendall(json.dumps(request).encode() + b"\n")
+        with connection.makefile("rb") as reply:
+            return json.loads(reply.readline())["result"]
+
+
+def sidebar_items(snapshot: dict) -> list[list[str]]:
+    """Every space, then every agent, in the order the sidebar lists them."""
+    spaces = [space["workspace_id"] for space in snapshot["workspaces"]]
+    tabs = {tab["tab_id"]: tab["number"] for tab in snapshot["tabs"]}
+    panes = [pane["pane_id"] for pane in snapshot["panes"]]
+    agents = sorted(
+        snapshot["agents"],
+        key=lambda agent: (
+            spaces.index(agent["workspace_id"]),
+            tabs[agent["tab_id"]],
+            panes.index(agent["pane_id"]),
+        ),
+    )
+    return [["space", space] for space in spaces] + [["agent", agent["pane_id"]] for agent in agents]
+
+
+def move(direction: str, state: dict) -> dict:
+    """Do one key press. Returns the sidebar position, or {} among the panes."""
+    snapshot = call("session.snapshot")["snapshot"]
+    in_sidebar = (
+        time.time() - state.get("time", 0) < PAUSE_SECONDS
+        and state["pane"] == snapshot["focused_pane_id"]
+    )
+    if not in_sidebar:
+        moved = call("pane.focus_direction", direction=direction)["focus"]["changed"]
+        if moved or direction != "left":
+            return {}
+        item = ["space", snapshot["focused_workspace_id"]]
+    elif direction == "right":
+        return {}
+    else:
+        item = state["item"]
+        if direction != "left":
+            items = sidebar_items(snapshot)
+            index = items.index(item) if item in items else 0
+            item = items[(index + (1 if direction == "down" else -1)) % len(items)]
+            if item[0] == "space":
+                call("workspace.focus", workspace_id=item[1])
+            else:
+                call("pane.focus", pane_id=item[1])
+            snapshot = call("session.snapshot")["snapshot"]
+    return {"time": time.time(), "pane": snapshot["focused_pane_id"], "item": item}
+
+
+def show(state: dict) -> None:
+    """Say in the sidebar's agents heading that the arrows are there."""
+    if state:
+        order = [{"field": field} for field in ("workspace_order", "tab_order", "pane_order")]
+        call("agent.view.set", source=VIEW, label="⌥↑↓", sort=order)
+    else:
+        call("agent.view.clear", source=VIEW)
+
+
+def main() -> None:
+    path = os.path.join(os.path.dirname(os.environ["HERDR_SOCKET_PATH"]), "herdr-arrows.json")
+    with open(path, "a+", encoding="utf-8") as file:
+
+        def read() -> dict:
+            file.seek(0)
+            return json.loads(file.read() or "{}")
+
+        def write(state: dict) -> None:
+            file.seek(0)
+            file.truncate()
+            json.dump(state, file)
+            file.flush()
+
+        # Quick presses run at the same time, so each waits for the one before.
+        fcntl.flock(file, fcntl.LOCK_EX)
+        before = read()
+        state = move(sys.argv[1], before)
+        write(state)
+        if state or before:
+            show(state)
+        if not state:
+            return
+        fcntl.flock(file, fcntl.LOCK_UN)
+
+        time.sleep(PAUSE_SECONDS)
+        fcntl.flock(file, fcntl.LOCK_EX)
+        if read() == state:
+            write({})
+            show({})
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception:
+        log = os.path.join(os.path.dirname(os.environ["HERDR_SOCKET_PATH"]), "herdr-arrows.log")
+        with open(log, "w", encoding="utf-8") as file:
+            traceback.print_exc(file=file)
+        raise SystemExit(1) from None

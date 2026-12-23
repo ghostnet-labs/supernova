@@ -113,12 +113,12 @@ class ClaudeSessionsTests(unittest.TestCase):
             claude = ClaudeHome(Path(temporary))
             claude.pid_file(100)
             claude.pid_file(200, OTHER_ID)
-            output = ps_line(100, environment="TMUX=/tmp/tmux-501/default,9,0 TMUX_PANE=%7 ZELLIJ_PANE_ID=3") + ps_line(200, "Sat Oct  3 01:00:00 2026")
+            output = ps_line(100, environment="TMUX=/tmp/tmux-501/default,9,0 TMUX_PANE=%7 HERDR_PANE_ID=3") + ps_line(200, "Sat Oct  3 01:00:00 2026")
             live = LIVE_SESSIONS(claude.home, output)
         self.assertEqual(set(live), {ROOT_ID})
         self.assertEqual(live[ROOT_ID].tmux_socket, "/tmp/tmux-501/default")
         self.assertEqual(live[ROOT_ID].tmux_pane, "%7")
-        self.assertEqual(live[ROOT_ID].zellij_pane_id, "3")
+        self.assertEqual(live[ROOT_ID].herdr_pane, "3")
 
     def test_live_json_rows_follow_codex_contract(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -130,7 +130,7 @@ class ClaudeSessionsTests(unittest.TestCase):
         row = rows[0]
         for key in ("session_id", "cwd", "status", "state", "state_elapsed", "last_user_request", "git_branch", "model",
                     "liveness", "root_session_id", "parent_thread_id", "thread_source", "table_detail", "tokens_total",
-                    "tmux_pane", "zellij_pane_id"):
+                    "tmux_pane", "herdr_pane"):
             self.assertIn(key, row)
         self.assertEqual((row["agent"], row["liveness"], row["status"], row["client_type"]), ("claude", "OPEN", "IDLE", "APP"))
         self.assertEqual(row["last_user_request"], "second request")
@@ -161,13 +161,13 @@ class ClaudeSessionsTests(unittest.TestCase):
             claude = ClaudeHome(Path(temporary))
             claude.pid_file(100, status="shell")
             claude.pid_file(200, "99999999-0000-0000-0000-000000000000", status="idle", name="setup-42")
-            contexts = {100: (PROC_START, {}), 200: (PROC_START, {"ZELLIJ_PANE_ID": "5"})}
+            contexts = {100: (PROC_START, {}), 200: (PROC_START, {"HERDR_PANE_ID": "5"})}
             with mock.patch.dict(SCRIPT_GLOBALS, {"process_contexts": lambda pids, _=None: contexts}):
                 rows = {row["session_id"]: row for row in COLLECT_ROWS(claude.home, live_only=True, include_subagents=True, limit=10)}
         self.assertEqual(rows[ROOT_ID]["status"], "BUSY")
         fresh = rows["99999999-0000-0000-0000-000000000000"]
         # A derived name ("setup-42") is neither a title nor a request.
-        self.assertEqual((fresh["status"], fresh["zellij_pane_id"], fresh["last_user_request"], fresh["title"]), ("IDLE", "5", "-", "-"))
+        self.assertEqual((fresh["status"], fresh["herdr_pane"], fresh["last_user_request"], fresh["title"]), ("IDLE", "5", "-", "-"))
 
     def test_active_subagents_nest_under_live_root(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

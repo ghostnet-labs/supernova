@@ -13,8 +13,8 @@
 # row there names its requirements file by absolute path, usually under
 # $WORK_DIR.
 
-SETUP_HOME_LINKS=(.vim .vimrc .zshenv .zshrc .zprofile .aliases .tmux.conf .claude/CLAUDE.md .claude/compact-hook.py)
-SETUP_CONFIG_LINKS=(nvim ghostty btop zellij git)
+SETUP_HOME_LINKS=(.vim .vimrc .zshenv .zshrc .zprofile .aliases .tmux.conf .claude/CLAUDE.md .claude/compact-hook.py .config/herdr/config.toml)
+SETUP_CONFIG_LINKS=(nvim ghostty btop git)
 SETUP_USER_BIN_DIRS=(.local/bin)
 SETUP_CODEX_CONFIG_SOURCE="dotfiles/codex/config.toml"
 SETUP_CLAUDE_SETTINGS_SOURCE="dotfiles/.claude/settings.managed.json"
@@ -41,7 +41,7 @@ SETUP_REQUIRED_REPO_FILES=(
   dotfiles/.bin/awake
   dotfiles/.vim/colors/tokyonight-night.vim
   dotfiles/.bin/codex-turn-bell
-  dotfiles/.bin/zj-radar
+  dotfiles/.bin/herdr-arrows
   dotfiles/starship.toml
   dotfiles/atuin/config.toml
   dotfiles/functions/atuin.zsh
@@ -51,11 +51,6 @@ SETUP_REQUIRED_REPO_FILES=(
   dotfiles/lib/toolbox_history.py
   dotfiles/lib/toolbox_secrets.py
   dotfiles/toolbox/personal.jsonl
-  dotfiles/zellij/config.kdl
-  dotfiles/zellij/layouts/default.kdl
-  dotfiles/zellij/plugins/tab-picker.wasm
-  apps/zj-radar/keyboard-navigation.patch
-  dotfiles/zellij/plugins/zj_radar.wasm
   "$SETUP_CODEX_CONFIG_SOURCE"
   "$SETUP_CLAUDE_SETTINGS_SOURCE"
   setup/repair.sh
@@ -86,7 +81,6 @@ SETUP_RECTANGLE_SETTINGS=(
 )
 SETUP_FZF_TAB_REPO="https://github.com/Aloxaf/fzf-tab"
 SETUP_FZF_TAB_REF="24105b15714bfec37989ed5c5b6e60f572253019"
-SETUP_ZJ_RADAR_WASM_SHA256="667fbf92abad70fba0e537d93542468f5b57166523305585f4eb0a205d372704"
 # The gh that signs in to GitHub on a new computer, before Homebrew has installed one.
 SETUP_GH_VERSION="2.108.0"
 SETUP_GH_SHA256_LINUX_AMD64="09e70fd99387e52be0194131aafbac111d3404970ccc0a936f77654bba5f691e"
@@ -113,6 +107,7 @@ SETUP_DEPENDENCIES=(
   "base|all|brew|gh|brew_file|bin/gh"
   "base|all|brew|gitleaks|command|gitleaks"
   "base|all|brew|glow|command|glow"
+  "base|all|brew|herdr|command|herdr"
   "base|all|brew|jq|command|jq"
   "base|all|brew|neovim|command|nvim"
   "base|all|brew|parallel|command|parallel"
@@ -125,7 +120,6 @@ SETUP_DEPENDENCIES=(
   "base|all|brew|tree|command|tree"
   "base|all|brew|watch|command|watch"
   "base|all|brew|yq|command|yq"
-  "base|all|brew|zellij|command|zellij"
   "base|linux|brew|zsh|command|zsh"
   "base|all|brew|zsh-autosuggestions|brew_file|share/zsh-autosuggestions/zsh-autosuggestions.zsh"
   "base|all|brew|zsh-syntax-highlighting|brew_file|share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh"
@@ -220,15 +214,6 @@ setup_is_leftover_link() {
   local link="$1" dotfiles="$2"
 
   [[ -L "$link" && ! -e "$link" && "$(readlink "$link")" == "$dotfiles/"* ]]
-}
-
-# Succeeds while a machine still has the zj-radar program setup used to download,
-# which dotfiles/.bin/zj-radar replaced. Any other file by that name is left alone.
-setup_has_old_zj_radar() {
-  local binary="$HOME/.local/bin/zj-radar"
-
-  [[ -f "$binary" && ! -L "$binary" && -x "$binary" ]] &&
-    [[ "$("$binary" --version 2>/dev/null)" == "zj-radar 0.4.1" ]]
 }
 
 # The name of GitHub's download of SETUP_GH_VERSION for this computer.

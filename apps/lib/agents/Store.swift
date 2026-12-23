@@ -9,7 +9,7 @@ extension Notification.Name {
 enum ResumeTarget: String, CaseIterable, Identifiable {
     case ghostty = "Ghostty"
     case tmux = "tmux"
-    case zellij = "Zellij"
+    case herdr = "Herdr"
 
     var id: String { rawValue }
 }
@@ -699,15 +699,17 @@ final class SessionStore: ObservableObject {
                 "-c", quote(session.cwd), quote(shell), "-lc", quote(resume)
             ].joined(separator: " ")
             try Shell.launch("/usr/bin/open", GhosttyLaunch.arguments(directory: session.cwd, command: "exec \(command)", shell: shell))
-        case .zellij:
-            guard let zellij = Shell.executable("zellij") else {
-                throw NSError(domain: "CodexSessions", code: 6, userInfo: [NSLocalizedDescriptionKey: "zellij is not installed."])
+        case .herdr:
+            guard let herdr = Shell.executable("herdr") else {
+                throw NSError(domain: "CodexSessions", code: 6, userInfo: [NSLocalizedDescriptionKey: "Herdr is not installed."])
             }
-            if let live = session.live, !live.zellijSession.isEmpty {
-                try Shell.launch(zellij, ["--session", live.zellijSession, "action", "new-pane", "--cwd", session.cwd, "--"] + command)
-            } else {
-                try Shell.launch(zellij, ["action", "new-pane", "--cwd", session.cwd, "--"] + command)
-            }
+            // A new Herdr workspace answers with JSON that names its pane, which then runs the session.
+            let create = [quote(herdr), "workspace", "create", "--cwd", quote(session.cwd), "--focus"].joined(separator: " ")
+            let script = """
+            pane=$(\(create) | /usr/bin/grep -o '"pane_id":"[^"]*"' | /usr/bin/head -n 1 | /usr/bin/cut -d '"' -f 4)
+            [ -n "$pane" ] && exec \(quote(herdr)) pane run "$pane" \(quote(command.map(quote).joined(separator: " ")))
+            """
+            try Shell.launch("/bin/sh", ["-c", script])
         }
     }
 

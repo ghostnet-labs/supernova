@@ -216,6 +216,7 @@ if HOME="$TMP_ROOT" PATH="$doctor_path" TEST_BREW_PREFIX="$brew_prefix" SETUP_LO
 fi
 
 for name in "${SETUP_HOME_LINKS[@]}"; do
+  mkdir -p "$(dirname "$TMP_ROOT/$name")"
   ln -s "$REPO_DIR/dotfiles/$name" "$TMP_ROOT/$name"
 done
 mkdir -p "$TMP_ROOT/.config"
@@ -235,12 +236,11 @@ assert_static_status_output "$linked_output"
 assert_contains "$linked_output" "✓  ~/.vim points to this checkout"
 assert_contains "$linked_output" "✓  ~/.zshrc points to this checkout"
 assert_contains "$linked_output" "✓  ~/.config/nvim points to this checkout"
-assert_contains "$linked_output" "✓  ~/.config/zellij points to this checkout"
+assert_contains "$linked_output" "✓  ~/.config/herdr/config.toml points to this checkout"
 assert_contains "$linked_output" "✓  SETUP_PLATFORM=$current_platform"
 assert_contains "$linked_output" "✓  account login shell is $managed_zsh"
 assert_contains "$linked_output" "✓  fzf-tab is installed at pinned revision $SETUP_FZF_TAB_REF"
 assert_contains "$linked_output" "✓  fzf-tab checkout has compaudit-safe permissions"
-assert_contains "$linked_output" "✓  no unused zj-radar download"
 assert_contains "$linked_output" "✓  Codex config includes the managed portable settings"
 assert_contains "$linked_output" "✓  Codex accepted the active config in strict mode"
 HOME="$TMP_ROOT" PATH="$doctor_path" TEST_BREW_PREFIX="$brew_prefix" SETUP_LOCAL_ENV_FILE="$doctor_env_file" run_state --strict >/dev/null || fail_test "complete dependency contract failed strict state scan"
@@ -257,7 +257,7 @@ ln -s "$legacy_checkout/dotfiles/.bin" "$TMP_ROOT/.bin"
 ln -s "$TMP_ROOT/no-such-tool" "$TMP_ROOT/.config/old-tool"
 # Backups --fix made of replaced configs show as one line, whatever they hold.
 ln -s "$legacy_checkout/dotfiles/nvim" "$TMP_ROOT/.config/nvim.bak.20261009210000"
-mkdir "$TMP_ROOT/.config/zellij.bak.20261009210000"
+mkdir "$TMP_ROOT/.config/btop.bak.20261009210000"
 ln -s "$legacy_checkout/dotfiles/btop" "$TMP_ROOT/.config/btop.bak.old"
 # --fix does remove its own link to a file this repository no longer has.
 ln -s "$REPO_DIR/dotfiles/.removed-config" "$TMP_ROOT/.removed-config"
@@ -271,7 +271,7 @@ assert_not_contains "$stray_output" "nvim.bak.20261009210000"
 assert_contains "$stray_output" "~/.config/btop.bak.old is a dangling link"
 [[ -L "$TMP_ROOT/.bin" && -L "$TMP_ROOT/.config/old-tool" && -L "$TMP_ROOT/.config/nvim.bak.20261009210000" ]] || fail_test "state scan changed stray links"
 rm -f -- "$TMP_ROOT/.bin" "$TMP_ROOT/.removed-config" "$TMP_ROOT/.config/old-tool" "$TMP_ROOT/.config/nvim.bak.20261009210000" "$TMP_ROOT/.config/btop.bak.old"
-rmdir -- "$TMP_ROOT/.config/zellij.bak.20261009210000"
+rmdir -- "$TMP_ROOT/.config/btop.bak.20261009210000"
 rm -rf -- "$legacy_checkout"
 hooks_output="$(HOME="$TMP_ROOT" PATH="$doctor_path" TEST_BREW_PREFIX="$brew_prefix" SETUP_LOCAL_ENV_FILE="$doctor_env_file" TEST_HOOKS_PATH= run_state 2>&1)" || true
 assert_contains "$hooks_output" "!  Git hooks path is unset; expected .githooks"
@@ -315,14 +315,6 @@ fzf_status=0
 fzf_output="$(HOME="$TMP_ROOT" PATH="$doctor_path" TEST_FZF_REF=wrong-revision TEST_BREW_PREFIX="$brew_prefix" SETUP_LOCAL_ENV_FILE="$doctor_env_file" run_state 2>&1)" || fzf_status=$?
 [[ "$fzf_status" -ne 0 ]] || fail_test "wrong fzf-tab revision unexpectedly passed"
 assert_contains "$fzf_output" "✗  fzf-tab revision is wrong-revision; expected $SETUP_FZF_TAB_REF"
-
-printf '#!/bin/sh\nprintf "zj-radar 0.4.1\\n"\n' >"$TMP_ROOT/.local/bin/zj-radar"
-chmod +x "$TMP_ROOT/.local/bin/zj-radar"
-radar_status=0
-radar_output="$(HOME="$TMP_ROOT" PATH="$doctor_path" TEST_BREW_PREFIX="$brew_prefix" SETUP_LOCAL_ENV_FILE="$doctor_env_file" run_state --strict 2>&1)" || radar_status=$?
-[[ "$radar_status" -ne 0 ]] || fail_test "an unused zj-radar download unexpectedly passed"
-assert_contains "$radar_output" "!  the downloaded zj-radar is no longer used: ~/.local/bin/zj-radar"
-rm "$TMP_ROOT/.local/bin/zj-radar"
 
 if [[ "$current_platform" != macos ]]; then
   missing_font="$TMP_ROOT/.local/share/fonts/${SETUP_LINUX_FONT_FILES[0]}"

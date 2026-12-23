@@ -85,7 +85,7 @@ update_packages() {
     fi
     if [[ "$kind" == formula ]]; then
       # A new client can't talk to the sessions of the old version.
-      if [[ "$name" == tmux || "$name" == zellij ]] && pgrep -u "$(id -u)" -x "$name" >/dev/null; then
+      if [[ "$name" == tmux || "$name" == herdr ]] && pgrep -u "$(id -u)" -x "$name" >/dev/null; then
         pinned+=("$name")
         tell open "$name"
       else

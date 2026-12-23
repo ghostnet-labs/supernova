@@ -81,8 +81,11 @@ enum RemoteSessions {
         } else if let live = session.live, !live.tmuxPane.isEmpty {
             let socket = live.tmuxSocket.isEmpty ? "" : " -S " + quote(live.tmuxSocket)
             action = "exec tmux\(socket) attach-session -t \(quote(live.tmuxPane))"
-        } else if let live = session.live, !live.zellijSession.isEmpty {
-            action = "exec zellij attach \(quote(live.zellijSession))"
+        } else if let live = session.live, !live.herdrPane.isEmpty {
+            // ~/.config/herdr/sessions/NAME/herdr.sock, or ~/.config/herdr/herdr.sock for the default session.
+            let folders = live.herdrSocket.split(separator: "/").dropLast()
+            let name = folders.dropLast().last == "sessions" ? String(folders.last!) : "default"
+            action = "{ HERDR_SOCKET_PATH=\(quote(live.herdrSocket)) herdr agent focus \(quote(live.herdrPane)) >/dev/null; exec herdr session attach \(quote(name)); }"
         } else {
             action = "exec \"${SHELL:-/bin/sh}\" -l"
         }

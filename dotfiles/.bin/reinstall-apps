@@ -17,9 +17,8 @@ Description:
   Rebuild every macOS app under apps/ (each directory with an Info.plist) and
   restart it on the new build by running each app'\''s own --install, all in
   parallel. An install quits the running copy only after its build succeeds,
-  so a failed build leaves the old copy running and its log is printed. The
-  Zellij plugin sources (zellij-tab-picker, zj-radar) are not macOS apps and
-  are skipped. Exits 1 if any app fails. With a work overlay (WORK_ROOT and
+  so a failed build leaves the old copy running and its log is printed.
+  Exits 1 if any app fails. With a work overlay (WORK_ROOT and
   JOB exported by .zshrc), apps under WORK_ROOT/apps are included too; their
   installers live in WORK_ROOT/JOB/bin-JOB.
 

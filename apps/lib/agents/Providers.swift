@@ -68,7 +68,7 @@ struct ProviderSnapshot {
             stats.fileBytes = number("file_bytes") ?? 0
             let live: LiveContext? = string("liveness") == "OPEN" ? LiveContext(
                 pid: number("live_pid") ?? 0, tmuxSocket: string("tmux_socket"), tmuxPane: string("tmux_pane"),
-                zellijSession: string("zellij_session"), zellijPane: string("zellij_pane_id")) : nil
+                herdrSocket: string("herdr_socket"), herdrPane: string("herdr_pane")) : nil
             let title = string("title", string("last_user_request", "\(source.rawValue) session")).oneLine(limit: 180)
             let project = host.isEmpty ? resolver.resolve(cwd) : SessionProject(id: "ssh:\(host):\(cwd)", name: "\(host):\((cwd as NSString).lastPathComponent)", path: cwd)
             guard host.isEmpty || cache != nil else { throw ProviderError("Missing remote transcript cache") }
