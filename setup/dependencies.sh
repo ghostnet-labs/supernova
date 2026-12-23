@@ -115,7 +115,7 @@ SETUP_DEPENDENCIES=(
   "base|linux|brew|zsh|command|zsh"
   "base|all|brew|zsh-autosuggestions|brew_file|share/zsh-autosuggestions/zsh-autosuggestions.zsh"
   "base|all|brew|zsh-syntax-highlighting|brew_file|share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh"
-  "base|macos|brew|pylint|command|pylint"
+  "base|macos|brew|ruff|command|ruff"
 
   "base|macos|system|-|command|curl"
   "base|macos|system|-|command|git"

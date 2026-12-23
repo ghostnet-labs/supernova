@@ -80,8 +80,9 @@ before running bootstrap, for example
 ./setup.sh --fix --work --job acme --work-root ~/dev/acme-overlay
 ```
 
-`--test` also lints with Ruff and ShellCheck when they are installed
-(`brew install ruff shellcheck`); without them those two rows are skipped. CI
+`--test` also lints with Ruff and ShellCheck when they are installed (setup
+installs Ruff on a Mac; `brew install shellcheck` adds the other); without them
+those two rows are skipped. CI
 pins exact versions of both (`RUFF_VERSION` and `SHELLCHECK_VERSION` in
 `.github/workflows/ci.yml`), so a newer local copy can occasionally disagree
 with CI.
