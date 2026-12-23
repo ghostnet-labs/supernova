@@ -794,7 +794,7 @@ build_repair_plan() {
   local candidate
   local found
   local -a discovered=()
-  local -a action_order=(dependencies radar codex claude work paths metadata links hooks shell fzf history platform)
+  local -a action_order=(dependencies codex claude work paths metadata links hooks shell fzf radar history platform)
 
   SETUP_PLAN_ACTION_IDS=()
   (( ${#SETUP_FINDING_IDS[@]} > 0 )) || return 0
@@ -828,7 +828,6 @@ build_repair_plan() {
 repair_action_label() {
   case "$1" in
     dependencies) printf 'Provision and verify managed dependencies' ;;
-    radar) printf 'Install the pinned zj-radar agent-sidebar helper' ;;
     codex) printf 'Upgrade yq and synchronize managed Codex settings' ;;
     claude) printf 'Synchronize managed Claude settings' ;;
     paths) printf 'Create setup-managed directories' ;;
@@ -837,6 +836,7 @@ repair_action_label() {
     hooks) printf 'Enable the repository Git hooks' ;;
     shell) printf 'Configure the managed Zsh login shell' ;;
     fzf) printf 'Install and secure the pinned fzf-tab checkout' ;;
+    radar) printf 'Remove the unused zj-radar download' ;;
     history) printf 'Import Zsh history into Atuin once' ;;
     platform) printf 'Install platform-specific applications, settings and fonts' ;;
     work) printf 'Create the selected work scaffolding' ;;

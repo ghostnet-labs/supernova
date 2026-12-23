@@ -149,8 +149,6 @@ printf 'test fixture\n' >"$TMP_ROOT/.fzf-tab/fzf-tab.plugin.zsh"
 # Ubuntu's default umask 002 makes new files group-writable, which the
 # compaudit check rightly fails; --fix tightens a real checkout the same way.
 chmod -R go-w "$TMP_ROOT/.fzf-tab"
-printf '#!/bin/sh\nprintf "zj-radar 0.4.1\\n"\n' >"$TMP_ROOT/.local/bin/zj-radar"
-chmod +x "$TMP_ROOT/.local/bin/zj-radar"
 chmod +x "$brew_prefix/bin/zsh"
 shells_file="$TMP_ROOT/shells"
 printf '%s\n' "$managed_zsh" >"$shells_file"
@@ -209,13 +207,9 @@ assert_contains "$inactive_path_output" "•  setup-managed PATH directory is no
 assert_not_contains "$inactive_path_output" "!  setup-managed PATH directory is not active"
 
 missing_managed="$TMP_ROOT/.local/bin"
-rm "$TMP_ROOT/.local/bin/zj-radar"
 rmdir "$missing_managed"
-missing_managed_status=0
-missing_managed_output="$(HOME="$TMP_ROOT" PATH="$doctor_path" TEST_BREW_PREFIX="$brew_prefix" SETUP_LOCAL_ENV_FILE="$doctor_env_file" run_state)" || missing_managed_status=$?
-[[ "$missing_managed_status" -ne 0 ]] || fail_test "missing managed directory and zj-radar unexpectedly passed"
+missing_managed_output="$(HOME="$TMP_ROOT" PATH="$doctor_path" TEST_BREW_PREFIX="$brew_prefix" SETUP_LOCAL_ENV_FILE="$doctor_env_file" run_state)"
 assert_contains "$missing_managed_output" "!  setup-managed PATH directory is missing: $missing_managed"
-assert_contains "$missing_managed_output" "✗  zj-radar is missing or not executable: $missing_managed/zj-radar"
 
 if HOME="$TMP_ROOT" PATH="$doctor_path" TEST_BREW_PREFIX="$brew_prefix" SETUP_LOCAL_ENV_FILE="$doctor_env_file" run_state --strict >/dev/null; then
   fail_test "--strict unexpectedly accepted warnings"
@@ -234,8 +228,6 @@ assert_contains "$gitconfig_output" "!  ~/.gitconfig is missing; global Git writ
 : >"$TMP_ROOT/.gitconfig"
 
 mkdir -p "$missing_managed"
-printf '#!/bin/sh\nprintf "zj-radar 0.4.1\\n"\n' >"$TMP_ROOT/.local/bin/zj-radar"
-chmod +x "$TMP_ROOT/.local/bin/zj-radar"
 printf 'export SETUP_OS=%s\nexport SETUP_PLATFORM=%s\nexport SETUP_INSTALL_METHOD=%s\nWORK_ENV=false\n' \
   "$(setup_os_family "$current_platform")" "$current_platform" "$(setup_install_method "$current_platform")" >"$doctor_env_file"
 linked_output="$(HOME="$TMP_ROOT" PATH="$doctor_path" TEST_BREW_PREFIX="$brew_prefix" SETUP_LOCAL_ENV_FILE="$doctor_env_file" run_state)"
@@ -248,7 +240,7 @@ assert_contains "$linked_output" "✓  SETUP_PLATFORM=$current_platform"
 assert_contains "$linked_output" "✓  account login shell is $managed_zsh"
 assert_contains "$linked_output" "✓  fzf-tab is installed at pinned revision $SETUP_FZF_TAB_REF"
 assert_contains "$linked_output" "✓  fzf-tab checkout has compaudit-safe permissions"
-assert_contains "$linked_output" "✓  zj-radar is installed at pinned version $SETUP_ZJ_RADAR_VERSION"
+assert_contains "$linked_output" "✓  no unused zj-radar download"
 assert_contains "$linked_output" "✓  Codex config includes the managed portable settings"
 assert_contains "$linked_output" "✓  Codex accepted the active config in strict mode"
 HOME="$TMP_ROOT" PATH="$doctor_path" TEST_BREW_PREFIX="$brew_prefix" SETUP_LOCAL_ENV_FILE="$doctor_env_file" run_state --strict >/dev/null || fail_test "complete dependency contract failed strict state scan"
@@ -321,13 +313,13 @@ fzf_output="$(HOME="$TMP_ROOT" PATH="$doctor_path" TEST_FZF_REF=wrong-revision T
 [[ "$fzf_status" -ne 0 ]] || fail_test "wrong fzf-tab revision unexpectedly passed"
 assert_contains "$fzf_output" "✗  fzf-tab revision is wrong-revision; expected $SETUP_FZF_TAB_REF"
 
-printf '#!/bin/sh\nprintf "zj-radar 0.0.0\\n"\n' >"$TMP_ROOT/.local/bin/zj-radar"
-radar_status=0
-radar_output="$(HOME="$TMP_ROOT" PATH="$doctor_path" TEST_BREW_PREFIX="$brew_prefix" SETUP_LOCAL_ENV_FILE="$doctor_env_file" run_state 2>&1)" || radar_status=$?
-[[ "$radar_status" -ne 0 ]] || fail_test "wrong zj-radar version unexpectedly passed"
-assert_contains "$radar_output" "✗  zj-radar version is zj-radar 0.0.0; expected $SETUP_ZJ_RADAR_VERSION"
 printf '#!/bin/sh\nprintf "zj-radar 0.4.1\\n"\n' >"$TMP_ROOT/.local/bin/zj-radar"
 chmod +x "$TMP_ROOT/.local/bin/zj-radar"
+radar_status=0
+radar_output="$(HOME="$TMP_ROOT" PATH="$doctor_path" TEST_BREW_PREFIX="$brew_prefix" SETUP_LOCAL_ENV_FILE="$doctor_env_file" run_state --strict 2>&1)" || radar_status=$?
+[[ "$radar_status" -ne 0 ]] || fail_test "an unused zj-radar download unexpectedly passed"
+assert_contains "$radar_output" "!  the downloaded zj-radar is no longer used: ~/.local/bin/zj-radar"
+rm "$TMP_ROOT/.local/bin/zj-radar"
 
 if [[ "$current_platform" != macos ]]; then
   missing_font="$TMP_ROOT/.local/share/fonts/${SETUP_LINUX_FONT_FILES[0]}"

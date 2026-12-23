@@ -41,6 +41,7 @@ SETUP_REQUIRED_REPO_FILES=(
   dotfiles/.bin/awake
   dotfiles/.vim/colors/tokyonight-night.vim
   dotfiles/.bin/codex-turn-bell
+  dotfiles/.bin/zj-radar
   dotfiles/atuin/config.toml
   dotfiles/functions/atuin.zsh
   dotfiles/lib/toolbox.py
@@ -77,11 +78,6 @@ SETUP_RECTANGLE_SETTINGS=(
 )
 SETUP_FZF_TAB_REPO="https://github.com/Aloxaf/fzf-tab"
 SETUP_FZF_TAB_REF="fac145167f7ec1861233c54de0c8900b09c650fe"
-SETUP_ZJ_RADAR_REPO="marktoda/zj-radar"
-SETUP_ZJ_RADAR_VERSION="v0.4.1"
-SETUP_ZJ_RADAR_SHA256_LINUX_X86_64="95ea06015a5e1c3e19cac3a093fffd986ef1ca593e58f076374700db9035aaa1"
-SETUP_ZJ_RADAR_SHA256_LINUX_AARCH64="e11001bccffed29ca2a70c2f10dbc1e37d0ba2e157efdb4bf2607fad14f71ca8"
-SETUP_ZJ_RADAR_SHA256_MACOS_AARCH64="17654c7319b7dc92459eeb430421d45fd23a9a38c12b0245930b99a907556f8f"
 SETUP_ZJ_RADAR_WASM_SHA256="13bf8fbd6c6b5c1b15fb6f6d532b71c047062403aca6dd1e4e82ee4a50253338"
 SETUP_LINUX_FONT_FILES=(
   "MesloLGS NF Regular.ttf"
@@ -205,28 +201,13 @@ setup_atuin_data_dir() {
   printf '%s/atuin/scopes/%s\n' "${XDG_DATA_HOME:-$HOME/.local/share}" "$scope"
 }
 
-setup_zj_radar_target() {
-  local current_platform="$1"
-  local architecture
+# Succeeds while a machine still has the zj-radar program setup used to download,
+# which dotfiles/.bin/zj-radar replaced. Any other file by that name is left alone.
+setup_has_old_zj_radar() {
+  local binary="$HOME/.local/bin/zj-radar"
 
-  architecture="$(uname -m)"
-  case "$current_platform:$architecture" in
-  macos:arm64|macos:aarch64) printf 'aarch64-apple-darwin\n' ;;
-  ubuntu:x86_64|rocky:x86_64|rhel:x86_64) printf 'x86_64-unknown-linux-musl\n' ;;
-  ubuntu:arm64|ubuntu:aarch64|rocky:arm64|rocky:aarch64|rhel:arm64|rhel:aarch64)
-    printf 'aarch64-unknown-linux-musl\n'
-    ;;
-  *) return 1 ;;
-  esac
-}
-
-setup_zj_radar_archive_sha256() {
-  case "$1" in
-  x86_64-unknown-linux-musl) printf '%s\n' "$SETUP_ZJ_RADAR_SHA256_LINUX_X86_64" ;;
-  aarch64-unknown-linux-musl) printf '%s\n' "$SETUP_ZJ_RADAR_SHA256_LINUX_AARCH64" ;;
-  aarch64-apple-darwin) printf '%s\n' "$SETUP_ZJ_RADAR_SHA256_MACOS_AARCH64" ;;
-  *) return 1 ;;
-  esac
+  [[ -f "$binary" && ! -L "$binary" && -x "$binary" ]] &&
+    [[ "$("$binary" --version 2>/dev/null)" == "zj-radar 0.4.1" ]]
 }
 
 # Succeeds when dotted version $1 is at least $2; missing parts count as 0.

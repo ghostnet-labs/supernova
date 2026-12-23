@@ -1,0 +1,185 @@
+#!/usr/bin/env -S python3 -IS
+# toolbox: internal zellij codex | Internal Codex hook that shows a session's status in the Zellij Radar sidebar.
+# toolbox-args: notify codex [--dry-run]
+"""Tell the Zellij Radar sidebar what the Codex session in this pane is doing.
+
+Replaces the zj-radar program for the hooks in dotfiles/codex/config.toml. The
+messages follow the zj_radar.status.v1 contract the sidebar plugin reads.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import subprocess
+import sys
+
+PIPE_NAME = "zj_radar.status.v1"
+MAX_INPUT_BYTES = 8 * 1024 * 1024
+MAX_FIELD_CHARS = 512  # keeps a message well under the sidebar's 64 KB limit
+# `zellij pipe` waits for every sidebar to read the message, and enough stuck
+# senders crash the whole session. The limit sits in the shell that sends, so it
+# still applies when Codex kills the hook. $1 seconds, $2 pipe name, $3 message.
+SEND = (
+    'zellij pipe --name "$2" -- "$3" >/dev/null 2>&1 & p=$!; '
+    '( sleep "$1"; kill "$p" ) >/dev/null 2>&1 & w=$!; '
+    'wait "$p" 2>/dev/null; kill "$w" 2>/dev/null; exit 0'
+)
+COMMAND_ACTIVITY = (
+    ("git push", "pushing"),
+    ("git commit", "committing"),
+    ("git (pull|fetch)", "syncing"),
+    ("test", "running tests"),
+    ("(build|compile)", "building"),
+    ("install", "installing"),
+)
+# Short replies that must not replace the task name.
+REPLIES = set(
+    "y,yes,yep,yeah,n,no,ok,okay,k,sure,go,go ahead,proceed,continue,do it,lgtm,"
+    "sounds good,approved,thanks,ty,thank you".split(",")
+)
+
+
+def text(value: object) -> str:
+    return value if isinstance(value, str) else ""
+
+
+def lines(value: object) -> list[str]:
+    return [line.strip() for line in text(value).split("\n") if line.strip()]
+
+
+def activity(tool: str, tool_input: dict) -> str:
+    """Describe a tool call in a few words."""
+    if tool == "apply_patch":
+        return "editing files"
+    if tool.startswith("mcp__"):
+        name = tool.rsplit("__", 1)[-1]
+        return f"using {name}" if name else "working"
+    command = text(tool_input.get("command")) if tool == "Bash" else ""
+    for words, label in COMMAND_ACTIVITY:
+        if re.search(f"(?<![a-z0-9]){words}(?![a-z0-9])", command.lower()):
+            return label
+    program = (command.split() or [""])[0].rsplit("/", 1)[-1]
+    return f"running {program}" if program else "working"
+
+
+def task_name(prompt: object) -> str:
+    """Name the task after the prompt's first line; empty keeps the last name."""
+    first = (lines(prompt) or [""])[0]
+    # Codex sends its own notices as prompts too, wrapped in <tags>.
+    if first.startswith(("/", "<")) or first.lower().rstrip(".!?,").strip() in REPLIES:
+        return ""
+    return first
+
+
+def status(event: dict) -> tuple[str, str] | None:
+    """Return the event's status and message, or None when it changes nothing."""
+    # /side chats share the pane but have no transcript.
+    if event.get("transcript_path", "") is None:
+        return None
+    name = event.get("hook_event_name")
+    tool_input = event.get("tool_input")
+    if not isinstance(tool_input, dict):
+        tool_input = {}
+    last_message = event.get("last_assistant_message")
+    if name == "UserPromptSubmit":
+        return "running", "working"
+    if name in ("PreToolUse", "PostToolUse"):
+        return "running", activity(text(event.get("tool_name")), tool_input)
+    if name == "PermissionRequest":
+        reasons = (text(tool_input.get("description")), text(event.get("message")))
+        return "pending", next((r for r in reasons if r.strip()), "approval requested")
+    if name == "SubagentStart":
+        return "running", "delegating"
+    if name == "SubagentStop":
+        return "running", last_message if isinstance(last_message, str) else "delegating"
+    if name == "Stop":
+        # A turn that ends with a question is waiting for an answer, not done.
+        last_line = (lines(last_message) or [""])[-1]
+        if last_line.endswith(("?", "？")):
+            return "pending", last_line
+        return "done", text(last_message)
+    return None
+
+
+def repo_and_branch(cwd: str) -> tuple[str, str]:
+    """Name the main repository, also from a linked worktree, and the branch."""
+    queries = (["rev-parse", "--path-format=absolute", "--git-common-dir"], ["branch", "--show-current"])
+    running = [
+        subprocess.Popen(["git", "-C", cwd, *query], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        for query in queries
+    ]
+    git_dir, branch = (process.communicate()[0].decode(errors="replace").strip() for process in running)
+    parent, name = os.path.split(git_dir.rstrip("/"))
+    return os.path.basename(parent) if name == ".git" else name.removesuffix(".git"), branch
+
+
+def notify(dry_run: bool) -> None:
+    pane = os.environ.get("ZELLIJ_PANE_ID", "").removeprefix("terminal_")
+    if "ZELLIJ" not in os.environ or not pane.isdecimal():
+        if dry_run:
+            print("zj-radar: not inside Zellij, so nothing would be sent", file=sys.stderr)
+        return
+    event = json.loads(sys.stdin.buffer.read(MAX_INPUT_BYTES))
+    update = status(event)
+    if update is None:
+        return
+    state, message = update
+    repo, branch = repo_and_branch(text(event.get("cwd")) or os.environ.get("PWD") or ".")
+    task = task_name(event.get("prompt")) if event["hook_event_name"] == "UserPromptSubmit" else ""
+    payload = json.dumps(
+        {
+            "v": 1,
+            "source": "codex",
+            "pane": {"type": "terminal", "id": int(pane)},
+            "status": state,
+            "repo": repo[:MAX_FIELD_CHARS],
+            "branch": branch[:MAX_FIELD_CHARS],
+            "msg": message[:MAX_FIELD_CHARS],
+            "task": task[:MAX_FIELD_CHARS],
+        },
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
+    if dry_run:
+        sys.stdout.buffer.write(payload.encode() + b"\n")
+        return
+    # The next tool call replaces a lost "running", but nothing replaces the rest.
+    limit = "2" if state == "running" else "5"
+    os.execvp("sh", ["sh", "-c", SEND, "zj-radar", limit, PIPE_NAME, payload])
+
+
+def parse_arguments() -> bool:
+    """Return whether this is a dry run."""
+    import argparse
+
+    parser = argparse.ArgumentParser(
+        prog="zj-radar",
+        usage="zj-radar notify codex [--dry-run]",
+        description="Show a Codex session's status in the Zellij Radar sidebar. Codex runs this\n"
+        "from its hooks, with the event as JSON on standard input.",
+        epilog="Examples:\n"
+        "  zj-radar notify codex <event.json\n"
+        "  zj-radar notify codex --dry-run <event.json\n\n"
+        "Environment:\n"
+        "  ZELLIJ, ZELLIJ_PANE_ID  Set by Zellij; without them nothing is sent.",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    parser.add_argument("action", choices=("notify",), help="send one status update")
+    parser.add_argument("agent", choices=("codex",), help="the agent that is reporting")
+    parser.add_argument("--dry-run", action="store_true", help="Print the message instead of sending it.")
+    return parser.parse_args().dry_run
+
+
+def main() -> None:
+    # Codex runs this around every tool call, and building the parser takes 12 ms.
+    dry_run = sys.argv[1:] != ["notify", "codex"] and parse_arguments()
+    try:
+        notify(dry_run)
+    except (AttributeError, OSError, ValueError, RecursionError):
+        pass  # A malformed event or a missing git must never fail the Codex hook.
+
+
+if __name__ == "__main__":
+    main()
