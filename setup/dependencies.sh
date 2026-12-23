@@ -290,6 +290,23 @@ setup_app_installed_by_hand() {
   esac
 }
 
+# Leave out the packages named in SETUP_SKIP, which the user chose to do without
+# after they failed to install.
+setup_skip_packages() {
+  local item package kept=()
+  [[ -n "${SETUP_SKIP:-}" ]] || return 0
+  for item in ${SETUP_BREW_PACKAGES[@]+"${SETUP_BREW_PACKAGES[@]}"}; do
+    [[ " $SETUP_SKIP " == *" $item "* ]] || kept+=("$item")
+  done
+  SETUP_BREW_PACKAGES=(${kept[@]+"${kept[@]}"})
+  kept=()
+  for item in ${SETUP_SELECTED_DEPENDENCIES[@]+"${SETUP_SELECTED_DEPENDENCIES[@]}"}; do
+    package="${item#*|*|*|}" package="${package%%|*}"
+    [[ " $SETUP_SKIP " == *" $package "* ]] || kept+=("$item")
+  done
+  SETUP_SELECTED_DEPENDENCIES=(${kept[@]+"${kept[@]}"})
+}
+
 setup_file_sha256() {
   if command -v sha256sum >/dev/null 2>&1; then
     sha256sum "$1" | awk '{print $1}'

@@ -68,7 +68,7 @@ cleanup() {
     ACTIVE_TASK_PID=""
   fi
   if [[ -n "$ACTIVE_OUTPUT_FILE" ]]; then
-    rm -f -- "$ACTIVE_OUTPUT_FILE"
+    [[ -n "${SETUP_LOG_FILE:-}" ]] || rm -f -- "$ACTIVE_OUTPUT_FILE"
     ACTIVE_OUTPUT_FILE=""
   fi
   if [[ -n "$ACTIVE_CLAUDE_SETTINGS_TEMP" ]]; then
@@ -132,6 +132,7 @@ initialize_configuration() {
   WORK_ROOT=""
   [[ "$WORK_ENV" == true ]] && WORK_ROOT="${SETUP_REPAIR_WORK_ROOT:-}"
   setup_collect_dependencies "$PLATFORM" "$WORK_ENV" "${JOB:-}" "$WORK_ROOT"
+  setup_skip_packages
 
   SETUP_PYTHON_VENV=""
   if [[ ${#SETUP_PYTHON_REQUIREMENTS[@]} -gt 0 ]]; then
@@ -181,6 +182,7 @@ warn() {
 }
 fail() {
   setup_status_fail "$1"
+  setup_progress fail "$1" "$(tr '\n\t' '  ' <<<"$LAST_SPINNER_FAILURE_OUTPUT")"
   print_spinner_failure_output
   FAILED_TASKS+=("$1")
 }
@@ -212,6 +214,7 @@ activate_brew() {
 # Usage: run_spinner "Message" command args...
 # Output of the command is captured in a temp file for later inspection.
 # In dry-run mode, just prints what would be executed.
+# With SETUP_LOG_FILE, the output is added to that file instead and stays there.
 run_spinner() {
   local msg="$1"
   local status
@@ -224,7 +227,7 @@ run_spinner() {
     return 0
   fi
 
-  ACTIVE_OUTPUT_FILE="$(mktemp)"
+  ACTIVE_OUTPUT_FILE="${SETUP_LOG_FILE:-$(mktemp)}"
   if [[ -z "$ACTIVE_OUTPUT_FILE" ]]; then
     LAST_SPINNER_FAILURE_OUTPUT="Could not create temporary output file."
     return 1
@@ -232,7 +235,7 @@ run_spinner() {
 
   setup_status_start "$msg" "$ACTIVE_OUTPUT_FILE"
   # Run the command in the background, redirecting output
-  "$@" &>"$ACTIVE_OUTPUT_FILE" &
+  "$@" >>"$ACTIVE_OUTPUT_FILE" 2>&1 &
   ACTIVE_TASK_PID=$!
 
   # Wait for the process to finish and capture exit status
@@ -245,7 +248,7 @@ run_spinner() {
   if [[ $status -ne 0 ]]; then
     LAST_SPINNER_FAILURE_OUTPUT="$(tail -n 20 "$ACTIVE_OUTPUT_FILE")"
   fi
-  rm -f -- "$ACTIVE_OUTPUT_FILE"
+  [[ -n "${SETUP_LOG_FILE:-}" ]] || rm -f -- "$ACTIVE_OUTPUT_FILE"
   ACTIVE_OUTPUT_FILE=""
   return "$status"
 }
@@ -718,6 +721,7 @@ install_packages() {
     return 0
   fi
 
+  setup_progress want commands "${to_install[*]}"
   # Batch install for faster dependency resolution
   if run_spinner "Installing ${#to_install[@]} packages: ${to_install[*]}" \
     "$brew_command" install "${to_install[@]}"; then
@@ -888,6 +892,7 @@ install_apps() {
     return 0
   fi
 
+  setup_progress want apps "${to_install[*]}"
   # Batch install for fewer brew invocations
   if run_spinner "Installing ${#to_install[@]} apps: ${to_install[*]}" \
     "$brew_command" install --cask "${to_install[@]}"; then
@@ -1451,8 +1456,10 @@ prepare_codex_yq() {
 # =====[ Main Execution Flow ]=================================================
 
 run_dependency_stages() {
+  setup_progress begin homebrew
   install_package_manager
   ((${#FAILED_TASKS[@]} == 0)) || return 1
+  setup_progress begin commands
   install_system_packages
   install_packages
   install_python_dependencies
@@ -1505,6 +1512,7 @@ setup_repair_apply() (
     return 1
   fi
 
+  setup_progress begin settings
   if setup_repair_has_action codex "$@"; then
     prepare_codex_yq && sync_codex_config || repair_status=1
   fi

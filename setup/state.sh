@@ -619,6 +619,7 @@ check_dependencies() {
   local spec scope platform provider package check_type check_value label
 
   setup_collect_dependencies "$current_platform" "${CONFIG_WORK_ENV:-false}" "$CONFIG_JOB" "$CONFIG_WORK_ROOT"
+  setup_skip_packages
   if [[ -n "$SETUP_WORK_DEPENDENCIES_ERROR" ]]; then
     SETUP_STATE_ACTION=""
     setup_state_check "work dependency declarations"
