@@ -1,22 +1,35 @@
 # supernova
 
-A macOS/Linux Zsh setup: dotfiles symlinked into the home directory, one setup
-command, a first-machine bootstrap, a set of macOS menu bar apps, and an
-optional [work overlay](#work-overlays) that layers a separate checkout of
-work tools on top. Coding agents should read [AGENTS.md](AGENTS.md), which
-holds the design rules.
+Sets up a new Mac in about 15 minutes, or a Linux computer in about 5, and then
+keeps it up to date: the terminal, about 30 commands, the apps, and their
+settings. It works on macOS, Ubuntu, Rocky and RHEL.
+
+[![Download supernova](docs/images/download.svg)](https://github.com/ghostnet-labs/supernova/releases/latest/download/supernova.sh)
+
+Then open Terminal, type this, and press Enter:
+
+```sh
+bash ~/Downloads/supernova.sh
+```
+
+![The list that setup shows before it installs anything](docs/images/setup.png)
+
+It asks a few questions, shows what it will install, and then runs by itself. More
+about it is in [First machine setup](#first-machine-setup). On a computer that has
+it already, `supernova` shows how all your computers are doing.
 
 For a plain-language walkthrough of Toolbox, Atuin, the shell functions, and
 Agent Workspace, start with
-[Your tooling guide](docs/tooling-guide.md).
+[Your tooling guide](docs/tooling-guide.md). Coding agents should read
+[AGENTS.md](AGENTS.md), which holds the design rules.
 
 ## Repository layout
 
 | Path | Contents |
 | --- | --- |
 | `setup.sh` | The single public setup command (`--test`, `--check`, `--fix`) |
-| `bootstrap.sh` | First-machine bootstrap, downloaded from the browser |
-| `setup/` | Internal modules sourced by `setup.sh` |
+| `bootstrap.sh` | Downloads the newest release on a new computer and starts `setup/guide.sh`; each release has it as `supernova.sh` |
+| `setup/` | The guided setup (`guide.sh`), and internal modules sourced by `setup.sh` |
 | `tests/` | Tests run by `./setup.sh --test`, grouped as `setup/`, `dotfiles/`, and `github/`; `fixtures/overlay/` is a fake work overlay |
 | `dotfiles/` | Configs symlinked into `$HOME` and `~/.config`, general commands in `.bin/`, and shell functions in `functions/` (one file per topic) |
 | `apps/` | Source for the macOS apps the dotfiles install (Codex Balance, Agent Workspace, Setup Doctor, GitHub Activity, and Awake), the Swift code they share in `apps/lib/`, and the Zellij plugins |
@@ -26,49 +39,52 @@ Agent Workspace, start with
 
 ## First machine setup
 
-Open this repository on GitHub in a browser, select `bootstrap.sh`, choose
-**Download raw file**, and run it from a terminal:
+The button at the top downloads `bootstrap.sh` of the newest [release](#releases) as
+`supernova.sh`. A new Mac asks once whether Terminal may open your Downloads folder;
+allow it. The file only downloads that release and starts its guided setup:
 
-```sh
-bash ~/Downloads/bootstrap.sh
-```
+1. **Questions**, about two minutes. What the computer is for; your GitHub
+   [account or accounts](#github-accounts), where it copies a code and opens the
+   page to paste it into; the name and email of your commits; on a Mac, whether to
+   use [a few macOS settings](#macos-preferences); and whether to
+   [update it every night](#keeping-machines-up-to-date). A work computer also asks
+   which [work tools](#work-overlays) to use, which it finds in your repositories,
+   and whether Claude is allowed there. Every question has a way back.
+2. **The list.** It shows your answers and everything it will install. Nothing is
+   installed before you choose Install. **Change an answer** has the extras too:
+   on a Mac with Apple silicon and macOS 14 or later, that is
+   [orchy](https://github.com/ghostnet-labs/orchy), which runs crews of AI agents
+   and needs an Anthropic API key. Setup doesn't manage orchy afterwards;
+   `orchy --install` updates it.
+3. **Installing.** It asks for the computer's password once and then runs by
+   itself: Git (with Apple's developer tools on a Mac), this repository in
+   `~/dev/supernova`, and `./setup.sh --fix`. A notification says when it is done.
+4. **The end.** It shows what is there now, and the few things that only you can do.
 
-A new Mac asks first whether Terminal may open your Downloads folder; allow it.
-
-Bootstrap runs on macOS, Ubuntu, Rocky, and RHEL. It only does what has to
-happen before the repository is on the machine, then hands off to setup:
-
-1. It installs Git if it is missing: with Apple's Command Line Tools on macOS, or
-   with apt or dnf on Linux. That asks for the computer's password.
-2. It clones the repository to `~/dev/supernova` over SSH when one of your
-   GitHub keys can read it, and otherwise read-only over HTTPS, and starts on the
-   newest [release](#releases). An existing checkout there is used as it is, never
-   pulled or reset.
-3. It asks for Personal or Work scope. Work also asks for the overlay checkout
-   (a path, or a Git URL to clone next to this checkout) and the job name.
-4. It runs `./setup.sh --fix` with that scope, which installs everything else.
-   Open a new terminal window afterwards to start the configured shell.
-5. It offers to sign in to GitHub, with [one account or
-   several](#github-accounts). A private work overlay needs that sooner, so
-   there setup and the sign-in come before step 3's clone. If Git has no name
-   and email for your commits yet, it asks for them and suggests your account's.
-   The sign-in copies a code and opens GitHub in the browser to paste it into.
-6. On a Mac, it offers [a few macOS settings](#macos-preferences). Pressing Enter
-   skips them.
-7. It offers to [keep the computer up to date](#keeping-machines-up-to-date)
-   every night. Pressing Enter skips it.
-8. On a Mac with Apple silicon and macOS 14 or later, it offers to install
-   [orchy](https://github.com/ghostnet-labs/orchy), which runs crews of AI
-   agents and needs an Anthropic API key. Pressing Enter skips it. Setup
-   doesn't manage orchy afterwards; `orchy --install` updates it.
+When something fails, it says what and why, and offers to try again, to skip it, or
+to show the log (`~/.local/state/supernova/setup.log`). Your answers are kept until
+setup is done, so running the same command again goes on where it stopped. On a
+computer that is set up already, the same command, or `supernova setup`, offers to
+update it, change an answer, or repair it.
 
 In a fork, set `BOOTSTRAP_OWNER` (and `BOOTSTRAP_REPOSITORY` if you renamed it)
 before running bootstrap, for example
-`BOOTSTRAP_OWNER=you bash ~/Downloads/bootstrap.sh`; the checkout then goes to
+`BOOTSTRAP_OWNER=you bash ~/Downloads/supernova.sh`; the checkout then goes to
 `~/dev/REPOSITORY`, and `BOOTSTRAP_DESTINATION` picks another path.
-`bash bootstrap.sh --help` lists these settings.
+`bash bootstrap.sh --help` lists these settings. `BOOTSTRAP_REF` sets a computer up
+from a branch instead of the newest release, to try it.
 
 ## Everyday commands
+
+```sh
+supernova          # how this computer and your others are doing
+supernova update   # get the newest release now
+supernova fix      # repair what is broken
+supernova setup    # change your answers
+supernova undo     # go back to the release before this one
+```
+
+The rest of this section is `setup.sh`, which those commands run:
 
 ```sh
 ./setup.sh --test               # run all repository tests
@@ -108,12 +124,13 @@ After a repair, open a new shell or run `source_zsh`.
 
 ## Keeping machines up to date
 
-`supernova-update` keeps a machine on the newest [release](#releases). Bootstrap
-offers to turn it on. Anywhere else, run it once after `./setup.sh --fix`:
+`supernova-update` keeps a machine on the newest [release](#releases). The guided
+setup turns it on; `supernova setup` changes that. By hand:
 
 ```sh
 supernova-update --install   # update every night at 5:00, or at the next wake or start
-supernova-update --now       # update right away
+supernova-update --now       # update right away; the same as supernova update
+supernova-update --undo      # go back one release; the same as supernova undo
 supernova-update             # show the last result
 ```
 
@@ -136,9 +153,12 @@ work overlay is updated the same way, or follows its `main` when it has no
 - Codex and Claude settings you changed on a machine stay, unless the release
   changes `dotfiles/codex/config.toml` or `dotfiles/.claude/settings.managed.json`.
 - A failed update shows a macOS notification.
+- After `--undo`, the nightly update stays on that release until there is a newer one
+  than the one you left. `--now` in a terminal takes the one you left after all.
 - To see every machine in one place, create a private GitHub repository named
   `machines` with the same owner as the one you cloned. `--install` connects a
-  personal machine to it, after a GitHub sign-in if it needs one. A work machine's
+  personal machine to it when that machine can write there, which it can after the
+  GitHub sign-in of the guided setup. A work machine's
   results stay on it, as they could name work tools. For a repository
   elsewhere, run `supernova-update --install --report URL`; keep it private too,
   because results name the machine and what failed.
@@ -155,9 +175,9 @@ aren't on `main` are ignored.
 ## GitHub accounts
 
 A machine can be signed in to a personal and a work GitHub account at once,
-without `gh auth switch`. Bootstrap offers the sign-ins, and so does `./setup.sh
+without `gh auth switch`. The guided setup asks for them, and so does `./setup.sh
 --fix` when there is no account, or only one on a work machine; it doesn't ask
-again after a no. `gh auth login --web` adds one at any time; switch the browser
+again after a no. `supernova setup` adds one at any time; switch the browser
 to that account first. `dotfiles/.bin/gh` then runs the real `gh` as the right
 account for each repository, and Git gets the same one for `https://github.com`
 addresses:
@@ -173,8 +193,8 @@ addresses:
 - SSH addresses, `GH_TOKEN`, and other GitHub hosts work as before. So do programs
   that start Homebrew's `gh` by its full path: they get the active account.
 
-Bootstrap and `./setup.sh --fix` ask for the name and email of your commits when
-one is missing. A work machine has two emails:
+The guided setup asks for the name and email of your commits, and `./setup.sh --fix`
+does when one is missing. A work machine has two emails:
 
 - The personal one is for the repositories of this repository's owner, of your
   personal account (the one that can write to this repository), and of any owner
@@ -188,10 +208,10 @@ one is missing. A work machine has two emails:
 ## What setup manages
 
 - **Dependencies** are declared in `setup/dependencies.sh`: Homebrew formulae,
-  Linux packages, macOS apps, and the pinned `fzf-tab` checkout. A work overlay
-  adds its own rows (packages, Python requirements that go into
-  `.local/JOB-venv`, and external commands that setup only reports as manual
-  follow-up).
+  Linux packages, macOS apps (Claude and Claude Code only with a yes on a work
+  Mac), and the pinned `fzf-tab` checkout. A work overlay adds its own rows
+  (packages, Python requirements that go into `.local/JOB-venv`, and external
+  commands that setup only reports as manual follow-up).
 - **Links**: the home configs in `dotfiles/` (`.zshenv`, `.zshrc`,
   `.zprofile`, `.aliases`, `.tmux.conf`, `.vimrc`, `.vim/`, `.claude/CLAUDE.md`, and
   `.claude/compact-hook.py`) are symlinked into `$HOME`, and app configs (Neovim, Ghostty, btop, Zellij, Git) into
@@ -269,6 +289,7 @@ loads.
 | `./setup.sh --test` | `$WORK_ROOT/tests/$JOB/test_*` as Work scope, plus Syntax and Help rows for `bin-$JOB/` and the overlay functions |
 | `./setup.sh --check`, `--fix` | Work checks and scaffolding in `$WORK_DIR` |
 | `reinstall-apps` | `$WORK_ROOT/apps/*/Info.plist`, installed by the matching command in `bin-$JOB/` |
+| `setup/guide.sh` | The jobs to choose from: each `JOB/bin-JOB/`, without those named in `.archived-jobs`, one per line |
 | `supernova-update` | The checkout itself, moved to its newest `vX.Y.Z` tag, or to `main` when it has none |
 
 `tests/fixtures/overlay/` is a complete example with job `acme`, and
@@ -299,6 +320,7 @@ no option, each shows whether its app is installed; `--install` builds it from
 | Keep the Mac and displays awake; optional mouse jiggle | `awake --install` |
 | Cloned GitHub repo activity menu bar app | `gh-activity-bar --install` |
 | Rebuild and restart every macOS app, including a work overlay's | `reinstall-apps`, `reinstall-apps --list` |
+| See how your computers are doing; update, repair, change or undo this one | `supernova`, `supernova update`, `supernova fix`, `supernova setup`, `supernova undo` |
 | Keep this machine on the newest release | `supernova-update`, `supernova-update --install`, `supernova-update --now` |
 | Rebuild only the apps whose source changed since they were installed | `reinstall-apps --stale`, `reinstall-apps --stale --list` |
 | Find available helpers and commands; insert an editable example | `toolbox`, `toolbox --pick` |
@@ -437,7 +459,7 @@ gh api --method POST repos/OWNER/REPO/rulesets --input .github/rulesets/main.jso
 
 ## macOS preferences
 
-Bootstrap offers these once, and `setup/mac-settings.sh` offers them on a Mac you
+The guided setup offers these, and `setup/mac-settings.sh` sets them on a Mac you
 already have. `./setup.sh --fix` never touches them, so what you change later in
 System Settings stays:
 
@@ -484,7 +506,8 @@ broke this Mac:
 
 ```sh
 .github/scripts/rehearse-release.sh v0.2.0
-gh release create v0.2.0 --generate-notes
+cp bootstrap.sh supernova.sh     # the download button needs it in every release
+gh release create v0.2.0 --generate-notes supernova.sh
 ```
 
 To pin a machine to one, run `git checkout v0.1.0` in the checkout before
@@ -523,15 +546,17 @@ hand:
   `~/.local/bin` if there is none, and on Linux the MesloLGS NF fonts in
   `~/.local/share/fonts`. Remove them with `brew uninstall NAME` or `rm`; setup
   upgrades a package only when the installed one is too old for it.
+- **A release**: `supernova undo` goes back to the one before it.
 - **Nightly updates**: `supernova-update --uninstall` stops them.
 - **This checkout**: `core.hooksPath` is set to `.githooks`
   (`git config --unset core.hooksPath`), and `.local/.env.zsh` records the
   chosen scope. Work scope also adds the `.local/JOB-venv` Python environment,
   the `dotfiles/git/work.config` link, and the overlay's `JOB/.env.zsh`.
 
-Bootstrap itself only clones the checkout (and the overlay, if you gave it a
-Git URL), and turns on nightly updates and installs orchy if you said yes;
-everything else listed above comes from `./setup.sh --fix`.
+The guided setup itself only clones the checkout (and your work tools), and does
+what you said yes to: the macOS settings, nightly updates, and orchy. Its log is in
+`~/.local/state/supernova`. Everything else listed above comes from
+`./setup.sh --fix`.
 
 `./setup.sh --check` warns about dangling links and counts the `~/.config`
 backups. Setup never removes backups, so delete them yourself once you are
