@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-# setup-test: Codex status for the Zellij sidebar
-"""Tests for the zj-radar command the Codex hooks run.
+# setup-test: Agent status for the Zellij sidebar
+"""Tests for the zj-radar command the Codex and Claude hooks run.
 
-The expected messages were recorded from the zj-radar 0.4.1 program it replaced.
+The expected Codex messages were recorded from the zj-radar 0.4.1 program it replaced.
 """
 
 from __future__ import annotations
@@ -59,6 +59,32 @@ EXPECTED = (
     (stop("é" * 600), "done", "é" * 512, ""),
 )
 
+# The same for Claude, with the event fields Claude Code 2.1.318 sends.
+CLAUDE_EXPECTED = (
+    (prompt("fix the tests"), "running", "working", "fix the tests"),
+    (tool("Edit"), "running", "editing files", ""),
+    (tool("Agent"), "running", "delegating", ""),
+    (
+        {"hook_event_name": "PermissionRequest", "tool_name": "Bash", "tool_input": {"description": "Push it"}},
+        "pending",
+        "Push it",
+        "",
+    ),
+    (
+        {
+            "hook_event_name": "PermissionRequest",
+            "tool_name": "AskUserQuestion",
+            "tool_input": {"questions": [{"question": "Tabs or spaces?"}, {"question": "Why?"}]},
+        },
+        "pending",
+        "Tabs or spaces?",
+        "",
+    ),
+    (stop("All done"), "done", "All done", ""),
+    ({"hook_event_name": "StopFailure", "error": "rate_limit"}, "error", "rate_limit", ""),
+    ({"hook_event_name": "SessionEnd", "reason": "clear"}, "idle", "", ""),
+)
+
 
 class ZjRadarTest(unittest.TestCase):
     def setUp(self) -> None:
@@ -72,9 +98,9 @@ class ZjRadarTest(unittest.TestCase):
             "ZELLIJ_PANE_ID": "7",
         }
 
-    def notify(self, event: object, *options: str, **environment: str) -> str:
+    def notify(self, event: object, *options: str, agent: str = "codex", **environment: str) -> str:
         completed = subprocess.run(
-            [str(SCRIPT), "notify", "codex", *options],
+            [str(SCRIPT), "notify", agent, *options],
             input=event if isinstance(event, str) else json.dumps(event),
             env=self.environment | environment,
             cwd=self.root,
@@ -85,8 +111,8 @@ class ZjRadarTest(unittest.TestCase):
         )
         return completed.stdout
 
-    def message(self, event: dict[str, object], cwd: Path) -> dict[str, object]:
-        return json.loads(self.notify({"cwd": str(cwd), **event}, "--dry-run"))
+    def message(self, event: dict[str, object], cwd: Path, agent: str = "codex") -> dict[str, object]:
+        return json.loads(self.notify({"cwd": str(cwd), **event}, "--dry-run", agent=agent))
 
     def fake_zellij(self, body: str) -> None:
         zellij = self.root / "zellij"
@@ -94,13 +120,14 @@ class ZjRadarTest(unittest.TestCase):
         zellij.chmod(0o755)
 
     def test_events_become_the_recorded_messages(self) -> None:
-        for event, status, message, task in EXPECTED:
-            with self.subTest(event=event):
+        expected = [("codex", *row) for row in EXPECTED] + [("claude", *row) for row in CLAUDE_EXPECTED]
+        for agent, event, status, message, task in expected:
+            with self.subTest(agent=agent, event=event):
                 self.assertEqual(
-                    self.message(event, self.root),
+                    self.message(event, self.root, agent),
                     {
                         "v": 1,
-                        "source": "codex",
+                        "source": agent,
                         "pane": {"type": "terminal", "id": 7},
                         "status": status,
                         "repo": "",
@@ -117,6 +144,23 @@ class ZjRadarTest(unittest.TestCase):
         self.assertEqual(self.notify(stop("x"), "--dry-run", ZELLIJ_PANE_ID="plugin_3"), "")
         del self.environment["ZELLIJ"]
         self.assertEqual(self.notify(stop("x"), "--dry-run"), "")
+
+    def test_the_claude_hooks_leave_a_finished_session_done(self) -> None:
+        settings = json.loads((SCRIPT.parents[1] / ".claude" / "settings.managed.json").read_text())
+        command = '[ -z "$ZELLIJ" ] || zj-radar notify claude'
+        events = {
+            event
+            for event, groups in settings["hooks"].items()
+            if any(hook["command"] == command for group in groups for hook in group["hooks"])
+        }
+        # Claude sends SubagentStop after Stop too, which would undo "done".
+        self.assertEqual(
+            events,
+            {"PermissionRequest", "PostToolUse", "PreToolUse", "SessionEnd", "Stop", "StopFailure", "UserPromptSubmit"},
+        )
+        # Sessions outside Zellij must not pay for Python on every tool call.
+        outside = subprocess.run(["sh", "-c", command], env={"PATH": "/nonexistent"}, executable="/bin/sh")
+        self.assertEqual(outside.returncode, 0)
 
     def test_the_shells_codex_starts_hooks_with_find_the_command(self) -> None:
         # Its background server keeps the PATH it was started with, which can be
