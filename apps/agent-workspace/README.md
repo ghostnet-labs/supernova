@@ -182,7 +182,8 @@ streaming core `codex-sessions` and `claude-sessions` import, `mac_processes.py`
 the running agents for them, and `install_support.py` writes the build manifest and
 login agent. Agent Workspace owns one persistent stream per provider and
 shares one Git snapshot across its menu bar, sessions, and worktree views.
-Unselected transcripts are not loaded. Provider updates do not rescan Git unless
+Unselected transcripts are not loaded. A long local one opens from its last 4 MB; scrolling up
+reads further back and searching reads all of it. Remote ones load from the start. Provider updates do not rescan Git unless
 the discovered project inventory changes. macOS reports which folders change, and
 only the repository they belong to is read again: within a few seconds with a window
 open, and every 60 seconds in the background. Every 10 minutes, and on Refresh, all

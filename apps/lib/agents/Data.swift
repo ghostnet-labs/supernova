@@ -183,6 +183,16 @@ enum CodexData {
                                hasMore: start + UInt64(data.count) < size)
     }
 
+    /// The first whole record among the file's last `bytes`, or 0 when that covers all of it.
+    static func tailOffset(_ path: URL, bytes: UInt64) -> UInt64 {
+        guard let handle = try? FileHandle(forReadingFrom: path) else { return 0 }
+        defer { try? handle.close() }
+        guard let size = try? handle.seekToEnd(), size > bytes else { return 0 }
+        try? handle.seek(toOffset: size - bytes)
+        guard let data = try? readChunk(handle), let newline = data.firstIndex(of: 10) else { return 0 }
+        return size - bytes + UInt64(newline) + 1
+    }
+
     /// Bound temporary transcript memory; a single long record may span several chunks.
     static func readChunk(_ handle: FileHandle) throws -> Data {
         var data = Data()

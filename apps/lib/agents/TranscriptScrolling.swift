@@ -7,11 +7,13 @@ struct TranscriptScrollObserver: NSViewRepresentable {
     var followsLatest: Bool
     var onUserScroll: (Bool) -> Void
     var scrollToBottom: () -> Void
+    var onNearTop: () -> Void
 
     func makeNSView(context: Context) -> ObserverView { ObserverView() }
     func updateNSView(_ view: ObserverView, context: Context) {
         view.onUserScroll = onUserScroll
         view.scrollToBottom = scrollToBottom
+        view.onNearTop = onNearTop
         view.followsLatest = followsLatest
         DispatchQueue.main.async {
             view.attach()
@@ -26,6 +28,7 @@ struct TranscriptScrollObserver: NSViewRepresentable {
     final class ObserverView: NSView {
         var onUserScroll: ((Bool) -> Void)?
         var scrollToBottom: (() -> Void)?
+        var onNearTop: (() -> Void)?
         var followsLatest = false
         private weak var observedScroll: NSScrollView?
         private weak var observedDocument: NSView?
@@ -53,6 +56,8 @@ struct TranscriptScrollObserver: NSViewRepresentable {
                         self.followsLatest = false
                     }
                     self.onUserScroll?(name == NSScrollView.willStartLiveScrollNotification ? false : nearBottom)
+                    // A screen ahead, so earlier messages are there before the reader is.
+                    if !nearBottom, self.distanceFromTop(scroll) < scroll.documentVisibleRect.height { self.onNearTop?() }
                 })
             }
             // Frame changes cover content growth and viewport resizing; bounds
@@ -87,6 +92,12 @@ struct TranscriptScrollObserver: NSViewRepresentable {
             guard let document = scroll.documentView else { return 0 }
             let visible = scroll.documentVisibleRect
             return document.isFlipped ? document.bounds.maxY - visible.maxY : visible.minY - document.bounds.minY
+        }
+
+        private func distanceFromTop(_ scroll: NSScrollView) -> CGFloat {
+            guard let document = scroll.documentView else { return 0 }
+            let visible = scroll.documentVisibleRect
+            return document.isFlipped ? visible.minY - document.bounds.minY : document.bounds.maxY - visible.maxY
         }
 
         func detach() {
