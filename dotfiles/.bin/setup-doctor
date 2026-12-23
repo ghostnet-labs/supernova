@@ -20,7 +20,8 @@ Description:
 
 Options:
   --install     Build the app, quit the running copy, and install in
-                ~/Applications. Opens the app if it was open or is new.
+                ~/Applications. Opens the app if it was open or is new,
+                but not a new one during the guided setup.
   --open        Open the installed app.
   --status      Show whether the app is installed (default).
   --uninstall   Remove the installed app.
@@ -71,9 +72,11 @@ case "$action" in
     build_app "$tmp/$app_name.app"
     quit_app "$app_path/Contents/MacOS/$executable"
     mkdir -p "$app_dir"
+    [[ -d "$app_path" ]] && is_new=false || is_new=true
     rm -rf -- "$app_path"
     mv "$tmp/$app_name.app" "$app_path"
-    reopen_app "$app_path"
+    # Its window would come up over the guided setup.
+    [[ "$is_new" == true && -n "${SETUP_PROGRESS_FILE:-}" ]] || reopen_app "$app_path"
     printf '✓ Installed %s\n' "$app_path"
     ;;
   --open) [[ -d "$app_path" ]] || { echo 'error: not installed' >&2; exit 1; }; open "$app_path" ;;
