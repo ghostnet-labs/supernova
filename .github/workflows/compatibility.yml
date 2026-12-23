@@ -1,0 +1,45 @@
+name: Compatibility
+
+# Installs supernova on a new Ubuntu computer, with the newest version of every
+# tool, and uses them together. rehearse-release.sh does the same on a Mac.
+# publish-release.sh waits for this run like for any other: a release needs every
+# run of its commit to pass. The two daily runs come before those of that script,
+# because a tool can break something without a change here.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - .github/workflows/compatibility.yml
+      - tests/compatibility.py
+      - setup/**
+      - dotfiles/**
+  schedule:
+    - cron: "13 9,21 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  ubuntu:
+    name: Everything together on Ubuntu
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+      - name: Install what setup manages
+        run: |
+          eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
+          brew update
+          ./setup.sh --fix --unattended --personal
+          ./setup.sh --check || true
+      - name: Use the tools together
+        run: |
+          eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
+          python3 tests/compatibility.py
