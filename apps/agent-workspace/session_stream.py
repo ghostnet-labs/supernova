@@ -240,6 +240,7 @@ def run_stream(provider, interval, snapshot):
     pending = b""
     sequence = 0
     results = SimpleQueue()
+    collected, notify = os.pipe()
     active = False
     initialized = False
     deadline = 0
@@ -277,6 +278,7 @@ def run_stream(provider, interval, snapshot):
                     "active_subagents": [],
                 }
             )
+        os.write(notify, b"\n")
 
     def emit(state, refresh_ids=()):
         nonlocal sequence
@@ -317,8 +319,15 @@ def run_stream(provider, interval, snapshot):
                 heartbeat = now + 5
         except BrokenPipeError:
             return 0
-        ready, _, _ = select.select([sys.stdin], [], [], 0.1)
-        if ready:
+        # Sleep until there is something to do, rather than waking to look for it.
+        if not active:
+            timeout = max(0, deadline - time.monotonic())
+        else:
+            timeout = None if initialized else max(0, heartbeat - time.monotonic())
+        ready, _, _ = select.select([sys.stdin, collected], [], [], timeout)
+        if collected in ready:
+            os.read(collected, 1)
+        if sys.stdin in ready:
             data = os.read(sys.stdin.fileno(), 65536)
             if not data:
                 return 0
