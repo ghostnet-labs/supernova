@@ -68,7 +68,8 @@ source "$repo_dir/setup/status_output.sh"
 source "$repo_dir/setup/nightly_job.sh"
 
 # launchd, systemd and setup/guide.sh start this without the shell's PATH.
-export PATH="$repo_dir/dotfiles/.bin:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/home/linuxbrew/.linuxbrew/bin:$PATH"
+for prefix in /home/linuxbrew/.linuxbrew /usr/local /opt/homebrew; do PATH="$prefix/bin:$prefix/sbin:$PATH"; done
+export PATH="$repo_dir/dotfiles/.bin:$HOME/.local/bin:$PATH"
 
 machine="$(scutil --get LocalHostName 2>/dev/null || uname -n)"
 machine="${machine%%.*}"
