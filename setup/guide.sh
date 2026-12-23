@@ -401,7 +401,7 @@ collect_what() {
 app_name() {
   case "$1" in
     chatgpt) printf ChatGPT ;; ghostty) printf Ghostty ;; obsidian) printf Obsidian ;; rectangle) printf Rectangle ;;
-    claude) printf Claude ;; claude-code) printf 'Claude Code' ;; font-meslo*) printf 'Terminal font' ;; font-symbols*) printf 'Icon font' ;; *) printf '%s' "$1" ;;
+    claude) printf Claude ;; claude-code) printf 'Claude Code' ;; font-symbols*) printf 'Icon font' ;; *) printf '%s' "$1" ;;
   esac
 }
 
