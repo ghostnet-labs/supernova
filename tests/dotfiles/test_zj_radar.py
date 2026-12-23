@@ -14,6 +14,7 @@ import subprocess
 import tempfile
 import time
 import unittest
+from collections.abc import Callable
 from pathlib import Path
 
 
@@ -154,11 +155,15 @@ class ZjRadarTest(unittest.TestCase):
         # The server's own pane, 7, is only the one that happened to start it.
         shutil.copy(SCRIPT, self.root / "zj-radar")
         (self.root / "codex-sessions").write_text(
+            "import time\n"
             "from pathlib import Path\n"
             "from types import SimpleNamespace\n"
             "def live_rollouts(sessions):\n"
             f"    with open({str(self.root / 'searches')!r}, 'a') as searches:\n"
             "        searches.write(f'{sessions}\\n')\n"
+            "    deadline = time.monotonic() + 20\n"
+            f"    while not Path({str(self.root / 'finish-search')!r}).exists() and time.monotonic() < deadline:\n"
+            "        time.sleep(0.02)\n"
             "    shown = SimpleNamespace(zellij_pane_id='3', zellij_session='my work')\n"
             "    return {Path('/rollout-2026-12-22-shown.jsonl'): shown}\n"
         )
@@ -166,8 +171,10 @@ class ZjRadarTest(unittest.TestCase):
         # Codex starts a hook through a shell, which can stay between the two.
         (self.root / "app-server").write_text('sh -c "zj-radar notify codex; exit 0"\nexit 0\n')
 
+        sent = self.root / "sent"
+
         def notify_from_server(session: str, event: dict[str, object]) -> list[str]:
-            (self.root / "sent").write_text("")
+            sent.write_text("")
             subprocess.run(
                 ["codex", "app-server"],
                 executable="/bin/sh",
@@ -175,17 +182,32 @@ class ZjRadarTest(unittest.TestCase):
                 env=self.environment,
                 cwd=self.root,
                 text=True,
+                capture_output=True,
                 check=True,
             )
-            return (self.root / "sent").read_text().splitlines()
+            return sent.read_text().splitlines()
 
-        for event in (prompt("fix it"), tool("Bash", "ls"), stop("Done")):
-            name, payload = notify_from_server("shown", event)
-            self.assertEqual((name, json.loads(payload)["pane"]["id"]), ("my work", 3))
-        # Searching takes 0.4 s, so it happens once a turn, and nothing is left behind.
+        def wait_for(condition: Callable[[], bool]) -> None:
+            deadline = time.monotonic() + 30
+            while not condition() and time.monotonic() < deadline:
+                time.sleep(0.02)
+
+        # The search takes 0.3 s, so Codex gets its hook back before it is done.
+        self.assertEqual(notify_from_server("shown", prompt("fix it")), [])
+        (self.root / "finish-search").touch()
+        wait_for(lambda: sent.read_text().count("\n") == 2)
+        updates = [sent.read_text().splitlines()]
+        updates += [notify_from_server("shown", event) for event in (tool("Bash", "ls"), stop("Done"))]
+        for (name, payload), state in zip(updates, ("running", "running", "done")):
+            update = json.loads(payload)
+            self.assertEqual((name, update["pane"]["id"], update["status"]), ("my work", 3, state))
+        # Each turn searches once, and nothing is left behind.
         self.assertEqual((self.root / "searches").read_text(), f"{self.root}/.codex/sessions\n")
-        self.assertEqual(list((self.root / ".cache" / "zj-radar").iterdir()), [])
-        self.assertEqual(notify_from_server("hidden", prompt("fix it")), [])
+        saved = self.root / ".cache" / "zj-radar"
+        self.assertEqual(list(saved.iterdir()), [])
+        notify_from_server("hidden", prompt("fix it"))
+        wait_for(lambda: (saved / "hidden").exists() and (saved / "hidden").read_text() != "")
+        self.assertEqual(notify_from_server("hidden", tool("Bash", "ls")), [])
 
     def test_a_stuck_send_ends_even_when_codex_kills_the_hook(self) -> None:
         started = self.root / "started"

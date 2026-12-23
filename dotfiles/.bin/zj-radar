@@ -126,11 +126,12 @@ def in_shared_server() -> bool:
     return False
 
 
-def shared_server_pane(event: dict) -> str:
+def shared_server_pane(event: dict, dry_run: bool) -> str:
     """Find the pane showing the event's session, and direct Zellij to that pane's session.
 
     The server's own variables name whichever pane started it. The search takes
-    0.4 s, so each turn searches once and keeps the answer until the turn stops.
+    0.3 s, so each turn searches once, in the background, and keeps the answer
+    until the turn stops.
     """
     session_id = os.path.basename(text(event.get("session_id")))
     if not session_id:
@@ -144,6 +145,13 @@ def shared_server_pane(event: dict) -> str:
     if not found:
         import runpy
 
+        if not dry_run:
+            if os.fork():
+                os._exit(0)
+            # Codex waits until nothing holds its hook's output any more.
+            os.setsid()
+            for stream in (1, 2):
+                os.dup2(os.open(os.devnull, os.O_WRONLY), stream)
         sessions = runpy.run_path(os.path.join(os.path.dirname(os.path.realpath(__file__)), "codex-sessions"))
         codex_home = os.environ.get("CODEX_HOME") or os.path.expanduser("~/.codex")
         rollouts = sessions["live_rollouts"](sessions["Path"](codex_home, "sessions"))
@@ -164,7 +172,7 @@ def notify(dry_run: bool) -> None:
     if update is None:
         return
     if in_shared_server():
-        pane = shared_server_pane(event)
+        pane = shared_server_pane(event, dry_run)
     else:
         pane = os.environ.get("ZELLIJ_PANE_ID", "") if "ZELLIJ" in os.environ else ""
     pane = pane.removeprefix("terminal_")
