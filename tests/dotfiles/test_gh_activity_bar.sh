@@ -79,6 +79,17 @@ final class EventPages: URLProtocol {
     override func stopLoading() {}
 }
 
+extension Data {
+    // URLSession hands a request body to URLProtocol as a stream.
+    init(reading stream: InputStream) {
+        self.init()
+        stream.open()
+        defer { stream.close() }
+        var buffer = [UInt8](repeating: 0, count: 4096)
+        while case let count = stream.read(&buffer, maxLength: buffer.count), count > 0 { append(buffer, count: count) }
+    }
+}
+
 @main
 struct Check {
     static func main() async throws {
@@ -404,9 +415,46 @@ func checkFeeds() async throws {
             "html_url": "https://github.com/acme/rocket/pull/\(number)", "updated_at": "2026-10-04T12:00:00Z"]
         return (200, [:], try! JSONSerialization.data(withJSONObject: ["total_count": 101, "items": [item]]))
     }
-    let pulls = try await client.openPulls(repos: ["acme/rocket"])
+    let pulls = try await GitHubClient(token: { _ in nil }).openPulls(repos: ["acme/rocket"])
     precondition(pulls.pulls.count == 2 && pulls.incomplete && EventPages.count == 2)
     precondition(Set(pulls.pulls.map { $0.event.pullState }) == [.open, .draft])
+
+    // With a login, one GraphQL query per page or repository replaces the searches.
+    EventPages.stub { request in
+        precondition(request.url!.path == "/graphql" && request.httpMethod == "POST")
+        let sent = try! JSONSerialization.jsonObject(with: Data(reading: request.httpBodyStream!)) as! [String: Any]
+        let query = sent["query"] as! String, variables = sent["variables"] as! [String: String]
+        precondition(variables["owner"] == "acme" && variables["name"] == "rocket")
+        // GitHub rejects a variable that is declared but not used.
+        precondition(query.components(separatedBy: "$after").count == (variables["after"] == nil ? 1 : 3))
+        let bot: [String: Any] = ["__typename": "Bot", "login": "helper", "html_url": "https://github.com/apps/helper"]
+        let repository: [String: Any]
+        if query.contains("p7: pullRequest(number: 7)") {
+            repository = ["p7": ["title": "Retry uploads", "merged_at": "2026-10-04T12:00:00Z", "merged_by": bot]]
+        } else {
+            let first = variables["after"] == nil
+            precondition(first || variables["after"] == "page-2")
+            repository = ["pullRequests": ["totalCount": 2,
+                "pageInfo": ["hasNextPage": first, "endCursor": first ? "page-2" : "end"],
+                "nodes": [["number": first ? 1 : 2, "title": "Fixture", "draft": !first, "user": first ? bot : NSNull(),
+                           "html_url": "https://github.com/acme/rocket/pull/1", "updated_at": "2026-10-04T12:00:00Z"] as [String: Any]]]]
+        }
+        return (200, [:], try! JSONSerialization.data(withJSONObject: ["data": ["repository": repository]]))
+    }
+    var firstPages: [[Int?]] = []
+    let listed = try await client.openPulls(repos: ["acme/rocket"]) { firstPages.append($0.map { $0.event.pullNumber }) }
+    precondition(firstPages == [[1]] && EventPages.count == 2 && listed.total == 2 && !listed.incomplete)
+    precondition(Set(listed.pulls.map { $0.event.pullState }) == [.open, .draft])
+    precondition(listed.pulls.filter { $0.event.isBot }.map { $0.event.pullNumber } == [1], "Apps must still count as bots")
+    let merge = ActivityEvent(json: ["id": "1", "type": "PullRequestEvent", "created_at": "2026-10-04T12:00:00Z",
+        "actor": ["login": "alice"], "repo": ["name": "acme/rocket"], "payload": ["action": "merged", "number": 7]])!
+    let details = await client.pullDetails(for: [merge])
+    precondition(details.titles == ["acme/rocket#7": "Retry uploads"] && details.mergers["1"]?.login == "helper[bot]")
+    let known = await client.pullDetails(for: ActivityModel.filled([merge], titles: details.titles))
+    precondition(known.mergers["1"] != nil && EventPages.count == 3, "Known titles and mergers need no new request")
+    EventPages.stub { _ in (200, [:], Data(#"{"data":{"repository":null},"errors":[{"type":"NOT_FOUND","message":"x"}]}"#.utf8)) }
+    do { _ = try await client.openPulls(repos: ["acme/rocket"]); preconditionFailure("Expected an error") }
+    catch { precondition(error.localizedDescription.contains("inaccessible")) }
 
     // Personal and active-account quotas must remain independent.
     EventPages.stub { request in

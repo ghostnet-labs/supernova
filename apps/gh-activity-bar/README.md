@@ -29,11 +29,14 @@ regardless of the selected tab or whether the panel is open. Panel opens, wake,
 failed checks, and manual refreshes share that cooldown. Set
 `GH_ACTIVITY_BAR_INTERVAL` when installing to change the interval.
 Each repository requests one page of up to 50 events,
-with at most four feed requests in flight. ETags reuse unchanged responses.
+with at most eight requests in flight. ETags reuse unchanged responses.
+Open PRs, missing PR titles, and who merged a PR come from GitHub's GraphQL API.
+Without a login they come from its search API, which allows few requests a minute.
+At the first load each repository's newest 100 PRs show while the rest arrive.
 Rate limits pause requests per account and API quota; secondary limits pause
-all requests. Titles are searched only for repos needing title enrichment.
+all requests.
 
 Historical badges use the status recorded in the event. Merge attribution is
-verified against `merged_by` and matching `merged_at`, with up to four lookups
-per refresh; unresolved rows show “Merge actor unavailable.” Shared GitHub
+verified against who merged the PR and when; without a login, up to four are
+looked up per refresh. Unresolved rows show “Merge actor unavailable.” Shared GitHub
 Octicons come from `../lib/octicons/`.
