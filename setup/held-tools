@@ -1,0 +1,3 @@
+# Tools whose newest version breaks something, one per line: NAME and why. A failed
+# compatibility check of one of these does not stop a release, and computers keep
+# the version they have. Once its checks pass again, take the line out.
