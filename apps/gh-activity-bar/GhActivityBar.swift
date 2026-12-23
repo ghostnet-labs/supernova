@@ -538,7 +538,7 @@ final class GitHubClient {
     private var backoff: [String: TimeInterval] = [:]
     private let now: () -> Date
     private let token: (String?) async -> String?
-    private var credentials: [String: (loaded: Date, token: String?)] = [:]
+    private var credentials: [String: (loaded: Date, token: Task<String?, Never>)] = [:]
     private var renamed: [String: String] = [:]
 
     init(now: @escaping () -> Date = Date.init,
@@ -591,10 +591,11 @@ final class GitHubClient {
 
     private func credential(user: String?) async -> String? {
         let key = user ?? "active"
-        if let cached = credentials[key], now().timeIntervalSince(cached.loaded) < 900 { return cached.token }
-        let value = await token(user)
-        credentials[key] = (now(), value)
-        return value
+        if let cached = credentials[key], now().timeIntervalSince(cached.loaded) < 900 { return await cached.token.value }
+        // Requests running at once share this lookup.
+        let lookup = Task { [token] in await token(user) }
+        credentials[key] = (now(), lookup)
+        return await lookup.value
     }
 
     private func request(url: URL, repo: String) async -> URLRequest {
@@ -608,6 +609,25 @@ final class GitHubClient {
             request.setValue("Bearer \(value)", forHTTPHeaderField: "Authorization")
         }
         return request
+    }
+
+    // Four repositories or result pages at a time, with results in the given order.
+    private func batched<Item: Sendable, Value: Sendable>(
+        _ items: [Item], _ work: @escaping @MainActor (Item) async throws -> Value
+    ) async -> [(Item, Result<Value, Error>)] {
+        var results: [(Item, Result<Value, Error>)] = []
+        for start in stride(from: 0, to: items.count, by: 4) {
+            // Keep explicit task handles alive until every request in this batch
+            // finishes. Task-group completion crashes in the optimized build.
+            let tasks = items[start..<min(start + 4, items.count)].map { item in
+                Task { @MainActor () -> (Item, Result<Value, Error>) in
+                    do { return (item, .success(try await work(item))) }
+                    catch { return (item, .failure(error)) }
+                }
+            }
+            for task in tasks { results.append(await task.value) }
+        }
+        return results
     }
 
     // GitHub events can credit the PR author for an automated
@@ -636,32 +656,19 @@ final class GitHubClient {
         return MergeActor.verified(fromPR: result.0, eventDate: event.createdAt)
     }
 
-    // Bound concurrency across repositories; each feed needs only its newest 50.
+    // Each feed needs only its newest 50.
     func fetch(repos: [String]) async throws -> RepositoryFeed {
         let repos = canonicalRepositories(repos)
         var events: [ActivityEvent] = []
         var failures: [String: String] = [:]
-        for start in stride(from: 0, to: repos.count, by: 4) {
-            // Resolve credentials before spawning requests, once per account.
-            var requests: [(String, URLRequest)] = []
-            for repo in repos[start..<min(start + 4, repos.count)] {
-                let url = URL(string: "https://api.github.com/repos/\(repo)/events?per_page=\(Self.eventLimit)")!
-                requests.append((repo, await request(url: url, repo: repo)))
-            }
-            // Keep explicit task handles alive until every request in this batch
-            // finishes. Task-group completion crashes in the optimized build.
-            let tasks = requests.map { repo, request in
-                Task { @MainActor () -> (String, Result<[ActivityEvent], Error>) in
-                    do { return (repo, .success(try await self.page(request, repo: repo))) }
-                    catch { return (repo, .failure(error)) }
-                }
-            }
-            for task in tasks {
-                let (repo, result) = await task.value
-                switch result {
-                case .success(let fetched): events += fetched
-                case .failure(let error): failures[repo] = error.localizedDescription
-                }
+        let feeds = await batched(repos) { repo in
+            let url = URL(string: "https://api.github.com/repos/\(repo)/events?per_page=\(Self.eventLimit)")!
+            return try await self.page(await self.request(url: url, repo: repo), repo: repo)
+        }
+        for (repo, result) in feeds {
+            switch result {
+            case .success(let fetched): events += fetched
+            case .failure(let error): failures[repo] = error.localizedDescription
             }
         }
         if !repos.isEmpty, failures.count == repos.count {
@@ -728,13 +735,14 @@ final class GitHubClient {
         var incomplete = false
         var failures: [String] = []
         let repos = canonicalRepositories(repos)
-        for repo in repos {
-            do {
-                let result = try await openPulls(repo: repo)
-                pulls += result.pulls
-                total += result.total
-                incomplete = incomplete || result.incomplete
-            } catch { failures.append("\(repo): \(error.localizedDescription)") }
+        for (repo, result) in await batched(repos, { try await self.openPulls(repo: $0) }) {
+            switch result {
+            case .success(let found):
+                pulls += found.pulls
+                total += found.total
+                incomplete = incomplete || found.incomplete
+            case .failure(let error): failures.append("\(repo): \(error.localizedDescription)")
+            }
         }
         if !repos.isEmpty, failures.count == repos.count { throw FetchError(failures.joined(separator: "\n")) }
         let sorted = pulls.sorted { $0.event.createdAt > $1.event.createdAt }
@@ -742,32 +750,38 @@ final class GitHubClient {
     }
 
     private func openPulls(repo: String) async throws -> PullSearchResult {
-        var pulls: [OpenPullRequest] = []
-        var total = 0
-        var incomplete = false
-        for page in 1...10 {
-            let url = URL(string: "https://api.github.com/search/issues?q=repo:\(repo)+is:pr+is:open&sort=updated&order=desc&per_page=100&page=\(page)")!
-            let request = await request(url: url, repo: repo)
-            let (data, http) = try await data(for: request)
-            guard http.statusCode == 200 else { throw responseError(data, http) }
-            let result = try PullSearchResult(data: data)
-            pulls += result.pulls.filter { $0.event.repo.caseInsensitiveCompare(repo) == .orderedSame }
-            total = result.total
-            incomplete = incomplete || result.incomplete
-            if page * Self.pageSize >= min(total, 1_000) { break }
+        // The first page says how many there are; GitHub serves at most 1,000 results.
+        var pages = [try await openPulls(repo: repo, page: 1)]
+        let last = (min(pages[0].total, 1_000) + Self.pageSize - 1) / Self.pageSize
+        for (_, page) in await batched(Array(stride(from: 2, through: last, by: 1)), { try await self.openPulls(repo: repo, page: $0) }) {
+            pages.append(try page.get())
         }
+        var pulls = pages.flatMap(\.pulls)
+        let total = pages.last!.total
+        let incomplete = pages.contains(where: \.incomplete)
         var seen = Set<String>()
         pulls = pulls.filter { seen.insert($0.id).inserted }
         return PullSearchResult(pulls: pulls, total: total, incomplete: incomplete || pulls.count < total)
     }
 
+    private func openPulls(repo: String, page: Int) async throws -> PullSearchResult {
+        let url = URL(string: "https://api.github.com/search/issues?q=repo:\(repo)+is:pr+is:open&sort=updated&order=desc&per_page=\(Self.pageSize)&page=\(page)")!
+        let (data, http) = try await data(for: await request(url: url, repo: repo))
+        guard http.statusCode == 200 else { throw responseError(data, http) }
+        let result = try PullSearchResult(data: data)
+        return PullSearchResult(pulls: result.pulls.filter { $0.event.repo.caseInsensitiveCompare(repo) == .orderedSame },
+                                total: result.total, incomplete: result.incomplete)
+    }
+
     func pullTitles(repos: [String]) async -> [String: String] {
         var titles: [String: String] = [:]
-        for repo in repos {
+        let searches = await batched(repos) { repo in
             let url = URL(string: "https://api.github.com/search/issues?q=repo:\(repo)+is:pr&sort=updated&order=desc&per_page=100")!
-            let request = await request(url: url, repo: repo)
-            guard let (data, response) = try? await data(for: request), response.statusCode == 200 else { continue }
-            titles.merge(Self.titles(fromSearch: data)) { _, new in new }
+            let (data, response) = try await self.data(for: await self.request(url: url, repo: repo))
+            return response.statusCode == 200 ? Self.titles(fromSearch: data) : [:]
+        }
+        for (_, result) in searches {
+            if let found = try? result.get() { titles.merge(found) { _, new in new } }
         }
         return titles
     }
