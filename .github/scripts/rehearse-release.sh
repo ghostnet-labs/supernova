@@ -121,13 +121,33 @@ mac_rehearse() {
   rm stopped
 }
 
-# Personal scope and the repairs; Enter skips every other question.
+# A personal Mac, without a sign-in, a name for commits or nightly updates. Releases
+# up to v0.2.3 have no guided setup, only questions.
 mac_bootstrap() {
   expect -c '
-    set timeout 1800
+    set timeout 60
+    set env(TERM) xterm-256color
+    set stty_init "rows 24 columns 80"
+    proc answer {title keys} {
+      expect -ex $title {} timeout { puts "\nThe guided setup did not ask: $title"; exit 1 } eof { exit 1 }
+      send $keys
+    }
+    set down "\033\[B"
     spawn -noecho /bin/bash bootstrap.sh
     expect {
-      -ex {[2] Work: } { send "1\r"; exp_continue }
+      -ex "set up this Mac" {
+        send "\r"
+        answer "What is this Mac for?" "\r"
+        answer "Skip for now" "$down\r"
+        answer "Your commits" "$down\r"
+        answer "How should this Mac look?" "\r"
+        answer "Keep this Mac up to date?" "$down\r"
+        answer "Ready to install" "\r"
+        set timeout 1800
+        answer "This Mac is ready" "\033\[C\r"
+        expect eof
+      }
+      -ex {[2] Work: } { set timeout 1800; send "1\r"; exp_continue }
       -ex {managed repairs? [y/N] } { send "y\r"; exp_continue }
       -re {\[y/N\] $} { send "\r"; exp_continue }
       -re {for your [^\n]*: $} { send "\r"; exp_continue }
