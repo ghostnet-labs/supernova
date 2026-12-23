@@ -361,6 +361,13 @@ when_abbreviation="$(TZ=UTC _WHEN_NOW_EPOCH=1788467400 when "2026-09-03 12:30 MD
 
 when_rfc2822="$(TZ=UTC _WHEN_NOW_EPOCH=1788467400 when "Thu, 03 Sep 2026 18:30:00 GMT")" || fail_test "when RFC 2822 conversion failed"
 [[ "$when_rfc2822" == "$when_epoch" ]] || fail_test "when RFC 2822 conversion differs from epoch"
+
+when_rfc2822_utc="$(TZ=UTC _WHEN_NOW_EPOCH=1788467400 when "Thu, 03 Sep 2026 18:30:00 -0000")" || fail_test "when RFC 2822 -0000 conversion failed"
+[[ "$when_rfc2822_utc" == "$when_epoch" ]] || fail_test "when RFC 2822 -0000 is not read as UTC"
+
+when_rfc2822_no_zone="$(TZ=UTC _WHEN_NOW_EPOCH=1788467400 when "Thu, 03 Sep 2026 18:30:00")" || fail_test "when RFC 2822 conversion without a zone failed"
+[[ "$when_rfc2822_no_zone" == "$(TZ=UTC _WHEN_NOW_EPOCH=1788467400 when 1788481800)" ]] || fail_test "when RFC 2822 without a zone is not read as Mountain time"
+
 # 2026-12-07 15:00:00 UTC is epoch 1796655600.
 when_rfc2822_est="$(TZ=UTC _WHEN_NOW_EPOCH=1788467400 when "Mon, 07 Dec 2026 10:00:00 EST")" || fail_test "when RFC 2822 EST conversion failed"
 [[ "$when_rfc2822_est" == "$(TZ=UTC _WHEN_NOW_EPOCH=1788467400 when 1796655600)" ]] || fail_test "when RFC 2822 EST conversion differs from epoch"
