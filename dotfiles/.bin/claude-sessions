@@ -96,16 +96,34 @@ def claude_desktop_home() -> Path:
     return Path(os.environ.get("CLAUDE_DESKTOP_HOME") or Path.home() / "Library/Application Support/Claude")
 
 
-def desktop_archive_flags(home: Path) -> dict[str, bool]:
-    """Map cliSessionId -> isArchived from the desktop app's Cowork session metadata, if present."""
+def desktop_archive_flags(home: Path, cache=None) -> dict[str, bool]:
+    """Map cliSessionId -> isArchived from the desktop app's Cowork session metadata, if present.
+
+    These files total tens of megabytes, so CACHE keeps what each one said and only changed files are read.
+    """
+    store = cache.directory / "desktop-archives.json" if cache and cache.directory else None
+    try:
+        known = json.loads(store.read_text(encoding="utf-8")) if store else {}
+    except (OSError, ValueError):
+        known = {}
+    changed = False
     flags: dict[str, bool] = {}
     for path in (home / "claude-code-sessions").glob("*/*/*.json"):
         try:
-            record = json.loads(path.read_text(encoding="utf-8"))
+            info = path.stat()
+            stamp = [info.st_ino, info.st_size, info.st_mtime_ns]
+            if known.get(str(path), [None])[0] != stamp:
+                record = json.loads(path.read_text(encoding="utf-8"))
+                record = record if isinstance(record, dict) else {}
+                known[str(path)] = [stamp, record.get("cliSessionId"), record.get("isArchived")]
+                changed = True
         except (OSError, ValueError):
             continue
-        if isinstance(record, dict) and isinstance(record.get("cliSessionId"), str) and isinstance(record.get("isArchived"), bool):
-            flags[record["cliSessionId"]] = record["isArchived"]
+        _, session_id, archived = known[str(path)]
+        if isinstance(session_id, str) and isinstance(archived, bool):
+            flags[session_id] = archived
+    if store and changed:
+        cache.write(store, known)
     return flags
 
 
@@ -347,11 +365,17 @@ def session_row(path: Path, live: Optional[LiveSession], cache=None, archived: b
     }
 
 
-def subagent_rows(root: dict[str, object], now: float, cache=None, include_finished: bool = False) -> list[dict[str, object]]:
-    """Return children of a session, optionally retaining completed child history."""
+def subagent_rows(root: dict[str, object], now: float, seen: set[str], cache=None, include_finished: bool = False) -> list[dict[str, object]]:
+    """Return children of a session, optionally retaining completed child history.
+
+    Resuming a session can copy its children into the new one, so skip those SEEN under a newer session.
+    """
     directory = Path(str(root["transcript_path"])).with_suffix("") / "subagents"
     rows: list[dict[str, object]] = []
     for path in directory.glob("agent-*.jsonl"):
+        session_id = path.stem.removeprefix("agent-")
+        if session_id in seen:
+            continue
         try:
             modified = path.stat().st_mtime
         except OSError:
@@ -360,6 +384,7 @@ def subagent_rows(root: dict[str, object], now: float, cache=None, include_finis
         live = root["liveness"] == "OPEN" and summary["stop"] != "end_turn"
         if not live and not include_finished:
             continue
+        seen.add(session_id)
         status = ("BUSY" if now - modified <= SUBAGENT_ACTIVE_SECONDS else "IDLE") if live else "CLOSED"
         try:
             meta = json.loads(path.with_suffix(".meta.json").read_text(encoding="utf-8"))
@@ -372,7 +397,7 @@ def subagent_rows(root: dict[str, object], now: float, cache=None, include_finis
         rows.append({
             **session_row(path, None, cache),
             **{key: root[key] for key in ("agent", "cwd", "git_branch", "liveness", "zellij_session", "zellij_pane_id", "tmux_socket", "tmux_pane", "live_pid")},
-            "session_id": path.stem.removeprefix("agent-"),
+            "session_id": session_id,
             "root_session_id": root["session_id"],
             "parent_thread_id": root["session_id"],
             "thread_source": "subagent",
@@ -419,7 +444,7 @@ def collect_rows(home: Path, live_only: bool, include_subagents: bool, limit: Op
             if path.stem in live:
                 stamped.append((live[path.stem].started_at, path))
     stamped.sort(reverse=True)
-    archive_flags = desktop_archive_flags(claude_desktop_home())
+    archive_flags = desktop_archive_flags(claude_desktop_home(), cache)
     rows: list[dict[str, object]] = []
     seen = set()
     now = time.time()
@@ -433,7 +458,7 @@ def collect_rows(home: Path, live_only: bool, include_subagents: bool, limit: Op
             continue
         rows.append(row)
         if include_subagents and (row["liveness"] == "OPEN" or include_finished):
-            rows.extend(subagent_rows(row, now, cache, include_finished=include_finished))
+            rows.extend(subagent_rows(row, now, seen, cache, include_finished=include_finished))
     return rows
 
 
