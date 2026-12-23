@@ -3,6 +3,8 @@ import Observation
 import SwiftUI
 import os
 
+private final class Lookups: @unchecked Sendable { var count = 0 }
+
 @main struct WorkspaceChecks {
     static func check(_ value: @autoclosure () -> Bool, _ message: String) {
         if !value() { print("FAIL: \(message)"); exit(1) }
@@ -122,7 +124,8 @@ import os
         otherCheckout["root_session_id"] = "live"; otherCheckout["thread_source"] = "subagent"
         store.applyProvider(try snapshot(.codex, rows: codexRows, children: [child, otherCheckout]), baseline: true)
         store.applyProvider(try snapshot(.claude, rows: claudeRows), baseline: true)
-        let worktrees = WorktreeModel(autoRefresh: false, lookupPulls: { _ in PullRequestLookup() })
+        let lookups = Lookups()
+        let worktrees = WorktreeModel(autoRefresh: false, lookupPulls: { _ in lookups.count += 1; return PullRequestLookup() })
         var confirmations = 0
         let workspace = WorkspaceModel(sessions: store, worktrees: worktrees, defaults: defaults, start: false,
                                       confirmAgents: { confirmations += 1 })
@@ -148,6 +151,15 @@ import os
         check(workspace.recent.count == 20 && workspace.recent.first?.id == "history-24", "Recent is latest 20 inactive non-archived sessions")
         check(worktrees.records.filter { $0.path == linked }.allSatisfy { !$0.safeToRemove && !$0.canRebase }, "Claude protects worktree")
         print(String(format: "PASS: workspace discovery and association (%.2fs)", Date().timeIntervalSince(begin)))
+        func pause(until done: () -> Bool = { false }) async throws { for _ in 0..<50 where !done() { try await Task.sleep(for: .milliseconds(20)) } }
+        try await pause { lookups.count == 1 }
+        worktrees.pullRefreshInterval = 0
+        worktrees.refresh(quietly: true); try await pause()
+        check(lookups.count == 1, "a closed window looks up pull requests once, not on every refresh: \(lookups.count)")
+        workspace.setVisible(true); try await pause { lookups.count == 2 }
+        check(lookups.count == 2, "opening the window catches up: \(lookups.count)")
+        workspace.setVisible(false); worktrees.pullRefreshInterval = 55
+        print("PASS: pull request lookups wait for an open window")
 
         workspace.navigate(.init(kind: .repository, key: repo))
         worktrees.selection = [linked]; worktrees.search = "feature"

@@ -49,6 +49,7 @@ final class WorkspaceModel: ObservableObject {
         sessions.acceptedSchemes = ["agent-workspace"]
         sessions.onChooseSession = { [weak self] id in self?.navigate(WorkspacePage(kind: .conversation, key: id)) }
         worktrees.pullRefreshInterval = 55
+        worktrees.pausesPulls = true
         worktrees.scan = { [weak self] in
             guard let self else { return ([], [:]) }
             return await WorktreeScanner.scan(projectRoot: Self.projectRoot,
@@ -103,7 +104,7 @@ final class WorkspaceModel: ObservableObject {
         if start {
             worktrees.cache.onChange = { [weak self] in Task { @MainActor in self?.refreshAfterChange() } }
             worktrees.refresh()
-            // Keeps pull requests current, and rereads every repository now and then in case a change went unreported.
+            // Keeps an open window's pull requests current and the menu bar's Git status, and rereads every repository now and then in case a change went unreported.
             Timer.publish(every: 60, on: .main, in: .common).autoconnect().sink { [weak self] _ in
                 guard let self, self.worktrees.busy.isEmpty else { return }
                 if Date().timeIntervalSince(self.lastFullScan) >= 600 { self.lastFullScan = Date(); self.worktrees.cache.forgetAll() }
@@ -237,6 +238,7 @@ final class WorkspaceModel: ObservableObject {
     }
     func setVisible(_ value: Bool) {
         visible = value
+        worktrees.pausesPulls = !value
         sessions.setBrowserVisible(value && page.kind == .conversation)
         if value { worktrees.refresh(quietly: true) }
     }

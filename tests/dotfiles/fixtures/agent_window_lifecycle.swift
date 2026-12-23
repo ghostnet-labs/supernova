@@ -1,6 +1,16 @@
 import AppKit
 import SwiftUI
 
+/// Counts its own redraws, and shows the store so that a change to it is one.
+private struct Counted: View {
+    @ObservedObject var store: SessionStore
+    static var redraws = 0
+    var body: some View {
+        Self.redraws += 1
+        return Text("Window lifecycle fixture \(store.transcriptQuery)").frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
 @main struct WindowLifecycleChecks {
     @MainActor static func main() {
         let app = NSApplication.shared
@@ -21,7 +31,7 @@ import SwiftUI
         defer { store.stop() }
         let title = "Agent Workspace Window Test"
         let delegate = AppDelegate(store: store, title: title, rootView: {
-            AnyView(Text("Window lifecycle fixture").frame(maxWidth: .infinity, maxHeight: .infinity))
+            AnyView(Counted(store: store))
         },
                                    keepsDockIconWhenClosed: mode != "legacy")
         let frameName = CommandLine.arguments[2]
@@ -76,12 +86,20 @@ import SwiftUI
         check(delegate.dockPolicy == .regular, "hiding the app keeps it in the app switcher")
         delegate.showBrowser(); settle()
         check(!app.isHidden && window.isVisible, "opening unhides the browser")
+        var before = Counted.redraws
+        store.transcriptQuery = "open"; settle()
+        check(Counted.redraws > before, "an open browser shows a change")
+        let content = window.contentViewController
         window.performClose(nil); settle()
         check(!window.isVisible, "closing closes the browser")
+        before = Counted.redraws
+        store.transcriptQuery = "closed"; settle()
+        check(Counted.redraws == before, "a closed browser draws nothing")
         check(delegate.dockPolicy == (mode == "legacy" ? .accessory : .regular), "closing keeps Agent Workspace in the Dock and app switcher")
         check(!delegate.applicationShouldTerminateAfterLastWindowClosed(app), "monitoring survives window close")
         _ = delegate.applicationShouldHandleReopen(app, hasVisibleWindows: false); settle()
         check(window.isVisible && delegate.dockPolicy == .regular, "Dock reopen restores the same browser")
+        check(content != nil && window.contentViewController === content && Counted.redraws > before, "reopening keeps the browser's state and catches up")
         check(app.windows.filter { $0.title == title }.count == 1, "Dock reopen does not create a duplicate")
         check(window.frame == browserFrame, "close and reopen preserve the size and position")
         if mode == "save-frame" {
