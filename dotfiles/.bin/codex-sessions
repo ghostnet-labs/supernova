@@ -1798,7 +1798,8 @@ def build_tui_app(options: ReportOptions):
             if self.selected and previous_width and previous_width != event.size.width:
                 if self.transcript_resize_timer is not None:
                     self.transcript_resize_timer.stop()
-                self.transcript_resize_timer = self.set_timer(0.12, self.reflow_transcript)
+                # On a busy computer the new layout can take longer than the timer.
+                self.transcript_resize_timer = self.set_timer(0.12, lambda: self.call_after_refresh(self.reflow_transcript))
 
         def reflow_transcript(self) -> None:
             self.transcript_resize_timer = None
