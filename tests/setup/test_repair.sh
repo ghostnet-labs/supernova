@@ -386,6 +386,27 @@ assert_contains "$rectangle_refusal_output" "not the expected Rectangle app (bun
 assert_contains "$rectangle_refusal_output" "refusing to overwrite it"
 assert_not_contains "$rectangle_refusal_output" "install --cask --force rectangle"
 
+# An app that Apple's check accepts is marked as approved, and others are left alone.
+mkdir -p "$TMP_ROOT"/brew/Caskroom/{ghostty,obsidian,rectangle}/1.0
+for app in ghostty obsidian rectangle; do ln -s "/Applications/$app.app" "$TMP_ROOT/brew/Caskroom/$app/1.0/$app.app"; done
+approve_output="$(TEST_BREW="$TMP_ROOT/brew" HOME="$TMP_ROOT" /bin/bash -c '
+  source "$1"
+  PLATFORM=macos
+  BREW_BIN=brew_fixture
+  setup_macos_apps() { printf "%s\n" ghostty obsidian rectangle font-meslo; }
+  brew_fixture() { printf "%s\n" "$TEST_BREW"; }
+  spctl() { [[ "$*" != *obsidian* ]]; }
+  xattr() {
+    if [[ "$1" == -w ]]; then printf "marked: %s %s\n" "$3" "${4##*/}" >&3; return 0; fi
+    case "$3" in *rectangle.app) printf "03c1;6a960fd3;;ID\n" ;; *[*]*) return 1 ;; *) printf "0381;6a960fd3;;ID\n" ;; esac
+  }
+  pass() { :; }
+  info() { printf "info: %s\n" "$1"; }
+  approve_apps
+' _ "$REPAIR" 3>&1)"
+[[ "$approve_output" == $'marked: 03c1;6a960fd3;;ID ghostty.app\ninfo: macOS asks before it opens obsidian for the first time' ]] ||
+  fail_test "approving apps printed: $approve_output"
+
 run_rectangle_configure() {
   TEST_PLATFORM="$1" TEST_RECTANGLE_RUNNING="$2" TEST_DEFAULTS_STATUS="$3" TEST_OPEN_STATUS="$4" HOME="$TMP_ROOT" /bin/bash -c '
   source "$1"

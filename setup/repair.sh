@@ -915,6 +915,29 @@ install_apps() {
   fi
 }
 
+# macOS asks before it opens a downloaded app for the first time. These were chosen
+# in setup, so mark them as approved, as Homebrew does for updates. Apple's check of
+# the app has to pass first, and macOS still does its own when the app starts.
+approve_apps() {
+  local app bundle mark flags prefix
+
+  [[ "$PLATFORM" == macos && "$DRY_RUN" != true ]] || return 0
+  prefix="$("${BREW_BIN:-brew}" --prefix)" || return 0
+  while IFS= read -r app; do
+    for bundle in "$prefix/Caskroom/$app"/*/*.app; do
+      mark="$(xattr -p com.apple.quarantine "$bundle" 2>/dev/null)" || continue
+      flags=$((16#${mark%%;*}))
+      (((flags & 0x40) == 0)) || continue
+      if spctl --assess --type execute "$(readlink "$bundle")" 2>/dev/null &&
+        xattr -w com.apple.quarantine "$(printf '%04x' $((flags | 0x40)));${mark#*;}" "$bundle" 2>/dev/null; then
+        pass "$app opens without asking"
+      else
+        info "macOS asks before it opens $app for the first time"
+      fi
+    done
+  done < <(setup_macos_apps "$WORK_ENV")
+}
+
 apply_rectangle_settings() {
   local setting key value_type value
 
@@ -1547,6 +1570,7 @@ setup_repair_apply() (
   if setup_repair_has_action platform "$@"; then
     setup_progress begin apps
     install_apps
+    approve_apps
     configure_rectangle
     install_fonts_linux
   fi
