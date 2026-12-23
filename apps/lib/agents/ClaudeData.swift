@@ -32,11 +32,25 @@ enum ClaudeData {
         var lineStart = 0
         for newline in newlines {
             defer { lineStart = newline + 1 }
-            guard newline > lineStart,
+            guard newline > lineStart, !isOtherRecord(data, lineStart..<newline),
                   let record = try? JSONSerialization.jsonObject(with: data.subdata(in: lineStart..<newline)) as? [String: Any] else { continue }
             consume(record, start + UInt64(lineStart))
         }
         return (start + UInt64(last + 1), start != offset, start + UInt64(data.count) < size)
+    }
+
+    // Request logs and snapshots, up to a third of a transcript, start with their type. Messages start with
+    // their parent's ID, so a record that starts with a type the conversation doesn't show needs no parsing.
+    private static let typeStart = Array(#"{"type":""#.utf8)
+    private static let shownTypes = ["user", "assistant", "system", "attachment"].map { Array(($0 + "\"").utf8) }
+
+    private static func isOtherRecord(_ data: Data, _ line: Range<Int>) -> Bool {
+        data.withUnsafeBytes { bytes in
+            func has(_ text: [UInt8], at start: Int) -> Bool {
+                start + text.count <= line.upperBound && memcmp(bytes.baseAddress! + start, text, text.count) == 0
+            }
+            return has(typeStart, at: line.lowerBound) && !shownTypes.contains { has($0, at: line.lowerBound + typeStart.count) }
+        }
     }
 
     static func blocks(_ record: [String: Any]) -> [[String: Any]] {
