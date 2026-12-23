@@ -74,7 +74,7 @@ CHECKOUT = {
           echo "curl: (6) Could not resolve host: ghcr.io" >>"$SETUP_LOG_FILE"
           say fail "neovim installation failed or is unavailable" "Error: neovim: curl: (6) Could not resolve host"; exit 1
         fi
-        printf '%s\n' '==> Fetching downloads for: atuin and neovim' '✔︎ Bottle Manifest neovim (0.13.0)' '✔︎ Bottle atuin (18.29.0)' >>"$SETUP_LOG_FILE"
+        printf '%s\n' '==> Fetching downloads for: atuin and neovim' '✔︎ Bottle Manifest neovim (0.13.0)' '✔︎ Bottle atuin@18 (18.29.0)' >>"$SETUP_LOG_FILE"
         sleep "${FAKE_SLOW:-0.2}"
         say begin settings
         if [ -e "$FAKE/forget" ]; then rm "$FAKE/forget"; say fail "The login shell" "sudo needs your password"; exit 1; fi
