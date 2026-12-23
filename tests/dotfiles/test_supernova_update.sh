@@ -40,8 +40,8 @@ release() {
 origin="$tmp/origin/supernova"
 mkdir -p "$origin/dotfiles/.bin" "$origin/dotfiles/codex" "$origin/dotfiles/.claude" "$origin/setup"
 git init -q -b main "$origin"
-cp "$root/dotfiles/.bin/supernova-update" "$origin/dotfiles/.bin/"
-cp "$root/setup/status_output.sh" "$root/setup/nightly_job.sh" "$origin/setup/"
+cp "$root/dotfiles/.bin/supernova-update" "$root/dotfiles/.bin/supernova" "$origin/dotfiles/.bin/"
+cp "$root/setup/status_output.sh" "$root/setup/nightly_job.sh" "$root/setup/ui.sh" "$origin/setup/"
 printf '.local/\n' >"$origin/.gitignore"
 : >"$origin/failures"
 echo one >"$origin/dotfiles/codex/config.toml"
@@ -102,7 +102,40 @@ assert_equals "$(version "$machine")" v0.10.0
 assert_equals "$(git -C "$machine" branch --show-current)" main
 assert_contains "$(cat "$CALLS")" 'setup --fix --unattended at v0.10.0 skip=claude'
 [[ "$macos" == false ]] || assert_contains "$(cat "$CALLS")" 'reinstall-apps --stale'
-assert_contains "$(/bin/bash "$updater")" 'Updated to supernova v0.10.0'
+assert_contains "$(/bin/bash "$updater")" '✓  test-mac             v0.10.0   today at '
+
+# supernova shows that too, and what the check says about this computer.
+supernova="$machine/dotfiles/.bin/supernova"
+output="$(/bin/bash "$supernova")"
+assert_contains "$output" 'supernova v0.10.0'
+assert_contains "$output" '✓  test-mac '
+assert_contains "$output" 'Everything works here'
+echo "neovim is missing" >"$HOME/failures"
+output="$(/bin/bash "$supernova")"
+assert_contains "$output" '1 of the checks found something to repair. To repair it: supernova fix'
+rm "$HOME/failures"
+
+# --undo goes back one release. The nightly run stays there until a newer one.
+status=0
+output="$(/bin/bash "$updater" --undo </dev/null 2>&1)" || status=$?
+assert_equals "$status" 0
+assert_contains "$output" 'Went back from v0.10.0 to v0.9.0'
+assert_equals "$(git -C "$machine" status --porcelain --branch | head -n 1)" '## main...origin/main [behind 2]'
+assert_contains "$(cat "$CALLS")" 'at v0.9.0'
+run_update 0
+assert_contains "$output" 'Nothing newer than v0.10.0, which was undone here'
+assert_equals "$(version "$machine")" v0.9.0
+/bin/bash "$updater" --undo </dev/null >/dev/null 2>&1
+assert_equals "$(version "$machine")" v0.1.0
+run_update 0
+assert_equals "$(version "$machine")" v0.1.0
+status=0
+output="$(/bin/bash "$updater" --undo </dev/null 2>&1)" || status=$?
+assert_equals "$status" 1
+assert_contains "$output" 'There is no release before v0.1.0'
+release "$origin" v0.10.1
+run_update 0
+assert_equals "$(version "$machine")" v0.10.1
 
 # A checkout past the newest release never moves backwards.
 git -C "$machine" merge -q --ff-only origin/main
@@ -217,6 +250,7 @@ release "$tmp/origin/overlay" -
 release "$origin" v0.16.0
 run_update 0
 assert_contains "$output" 'Updated to supernova v0.16.0. Waiting for your work: overlay has uncommitted changes (tool)'
+assert_contains "$(/bin/bash "$updater")" 'Waiting for your work'
 [[ "$macos" == false ]] || grep -qx 'reinstall-apps --stale WORK_ROOT=' "$CALLS" || fail_test "the overlay's apps were rebuilt"
 git -C "$tmp/dev/overlay" checkout -q -- tool
 
@@ -239,47 +273,19 @@ git -C "$machine" config supernova.reportRemote "$tmp/reports"
 
 # Without --report, a personal machine connects to the private repository named
 # machines beside supernova's. Folders stand in for GitHub: one for what anyone
-# can read, one for what a signed-in machine can, and one for what an SSH key can.
+# can read, one for what a signed-in machine can write, and one for an SSH key.
 hub="$tmp/hub"
 mkdir -p "$hub/anyone/me" "$hub/ssh/me"
 printf '[url "%s/anyone/"]\n\tinsteadOf = https://github.com/\n[url "%s/ssh/"]\n\tinsteadOf = git@github.com:\n' "$hub" "$hub" >"$tmp/gitconfig"
 export GIT_CONFIG_GLOBAL="$tmp/gitconfig"
-# connect ORIGIN [ANSWER] installs from a checkout of ORIGIN, in a terminal when
-# there is an answer to type, and leaves the result in output and remote.
+# connect ORIGIN installs from a checkout of ORIGIN, and leaves the result in output
+# and remote.
 connect() {
   git -C "$machine" config --unset supernova.reportRemote || true
   git -C "$machine" config remote.origin.url "$1"
-  if (($# == 1)); then
-    output="$(/bin/bash "$updater" --install </dev/null 2>&1)" || fail_test "--install failed: $output"
-  else
-    output="$(python3 -c 'import os, pty, sys
-pid, fd = pty.fork()
-if pid == 0:
-    os.execvp("/bin/bash", ["/bin/bash", sys.argv[1], "--install"])
-os.write(fd, sys.argv[2].encode() + b"\n")
-out = b""
-while True:
-    try:
-        chunk = os.read(fd, 4096)
-    except OSError:
-        break
-    if not chunk:
-        break
-    out += chunk
-print(out.decode())
-sys.exit(os.waitpid(pid, 0)[1] != 0)' "$updater" "$2")" || fail_test "--install failed in a terminal: $output"
-  fi
+  output="$(/bin/bash "$updater" --install </dev/null 2>&1)" || fail_test "--install failed: $output"
   remote="$(git -C "$machine" config supernova.reportRemote)" || remote=none
 }
-# gh knows the accounts in gh-accounts, the active one first. Git gets into
-# me/machines once gh knows me.
-printf '%s\n' '#!/bin/sh' 'echo "gh $*" >>"$CALLS"' 'accounts="$HOME/gh-accounts"' 'case "$1 $2" in' \
-  '--active-account*) head -n 1 "$accounts" 2>/dev/null ;;' \
-  '"auth login") [ ! -e "$HOME/no-access" ] || exit 1; echo me >>"$accounts" ;;' \
-  '"auth setup-git") ! grep -qx me "$accounts" || git init -q --bare "$HUB/anyone/me/machines.git" ;;' \
-  'esac' >"$HOME/.local/bin/gh"
-chmod +x "$HOME/.local/bin/gh"
-export HUB="$hub"
 
 # This is a work machine until here. Its results could name work tools, so they
 # stay on it.
@@ -306,39 +312,17 @@ connect https://github.com/me/supernova.git
 assert_equals "$remote" git@github.com:me/machines.git
 rm -rf "$hub/ssh/me/machines.git"
 
-# Without access, a terminal offers a GitHub sign-in; without one, or after a
-# no, results stay on the machine and updates are still turned on.
-: >"$CALLS"
+# Without access, results stay on the machine and updates are still turned on.
 connect https://github.com/me/supernova.git
 assert_equals "$remote" none
-assert_not_contains "$output" 'Connect it with'
-connect https://github.com/me/supernova.git n
-assert_equals "$remote" none
-assert_contains "$output" 'Connect it with your GitHub account? [y/N]'
-assert_contains "$output" 'updates every night at 5:00'
-assert_not_contains "$(cat "$CALLS")" 'gh auth login'
-touch "$HOME/no-access"
-connect https://github.com/me/supernova.git y
-assert_equals "$remote" none
 assert_contains "$output" "can't write to me/machines"
-rm "$HOME/no-access"
-connect https://github.com/me/supernova.git y
+assert_contains "$output" 'updates every night at 5:00'
+# With a GitHub sign-in, Git gets in.
+git init -q --bare "$hub/signed-in/me/machines.git"
+printf '[url "%s/signed-in/"]\n\tpushInsteadOf = https://github.com/\n' "$hub" >>"$tmp/gitconfig"
+connect https://github.com/me/supernova.git
 assert_equals "$remote" https://github.com/me/machines.git
-assert_contains "$(cat "$CALLS")" 'gh auth login --hostname github.com --git-protocol https --web'
-assert_not_contains "$(cat "$CALLS")" 'gh auth switch'
-# When gh already knows the right account, Git only has to use it.
-rm -rf "$hub/anyone/me/machines.git"
-: >"$CALLS"
-connect https://github.com/me/supernova.git y
-assert_equals "$remote" https://github.com/me/machines.git
-assert_not_contains "$(cat "$CALLS")" 'gh auth login'
-# Another account, such as a work one, stays the active one.
-rm -rf "$hub/anyone/me/machines.git"
-echo me_work >"$HOME/gh-accounts"
-connect https://github.com/me/supernova.git y
-assert_equals "$remote" https://github.com/me/machines.git
-assert_contains "$output" 'me_work has no access to me/machines'
-assert_contains "$(cat "$CALLS")" $'gh auth login --hostname github.com --git-protocol https --web\ngh auth setup-git --hostname github.com\ngh auth switch --hostname github.com --user me_work'
+git init -q --bare "$hub/anyone/me/machines.git"
 # Now anyone can read it, as with a public repository, so it isn't used.
 connect https://github.com/me/supernova.git
 assert_equals "$remote" none

@@ -15,6 +15,21 @@ send_result() {
     setup_status_warning "The result could not be sent to $remote"
 }
 
+# Say when WHEN, "YYYY-MM-DD HH:MM", was, such as "today at 5:00".
+days_ago() {
+  local day="${1%% *}" time="${1##* }" then days
+  if ! then="$(date -d "$day" +%s 2>/dev/null)" && ! then="$(date -j -f '%Y-%m-%d %H:%M' "$day 00:00" +%s 2>/dev/null)"; then
+    printf '%s' "$1"
+    return
+  fi
+  days=$((($(date +%s) - then) / 86400))
+  case "$days" in
+    0) printf 'today at %s' "${time#0}" ;;
+    1) printf 'yesterday at %s' "${time#0}" ;;
+    *) printf '%s days ago' "$days" ;;
+  esac
+}
+
 # Show a macOS notification.
 notify() {
   osascript -e 'on run argv' -e 'display notification (item 2 of argv) with title (item 1 of argv)' \

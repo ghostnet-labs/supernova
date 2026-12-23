@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # toolbox: setup update | Keep this machine on the newest supernova release.
-# toolbox-args: [--status|--now|--install [--report URL]|--uninstall]
+# toolbox-args: [--status|--now|--undo|--install [--report URL]|--uninstall]
 # toolbox-example: supernova-update
 # toolbox-example: supernova-update --now
 # Move this checkout to the newest release, apply it, and go back if it breaks.
@@ -30,6 +30,8 @@ Options:
   --now         Update now. In a terminal, setup asks before it repairs and can
                 ask for your password; otherwise it runs unattended, and a
                 release that needs your password is not kept.
+  --undo        Go back to the release before this one. The nightly update then
+                stays there until there is a newer release than the undone one.
   --install     Update every night at 5:00, or once the machine is awake again.
                 Results also go to a private GitHub repository named machines
                 with the same owner as supernova, if this machine can write to
@@ -55,6 +57,8 @@ readonly repo_dir
 readonly state_dir="$repo_dir/.local/update"
 readonly pending="$state_dir/pending"
 readonly waiting_since="$state_dir/waiting-since"
+# The release that --undo went back from.
+readonly undone="$state_dir/undone"
 readonly reports="$state_dir/reports.git"
 readonly label="local.supernova-update"
 readonly agent_plist="$HOME/Library/LaunchAgents/$label.plist"
@@ -63,7 +67,7 @@ readonly env_file="${SETUP_LOCAL_ENV_FILE:-$repo_dir/.local/.env.zsh}"
 source "$repo_dir/setup/status_output.sh"
 source "$repo_dir/setup/nightly_job.sh"
 
-# launchd, systemd and bootstrap start this without the shell's PATH.
+# launchd, systemd and setup/guide.sh start this without the shell's PATH.
 export PATH="$repo_dir/dotfiles/.bin:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/home/linuxbrew/.linuxbrew/bin:$PATH"
 
 machine="$(scutil --get LocalHostName 2>/dev/null || uname -n)"
@@ -100,6 +104,9 @@ newest_version() {
   printf '%s\n' "${tag:-origin/main}"
 }
 
+# Whether --undo went back from version $1, so that the nightly run leaves it out.
+is_undone() { [[ -e "$undone" && "$1" == "$(<"$undone")" ]]; }
+
 # Queue a checkout that has a newer version, or note in waiting that work in
 # progress holds it up. Fails for one whose files aren't a clean main.
 plan_checkout() {
@@ -114,6 +121,10 @@ plan_checkout() {
   fetch "$dir" || { problems+=("$name could not be fetched"); return 1; }
 
   target="$(newest_version "$dir")"
+  # Asking for the update in a terminal takes it after all.
+  if [[ "$dir" == "$repo_dir" && ! -t 1 ]] && is_undone "$target"; then
+    target=HEAD
+  fi
   if ! git -C "$dir" merge-base --is-ancestor "$target" HEAD; then
     [[ -n "$busy" ]] || git -C "$dir" merge-base --is-ancestor HEAD "$target" ||
       busy="$name has commits that are not in $target"
@@ -196,7 +207,9 @@ update() {
     report failed "Not updated: $(join "${problems[@]}")"
     return 1
   elif ((${#dirs[@]} == 0)); then
-    finish "$( ((${#waiting[@]} > 0)) && printf 'Not updated' || printf 'Nothing newer')"
+    if ((${#waiting[@]} > 0)); then finish "Not updated"
+    elif is_undone "$(newest_version "$repo_dir")"; then finish "Nothing newer than $(<"$undone"), which was undone here"
+    else finish "Nothing newer"; fi
     return
   fi
 
@@ -234,8 +247,32 @@ update() {
     report failed "Went back from $(join "${versions[@]}"): ${reason:-setup.sh --check failed}. $retry supernova-update --now in a terminal"
     return 1
   fi
-  rm -f -- "$pending"
+  rm -f -- "$pending" "$undone"
   finish "Updated to $(join "${versions[@]}")"
+}
+
+# Go back to the release before the one this checkout is on.
+undo() {
+  local tag old="" name="${repo_dir##*/}" from
+  from="$(version_of "$repo_dir")"
+  if [[ "$(git -C "$repo_dir" branch --show-current)" != main ]] ||
+    [[ -n "$(git -C "$repo_dir" status --porcelain --untracked-files=no)" ]] ||
+    ! git -C "$repo_dir" merge-base --is-ancestor HEAD origin/main; then
+    setup_status_fail "$name has work of your own in it. Commit it to a branch, and go back to main first"
+    return 1
+  fi
+  while IFS= read -r tag; do
+    [[ "$(git -C "$repo_dir" rev-parse "$tag^{commit}")" != "$(git -C "$repo_dir" rev-parse HEAD)" ]] || continue
+    old="$tag"
+    break
+  done < <(git -C "$repo_dir" tag --list 'v[0-9]*' --merged HEAD --sort=-v:refname | grep -v -- -)
+  [[ -n "$old" ]] || { setup_status_fail "There is no release before $from"; return 1; }
+  # After a second undo, the first one is still the newest release to leave out.
+  [[ -e "$undone" ]] || printf '%s\n' "$from" >"$undone"
+  git -C "$repo_dir" reset -q --keep "$old"
+  if [[ -t 0 && -t 1 ]]; then "$repo_dir/setup.sh" --fix || true; else "$repo_dir/setup.sh" --fix --unattended || true; fi
+  rebuild_apps=true
+  finish "Went back from $from to $old"
 }
 
 on_exit() {
@@ -243,7 +280,8 @@ on_exit() {
   rm -rf -- "$state_dir/lock"
 }
 
-run_update() {
+# Run update or undo, which can't both run at once.
+run() {
   mkdir -p "$state_dir"
   if ! mkdir "$state_dir/lock" 2>/dev/null && kill -0 "$(cat "$state_dir/lock/pid" 2>/dev/null)" 2>/dev/null; then
     setup_status_fail "Another update is running"
@@ -251,7 +289,7 @@ run_update() {
   fi
   printf '%s\n' "$$" >"$state_dir/lock/pid"
   trap on_exit EXIT
-  setup_status_section "supernova-update $(date '+%Y-%m-%d %H:%M')"
+  [[ -t 1 ]] || setup_status_section "supernova-update $(date '+%Y-%m-%d %H:%M')"
 
   # launchd and systemd start this without the shell's work overlay.
   unset WORK_ENV JOB WORK_ROOT
@@ -260,6 +298,7 @@ run_update() {
   export JOB WORK_ROOT
 
   go_back
+  if [[ "$1" == undo ]]; then undo; return; fi
   plan_checkout "$repo_dir" && rebuild_apps=true
   # Without WORK_ROOT, reinstall-apps leaves the overlay's apps alone too.
   [[ "${WORK_ENV:-false}" == true ]] || unset WORK_ROOT
@@ -268,7 +307,7 @@ run_update() {
 }
 
 show_status() {
-  local remote lines="" name result version when message row
+  local remote lines="" name result version when message seen row
   if remote="$(report_remote)"; then
     git init -q --bare "$reports"
     git -C "$reports" fetch -q --prune "$remote" '+refs/heads/machines/*:refs/heads/machines/*' ||
@@ -278,13 +317,22 @@ show_status() {
   [[ -n "$lines" || ! -r "$state_dir/last" ]] || lines="$(cat "$state_dir/last")"
   while IFS=$'\t' read -r name result version when message; do
     [[ -n "$name" ]] || continue
-    row="$(printf '%-20s %-20s %s  %s' "$name" "$version" "$when" "$message")"
-    if [[ "$result" == ok ]]; then setup_status_pass "$row"; else setup_status_fail "$row"; fi
+    seen="$(days_ago "$when")"
+    row="$(printf '%-20s %-9s %s' "$name" "$version" "$seen")"
+    # Each computer sends its result every night, so a silent one is off or broken.
+    if [[ "$result" != ok ]]; then setup_status_fail "$row"
+    elif [[ "$seen" == *"days ago" ]] && ((${seen%% *} > 2)); then setup_status_warning "$row"
+    else setup_status_pass "$row"; fi
+    case "$result:$message" in
+      *"Waiting for"*) setup_status_detail "$message" ;;
+      ok:"Nothing newer" | ok:"Updated to"*) ;;
+      *) setup_status_detail "$message" ;;
+    esac
   done <<<"$lines"
   if [[ -f "$agent_plist" || -f "$units_dir/supernova-update.timer" ]]; then
-    setup_status_info "$machine is on $(version_of "$repo_dir") and updates every night at 5:00"
+    setup_status_info "This computer updates every night at 5:00"
   else
-    setup_status_info "$machine is on $(version_of "$repo_dir") and doesn't update by itself; supernova-update --install turns that on"
+    setup_status_info "This computer doesn't update by itself. To turn that on: supernova setup"
   fi
 }
 
@@ -351,26 +399,6 @@ can_send() {
     git -C "$repo_dir" -c core.hooksPath=/dev/null push -q --dry-run --force "$1" "HEAD:refs/heads/machines/$machine"
 }
 
-# Offer to give git access to repository $1, at address $2, through gh. If gh is
-# signed in to another account, such as a work one, that one stays the active one.
-offer_sign_in() {
-  local response active
-  printf '\n•  Optional: results can also go to your private repository %s,\n' "$1"
-  printf '   which shows every machine in one place. This machine has no access to it yet.\n'
-  printf 'Connect it with your GitHub account? [y/N] '
-  IFS= read -r response || response=""
-  case "$response" in y | Y | yes | Yes | YES) ;; *) return 0 ;; esac
-  active="$(gh --active-account)" || active=""
-  if [[ -n "$active" ]]; then
-    gh auth setup-git --hostname github.com || true
-    ! can_send "$2" 2>/dev/null || return 0
-    printf '•  %s has no access to %s. Sign in to the account that does; both stay signed in.\n' "$active" "$1"
-  fi
-  gh auth login --hostname github.com --git-protocol https --web || return 0
-  gh auth setup-git --hostname github.com || true
-  [[ -z "$active" ]] || gh auth switch --hostname github.com --user "$active" || true
-}
-
 # Without --report, a personal machine's results go to the private repository
 # named machines beside supernova's, if there is one.
 connect() {
@@ -389,19 +417,14 @@ connect() {
     return 0
   fi
   # A checkout cloned over HTTPS can be on a machine whose SSH key can write there.
-  for candidate in "$url" "git@github-personal:$name.git" "git@github.com:$name.git" sign-in; do
-    if [[ "$candidate" == sign-in ]]; then
-      [[ "$url" == https://github.com/* && -t 0 && -t 1 ]] || break
-      offer_sign_in "$name" "$url"
-      candidate="$url"
-    fi
+  for candidate in "$url" "git@github-personal:$name.git" "git@github.com:$name.git"; do
     if can_send "$candidate" 2>/dev/null; then
       git -C "$repo_dir" config --local supernova.reportRemote "$candidate"
       setup_status_pass "Results go to $name"
       return 0
     fi
   done
-  setup_status_info "Results stay on this machine: it can't write to $name. To try again, run supernova-update --install"
+  setup_status_info "Results stay on this machine: it can't write to $name. Sign in to GitHub with supernova setup, then run supernova-update --install"
 }
 
 install() {
@@ -440,7 +463,8 @@ main() {
   case "$action" in
     -h | --help) usage ;;
     --status) show_status ;;
-    --now) run_update ;;
+    --now) run update ;;
+    --undo) run undo ;;
     --install) install "$report_url" ;;
     --uninstall) uninstall ;;
     *) printf 'error: unknown option: %s\n' "$action" >&2; usage >&2; return 2 ;;

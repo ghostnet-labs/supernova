@@ -1,0 +1,99 @@
+#!/usr/bin/env bash
+# toolbox: setup update | See how your computers are doing, and update, repair, change or undo this one.
+# toolbox-args: [update|fix|setup|undo|check|tour]
+# toolbox-example: supernova
+# toolbox-example: supernova update
+# The one command for everything about supernova.
+set -euo pipefail
+
+usage() {
+  printf '%s\n' 'Usage:
+  supernova [COMMAND]
+
+Description:
+  Without a command, show how this computer and your others are doing.
+
+Commands:
+  update      Get the newest release now.
+  fix         Repair what is broken, after showing you the plan.
+  setup       Change your answers: work or personal, sign-ins, look, updates.
+  undo        Go back to the release before this one.
+  check       Run every check and show each result.
+  tour        Show the short tour of your terminal again.
+  -h, --help  Show this help message and exit.
+
+Examples:
+  supernova
+  supernova update'
+}
+
+repo_dir="$(cd -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../.." && pwd)"
+readonly repo_dir
+readonly updater="$repo_dir/dotfiles/.bin/supernova-update"
+source "$repo_dir/setup/status_output.sh"
+source "$repo_dir/setup/ui.sh"
+
+title() { printf '\n%s✦%s %s%s%s%s\n\n' "$UI_PINK" "$UI_END" "$UI_BOLD" "$1" "$UI_END" "${2:+  $UI_DIM$2$UI_END}"; }
+row() { printf '   %s%s%s %s\n' "$UI_BOLD" "$(ui_pad "$1" 18)" "$UI_END" "$2"; }
+
+status() {
+  local env_file="${SETUP_LOCAL_ENV_FILE:-$repo_dir/.local/.env.zsh}" what=Personal output count
+  if [[ ! -r "$env_file" ]]; then
+    what="not set up yet"
+  elif (unset WORK_ENV; source "$env_file"; [[ "${WORK_ENV:-false}" == true ]]); then
+    what=Work
+  fi
+  title "supernova $(git -C "$repo_dir" describe --tags --always)" "$what"
+  "$updater"
+  output="$(mktemp)"
+  # shellcheck disable=SC2064
+  trap "rm -f -- '$output'" EXIT
+  setup_status_start "Checking this computer" "$output"
+  "$repo_dir/setup.sh" --check >"$output" 2>&1 || true
+  count="$(sed -n 's/^\[SUMMARY\] \([0-9]*\) failure(s).*/\1/p' "$output")"
+  case "$count" in
+    0) setup_status_pass "Everything works here" ;;
+    "") setup_status_fail "The check didn't finish. To see why: supernova check" ;;
+    *)
+      setup_status_fail "$count of the checks found something to repair. To repair it: supernova fix"
+      while IFS= read -r count; do setup_status_detail "$count"; done < <(
+        awk '/^✗/ { bad = 1; next } /^[^ ]/ { bad = 0 } bad && /^   / { print substr($0, 4) }' "$output" | head -n 3)
+      ;;
+  esac
+  printf '\n'
+  row "supernova update" "get the newest release now"
+  row "supernova fix" "repair what is broken"
+  row "supernova setup" "change your answers"
+  row "supernova undo" "go back to the release before this one"
+}
+
+tour() {
+  rm -f -- "${XDG_STATE_HOME:-$HOME/.local/state}/supernova/tour"
+  title "Your new terminal"
+  row "Control-R" "finds anything you typed before"
+  row "Control-T" "picks a file, and puts its name in your command"
+  row "Tab" "lists what fits; type to narrow it down"
+  row "toolbox" "finds any command or tool you have"
+  row "supernova" "shows how your computers are doing"
+  printf '\n   %sTo see this again: supernova tour%s\n\n' "$UI_DIM" "$UI_END"
+}
+
+main() {
+  (($# <= 1)) || { usage >&2; return 2; }
+  ui_colors
+  case "${1:-}" in
+    -h | --help | help) usage ;;
+    "") status ;;
+    update) "$updater" --now ;;
+    fix) "$repo_dir/setup.sh" --fix ;;
+    setup) "$repo_dir/setup/guide.sh" ;;
+    undo) "$updater" --undo ;;
+    check) "$repo_dir/setup.sh" --check ;;
+    tour) tour ;;
+    *) printf 'error: unknown command: %s\n' "$1" >&2; usage >&2; return 2 ;;
+  esac
+}
+
+# An update can replace this file while it runs.
+main "$@"
+exit
