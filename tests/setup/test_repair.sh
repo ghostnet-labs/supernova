@@ -44,6 +44,25 @@ sudo_output="$(DRY_RUN=false /bin/bash -c '
 ' _ "$REPAIR")"
 assert_in_order "$sudo_output" clear "sudo -v"
 
+# Homebrew's installer can't ask for the password, so setup asks right before it,
+# and without one says so instead of starting it.
+homebrew_install() {
+  FAKE_SUDO="$1" /bin/bash -c '
+    source "$1"
+    DRY_RUN=false
+    PLATFORM=macos
+    activate_brew() { [[ -n "${installed:-}" ]]; }
+    setup_status_clear() { :; }
+    sudo() { printf "sudo %s\n" "$*"; return "$FAKE_SUDO"; }
+    run_spinner() { installed=1; printf "spinner %s\n" "$1"; }
+    install_package_manager
+  ' _ "$REPAIR" 2>&1
+}
+assert_in_order "$(homebrew_install 0)" 'sudo -v' 'spinner Installing Homebrew'
+no_password_output="$(homebrew_install 1)" && fail_test "Homebrew counted as installed without a password"
+assert_contains "$no_password_output" 'Homebrew needs your password'
+assert_not_contains "$no_password_output" 'spinner Installing Homebrew'
+
 # With nobody there to type a password, sudo and chsh must fail, not wait.
 unattended_output="$(HOME="$TMP_ROOT" SETUP_REPAIR_UNATTENDED=true /bin/bash -c '
   source "$1"
