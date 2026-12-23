@@ -118,17 +118,19 @@ class ZjRadarTest(unittest.TestCase):
         del self.environment["ZELLIJ"]
         self.assertEqual(self.notify(stop("x"), "--dry-run"), "")
 
-    def test_a_login_shell_finds_the_command(self) -> None:
-        # Codex starts hooks with "$SHELL -lc", and its background server doesn't
-        # have the PATH that .zshrc sets.
-        (self.root / ".zprofile").symlink_to(SCRIPT.parents[1] / ".zprofile")
-        completed = subprocess.run(
-            ["zsh", "-lc", "whence -p zj-radar"],
-            env={"HOME": str(self.root), "PATH": "/usr/bin:/bin"},
-            capture_output=True,
-            text=True,
-        )
-        self.assertEqual(completed.stdout.strip(), str(SCRIPT.resolve()), completed.stderr)
+    def test_the_shells_codex_starts_hooks_with_find_the_command(self) -> None:
+        # Its background server keeps the PATH it was started with, which can be
+        # months old, and it uses "-c" or "-lc", which both skip .zshrc.
+        for name in (".zshenv", ".zprofile"):
+            (self.root / name).symlink_to(SCRIPT.parents[1] / name)
+        for option in ("-c", "-lc"):
+            completed = subprocess.run(
+                ["zsh", option, "whence -p zj-radar"],
+                env={"HOME": str(self.root), "PATH": "/usr/bin:/bin"},
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(completed.stdout.strip(), str(SCRIPT.resolve()), completed.stderr)
 
     def test_a_linked_worktree_reports_the_main_repository(self) -> None:
         def git(*arguments: str) -> None:

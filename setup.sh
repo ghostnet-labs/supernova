@@ -398,7 +398,7 @@ shell_scripts_for() {
   for file in "$@"; do
     [[ -f "$file" ]] || continue
     case "$shell_name:$file" in
-      zsh:*.zsh | zsh:*/.zshrc | zsh:*/.zprofile) printf '%s\n' "$file"; continue ;;
+      zsh:*.zsh | zsh:*/.zshenv | zsh:*/.zshrc | zsh:*/.zprofile) printf '%s\n' "$file"; continue ;;
     esac
     first_line=""
     IFS= read -r first_line <"$file" || true
@@ -646,7 +646,7 @@ run_repository_tests() {
     work_functions=("$work_dir"/bin-"$TEST_JOB"/functions-"$TEST_JOB".sh "$work_dir"/functions/*.zsh)
   fi
   run_test_check "Syntax: setup scripts" check_shell_syntax setup.sh bootstrap.sh setup/*.sh
-  run_test_check "Syntax: dotfiles" check_shell_syntax dotfiles/.zshrc dotfiles/.zprofile dotfiles/.bin/* dotfiles/functions/*
+  run_test_check "Syntax: dotfiles" check_shell_syntax dotfiles/.zshenv dotfiles/.zshrc dotfiles/.zprofile dotfiles/.bin/* dotfiles/functions/*
   run_test_check "Syntax: Git hooks and PR check" check_shell_syntax .githooks/* .github/scripts/*
   run_test_check "Syntax: tests" check_shell_syntax tests/*/*
   [[ -n "$TEST_JOB" ]] && run_work_test_check "Syntax: $TEST_JOB tools and tests" check_shell_syntax \

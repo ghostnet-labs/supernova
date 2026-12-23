@@ -23,12 +23,6 @@ for brew_command in /opt/homebrew/bin/brew /usr/local/bin/brew /home/linuxbrew/.
 done
 unset brew_command REPLY
 
-# Codex starts its hooks with "zsh -lc", which skips .zshrc, so they need this to
-# find our scripts. Last on PATH, so it changes no other command; .zshrc puts them
-# first in terminals.
-typeset -gU path PATH
-path+=("${${${:-$HOME/.zprofile}:A}:h}/.bin")
-
 # Work overlay login setup: WORK_ROOT/JOB/zprofile.zsh, when the local setup
 # environment enables a work overlay. A missing file is skipped.
 () {
