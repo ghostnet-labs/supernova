@@ -55,8 +55,10 @@ All settings are local. No network operations, telemetry, accounts, or paid serv
 Compiled and launched on an Apple Silicon Mac running macOS 27.0.1 with SDK 15.2.
 The installer regression test passes. Live power assertions confirm Keep Awake
 creates a PreventUserIdleDisplaySleep assertion, the off setting does not, and
-process exit releases it. UI automation was unavailable; menu interaction, mouse
-jiggle, login registration, and extended idle/docked checks remain unverified.
+process exit releases it. With Mouse Jiggle on at 60 seconds and no input, the
+system idle timer reset every 65 seconds, five times in a row, and the pointer
+returned to the same spot. Menu interaction, login registration, jiggling while
+locked, and extended idle/docked checks remain unverified.
 
 ## Mac acceptance checks
 

@@ -447,7 +447,9 @@ System Settings stays:
 Do these by hand:
 
 - Enable Touch ID.
-- Sign in with your Apple ID, then install Amphetamine from the App Store.
+- Sign in with your Apple ID.
+- To stay active in Slack, right-click Awake in the menu bar (`awake --install`
+  adds it), turn on Mouse Jiggle, and allow it under Accessibility.
 
 ## Releases
 
