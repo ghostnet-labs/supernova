@@ -323,6 +323,28 @@ func checkBackgroundPulls(root: String) async throws {
     precondition(model.errorMessage != nil && model.pullsError == nil)
     precondition(model.pulls.map { $0.event.pullNumber } == [3] && EventPages.count == 2,
                  "A failed activity feed must not prevent the PR refresh")
+
+    EventPages.stub { request in
+        guard request.url!.path.hasSuffix("/events") else { return (200, [:], Data(#"{"total_count":0,"items":[]}"#.utf8)) }
+        return (200, [:], Data(#"""
+        [{"id":"1","type":"PullRequestEvent","created_at":"2026-10-02T12:00:00Z","actor":{"login":"bob"},"repo":{"name":"acme/rocket"},
+          "payload":{"action":"opened","number":7,"pull_request":{"number":7,"title":"Retry uploads","draft":false,"state":"open","head":{"ref":"fix/retry"},"base":{"ref":"main"}}}}]
+        """#.utf8))
+    }
+    let savedURL = URL(fileURLWithPath: root).appendingPathComponent(".saved/activity.json")
+    func launch(_ folder: String) -> ActivityModel {
+        ActivityModel(repositoryRoot: folder, defaults: defaults, client: GitHubClient(token: { _ in nil }), now: { now }, savedURL: savedURL)
+    }
+    let first = launch(root)
+    precondition(first.events.isEmpty)
+    try await settled(first)
+    let next = launch(root), elsewhere = launch(root + "/folder")
+    precondition(first.events.count == 1 && next.events.map(\.headline) == first.events.map(\.headline)
+                 && next.events.map(\.ref) == first.events.map(\.ref) && next.repos == first.repos && next.fetchedAt == first.fetchedAt,
+                 "A launch must show the last feed at once")
+    precondition(elsewhere.events.isEmpty && elsewhere.fetchedAt == nil, "Another clone folder must not show the feed of this one")
+    try await settled(next)
+    try await settled(elsewhere)
 }
 
 @MainActor

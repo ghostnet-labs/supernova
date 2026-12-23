@@ -11,7 +11,7 @@ private typealias ViewState = SwiftUI.State
 
 // MARK: - Data
 
-struct DailyUsage: Identifiable {
+struct DailyUsage: Identifiable, Codable {
     let day: Date
     let tokens: Int
     var id: Date { day }
@@ -19,7 +19,7 @@ struct DailyUsage: Identifiable {
 
 // One usage limit the account is metered against: a credit allowance on
 // business-style plans, or a rolling time window (5-hour, weekly) on Plus/Pro.
-struct LimitMeter: Identifiable {
+struct LimitMeter: Identifiable, Codable {
     let id: String
     let title: String
     let remainingPercent: Int
@@ -37,8 +37,8 @@ private func headlineMeter(in meters: [LimitMeter]) -> LimitMeter? {
         ?? meters.min { $0.remainingPercent < $1.remainingPercent }
 }
 
-struct BalanceSnapshot {
-    let meters: [LimitMeter]
+struct BalanceSnapshot: Codable {
+    var meters: [LimitMeter]
     let creditBalance: String?
     let limitReached: String?
     let planName: String?
@@ -228,8 +228,8 @@ private func isoDate(_ string: String) -> Date? {
 // with the Claude Code login: rolling windows on Pro and Max plans, and usage
 // credits, such as an Enterprise seat's monthly spend limit. A reply without
 // the expected fields adds no meter.
-struct ClaudeAccount {
-    let meters: [LimitMeter]
+struct ClaudeAccount: Codable {
+    var meters: [LimitMeter]
     let limitReached: String?
     let planName: String?
     let fetchedAt: Date
@@ -385,7 +385,7 @@ enum ClaudeAccountClient {
 // and deletes transcripts after cleanupPeriodDays (30 by default). The app
 // saves every day it has counted so deleted transcripts still count, and
 // Claude Code's /stats activity extends the streak to the days before that.
-struct ClaudeUsage {
+struct ClaudeUsage: Codable {
     let recentDays: [DailyUsage]
     let monthTokens: Int
     let streakDays: Int
@@ -649,6 +649,29 @@ enum CodexClient {
 
 // MARK: - Model
 
+/// The last readings, shown at launch until new ones arrive.
+struct SavedReadings: Codable {
+    static let url = FileManager.default.homeDirectoryForCurrentUser
+        .appending(path: "Library/Application Support/Codex Balance/last-readings.json")
+    var codex: BalanceSnapshot?
+    var claude: ClaudeAccount?
+    var claudeUsage: ClaudeUsage?
+
+    /// Leaves out limits that have reset since, whose percentage says nothing about now.
+    static func load(from url: URL, now: Date = Date()) -> SavedReadings {
+        guard let data = try? Data(contentsOf: url), var saved = try? JSONDecoder().decode(Self.self, from: data) else { return SavedReadings() }
+        func current(_ meter: LimitMeter) -> Bool { meter.resetsAt.map { $0 > now } ?? true }
+        saved.codex?.meters.removeAll { !current($0) }
+        saved.claude?.meters.removeAll { !current($0) }
+        return saved
+    }
+
+    func save(to url: URL) throws {
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try JSONEncoder().encode(self).write(to: url, options: .atomic)
+    }
+}
+
 @MainActor
 final class BalanceModel: ObservableObject {
     @Published private(set) var snapshot: BalanceSnapshot?
@@ -665,6 +688,10 @@ final class BalanceModel: ObservableObject {
     init() {
         let configured = ProcessInfo.processInfo.environment["CODEX_BAL_BAR_INTERVAL"].flatMap(TimeInterval.init)
         let interval = max(60, configured ?? 300)
+        let saved = SavedReadings.load(from: SavedReadings.url)
+        snapshot = saved.codex
+        claudeAccount = saved.claude
+        claudeUsage = saved.claudeUsage
         refresh()
         timer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.refresh() }
@@ -689,6 +716,11 @@ final class BalanceModel: ObservableObject {
                                fetchedAt: fetchedAt, tokensFromThisMac: true)
     }
 
+    private func save() {
+        let readings = SavedReadings(codex: snapshot, claude: claudeAccount, claudeUsage: claudeUsage)
+        Task.detached(priority: .utility) { try? readings.save(to: SavedReadings.url) }
+    }
+
     func refreshIfStale() {
         if let snapshot, Date().timeIntervalSince(snapshot.fetchedAt) < 60 { return }
         refresh()
@@ -709,6 +741,7 @@ final class BalanceModel: ObservableObject {
             }
             claudeUsage = await scan.value
             isRefreshingClaude = false
+            save()
         }
     }
 
@@ -724,6 +757,7 @@ final class BalanceModel: ObservableObject {
                 errorMessage = error.localizedDescription
             }
             isRefreshing = false
+            save()
         }
     }
 }
