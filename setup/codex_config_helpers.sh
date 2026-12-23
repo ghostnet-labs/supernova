@@ -237,9 +237,7 @@ setup_codex_file_mode() {
 setup_codex_validate_with_cli() {
   local config_file="$1"
   local check_dir
-  local report_file
-  local error_file
-  local config_status
+  local error
 
   SETUP_CODEX_CONFIG_ERROR=""
   command -v codex >/dev/null 2>&1 || return 2
@@ -248,8 +246,6 @@ setup_codex_validate_with_cli() {
     return 1
   }
   SETUP_CODEX_VALIDATION_TEMP="$check_dir"
-  report_file="$check_dir/doctor.json"
-  error_file="$check_dir/doctor.stderr"
   if ! cp "$config_file" "$check_dir/config.toml"; then
     SETUP_CODEX_CONFIG_ERROR="Could not stage the Codex config for strict validation"
     rm -rf -- "$check_dir"
@@ -257,14 +253,11 @@ setup_codex_validate_with_cli() {
     return 1
   fi
 
-  CODEX_HOME="$check_dir" codex --strict-config doctor --json \
-    >"$report_file" 2>"$error_file" || true
-  config_status="$(yq -r -p=json -o=tsv '.checks."config.load".status // ""' "$report_file" 2>/dev/null || true)"
-  if [[ "$config_status" != ok ]]; then
-    SETUP_CODEX_CONFIG_ERROR="Codex strict config validation failed"
-    if [[ -s "$error_file" ]]; then
-      SETUP_CODEX_CONFIG_ERROR="$SETUP_CODEX_CONFIG_ERROR: $(sed -n '1p' "$error_file")"
-    fi
+  # The app server loads the config, then exits because it has no input. "codex doctor"
+  # reads it just as strictly, but takes 11 seconds and contacts Codex's servers.
+  if ! error="$(CODEX_HOME="$check_dir" codex --strict-config app-server 2>&1 >/dev/null </dev/null)"; then
+    error="${error%%$'\n'*}"
+    SETUP_CODEX_CONFIG_ERROR="Codex strict config validation failed${error:+: ${error/*config.toml:/config.toml:}}"
     rm -rf -- "$check_dir"
     SETUP_CODEX_VALIDATION_TEMP=""
     return 1

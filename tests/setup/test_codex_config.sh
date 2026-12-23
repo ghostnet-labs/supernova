@@ -80,8 +80,8 @@ ln -s "$REAL_YQ" "$NO_CODEX_BIN/yq"
 chmod +x "$INCOMPATIBLE_YQ_BIN/yq"
 {
   printf '#!/bin/sh\n'
-  printf '%s\n' 'config_status="${TEST_CODEX_CONFIG_STATUS:-ok}"'
-  printf '%s\n' 'printf '\''{"checks":{"config.load":{"status":"%s"}}}\n'\'' "$config_status"'
+  printf '%s\n' '[ "${TEST_CODEX_CONFIG_STATUS:-ok}" = ok ] && exit 0'
+  printf '%s\n' 'printf "%s\n" "Error: $CODEX_HOME/config.toml:1:1: unknown configuration field" "more" >&2'
   printf 'exit 1\n'
 } >"$TEST_BIN/codex"
 chmod +x "$TEST_BIN/codex"
@@ -269,7 +269,7 @@ strict_home="$TMP_ROOT/strict-failure"
 strict_status=0
 strict_output="$(TEST_CODEX_CONFIG_STATUS=error run_sync "$strict_home" ubuntu false 2>&1)" || strict_status=$?
 [[ "$strict_status" -ne 0 ]] || fail_test "strict Codex validation failure unexpectedly passed"
-assert_contains "$strict_output" "Codex strict config validation failed"
+assert_contains "$strict_output" "Codex strict config validation failed: config.toml:1:1: unknown configuration field"
 [[ ! -e "$strict_home/.codex/config.toml" ]] || fail_test "strict validation failure installed a config"
 [[ "$(backup_count "$strict_home")" == 0 ]] || fail_test "strict validation failure created a backup"
 assert_no_atomic_temp "$strict_home"
