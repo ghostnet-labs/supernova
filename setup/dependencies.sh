@@ -61,6 +61,9 @@ SETUP_REQUIRED_REPO_FILES=(
   setup/repair.sh
   setup/state.sh
   setup/dependencies.sh
+  setup/guide.sh
+  setup/github-sign-in.sh
+  setup/ui.sh
   setup/status_output.sh
   setup/symlink_helpers.sh
   setup/codex_config_helpers.sh
@@ -83,6 +86,12 @@ SETUP_RECTANGLE_SETTINGS=(
 SETUP_FZF_TAB_REPO="https://github.com/Aloxaf/fzf-tab"
 SETUP_FZF_TAB_REF="fac145167f7ec1861233c54de0c8900b09c650fe"
 SETUP_ZJ_RADAR_WASM_SHA256="13bf8fbd6c6b5c1b15fb6f6d532b71c047062403aca6dd1e4e82ee4a50253338"
+# The gh that signs in to GitHub on a new computer, before Homebrew has installed one.
+SETUP_GH_VERSION="2.108.0"
+SETUP_GH_SHA256_LINUX_AMD64="09e70fd99387e52be0194131aafbac111d3404970ccc0a936f77654bba5f691e"
+SETUP_GH_SHA256_LINUX_ARM64="46bb1b078dc84ce817b6a14dc1eeb3e1d7c7e6c16f61a84b73ed8a2f4466df02"
+SETUP_GH_SHA256_MACOS_AMD64="6cbee34b495083414c5d24539741b1cd0628ac96f8ee1007ca205f1a4a3f50c4"
+SETUP_GH_SHA256_MACOS_ARM64="1d64e18a3b08c9c22109179b4c7e71efee59851afdcf36a67f0dbedbb77dc509"
 SETUP_LINUX_FONT_FILES=(
   "MesloLGS NF Regular.ttf"
   "MesloLGS NF Bold.ttf"
@@ -219,6 +228,31 @@ setup_has_old_zj_radar() {
 
   [[ -f "$binary" && ! -L "$binary" && -x "$binary" ]] &&
     [[ "$("$binary" --version 2>/dev/null)" == "zj-radar 0.4.1" ]]
+}
+
+# The name of GitHub's download of SETUP_GH_VERSION for this computer.
+setup_gh_download_name() {
+  local architecture
+  case "$(uname -m)" in
+  arm64|aarch64) architecture=arm64 ;;
+  x86_64) architecture=amd64 ;;
+  *) return 1 ;;
+  esac
+  if [[ "${OSTYPE:-}" == darwin* ]]; then
+    printf 'gh_%s_macOS_%s.zip\n' "$SETUP_GH_VERSION" "$architecture"
+  else
+    printf 'gh_%s_linux_%s.tar.gz\n' "$SETUP_GH_VERSION" "$architecture"
+  fi
+}
+
+setup_gh_download_sha256() {
+  case "$1" in
+  *_linux_amd64.tar.gz) printf '%s\n' "$SETUP_GH_SHA256_LINUX_AMD64" ;;
+  *_linux_arm64.tar.gz) printf '%s\n' "$SETUP_GH_SHA256_LINUX_ARM64" ;;
+  *_macOS_amd64.zip) printf '%s\n' "$SETUP_GH_SHA256_MACOS_AMD64" ;;
+  *_macOS_arm64.zip) printf '%s\n' "$SETUP_GH_SHA256_MACOS_ARM64" ;;
+  *) return 1 ;;
+  esac
 }
 
 # Succeeds when dotted version $1 is at least $2; missing parts count as 0.

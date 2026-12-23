@@ -1018,7 +1018,7 @@ confirm_repairs() {
 }
 
 # Only the user can sign in to GitHub, and knows the name and email for commits.
-# bootstrap.sh makes both offers itself, after setup.
+# setup/guide.sh asks for both itself, before setup.
 offer_accounts() {
   local identity="$REPO_DIR/dotfiles/.bin/git-identity" status=0
   [[ "$DRY_RUN" != true && "$UNATTENDED" != true && "${SETUP_OFFERS:-true}" == true ]] || return 0

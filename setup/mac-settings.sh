@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# setup-help: none (run by bootstrap.sh)
-# Offers dark mode, fast key repeat and a hidden Dock on the right. setup.sh --fix
+# setup-help: none (run by setup/guide.sh)
+# Sets dark mode, fast key repeat and a hidden Dock on the right. setup.sh --fix
 # leaves these alone, so changing one in System Settings later sticks.
 set -euo pipefail
 
@@ -15,14 +15,6 @@ settings=(
 )
 
 [[ "${OSTYPE:-}" == darwin* ]] || exit 0
-
-printf '\n•  Optional: dark mode, the fastest key repeat, and a Dock on the right that hides itself.\n'
-printf 'Use these Mac settings? [y/N] '
-IFS= read -r response || response=""
-case "$response" in
-  y|Y|yes|Yes|YES) ;;
-  *) printf '•  Skipped. To use them later, run: %s\n' "$(cd -- "$(dirname -- "$0")" && pwd)/${0##*/}"; exit 0 ;;
-esac
 
 for setting in "${settings[@]}"; do
   IFS='|' read -r domain key value_type value <<<"$setting"
