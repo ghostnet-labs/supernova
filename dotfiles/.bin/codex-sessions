@@ -10,7 +10,6 @@
 from __future__ import annotations
 
 import argparse
-import asyncio
 import io
 import json
 import os
@@ -1556,6 +1555,8 @@ def build_tui_app(options: ReportOptions):
         from pygments.style import Style as PygmentsStyle
         from pygments.token import Comment, Generic, Keyword, Name, Number, Operator, Punctuation, String
         from pygments.token import Text as PygmentsText
+        import asyncio  # Slow to load, and only this view needs it.
+
         from rich import box
         from rich.box import Box
         from rich.console import Group
