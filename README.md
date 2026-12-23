@@ -521,8 +521,17 @@ the same on Ubuntu. The versions that passed go into the message of the release'
 its merge and the release, all machines take it within hours, and the rehearsal
 covers neither a work overlay nor what needs a sign-in.
 
-When the newest version of a tool is broken, add it to `setup/held-tools`: its checks
-then don't stop a release, and machines keep the version they have until it passes.
+When a rehearsal or a check on GitHub fails, that Mac has Claude Code fix it, up to
+three times a day (`.github/scripts/maintain-release.py`). A fix is merged once it
+passes a rehearsal and all checks, and goes out with the next release. One that changes
+an existing test, a rule, a release script or a setting, or deletes a file, stays open as
+a pull request for you. You get a notification either way, and what Claude said is in
+`.local/update/fixes/`. This uses your Claude plan, and needs `claude` signed in there.
+
+When the newest version of a tool is broken, it goes into `setup/held-tools`: its checks
+then don't stop a release, and machines keep the version they have until it passes. The
+same Mac looks once a week for new versions of what supernova pins itself (fzf-tab,
+Neovim's plugins and the first `gh` of a new computer), and ends holds that are over.
 
 For a release right after a merge, run it with `--now`, and then
 `supernova-update --now` on the machine that needs it.

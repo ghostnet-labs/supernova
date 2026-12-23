@@ -37,6 +37,8 @@ printf '%s\n' '#!/bin/sh' 'echo "rehearse $*" >>"$CALLS"' '[ ! -e "$HOME/no-spac
   '[ -e "$HOME/bad-release" ] || { echo "formula fzf 0.75.0" >"$REHEARSAL_VERSIONS"; exit 0; }' \
   'echo "✗  32 failures from before"' 'echo "── Result"' 'echo "✗  Awake was closed and is open now"' 'exit 1' \
   >"$ORIGIN/.github/scripts/rehearse-release.sh"
+printf '%s\n' '#!/bin/sh' 'echo "maintain $*" >>"$CALLS"' 'echo working' 'cat "$HOME/maintained"' >"$ORIGIN/.github/scripts/maintain-release.py"
+echo 'Nothing newer to pin' >"$HOME/maintained"
 chmod +x "$ORIGIN/.github/scripts/"*
 printf '.local/\n' >"$ORIGIN/.gitignore"
 echo "the released bootstrap" >"$ORIGIN/bootstrap.sh"
@@ -72,6 +74,8 @@ change README.md
 change docs/map
 publish 0
 assert_contains "$output" 'Nothing new since v0.1.9'
+assert_equals "$(cat "$CALLS")" 'maintain pins'
+publish 0
 assert_equals "$(cat "$CALLS")" ''
 
 # A dry run does everything but publish.
@@ -86,8 +90,12 @@ assert_contains "$(cat "$state/last-release")" 'Nothing new since v0.1.9'
 # Checks that failed, still run or never started, an update that failed here, and
 # a failed rehearsal all stop it.
 printf 'CI\tcompleted\tfailure\nCommit and PR format\tcompleted\tsuccess\n' >"$HOME/runs"
+echo 'Needs you: a decision' >"$HOME/maintained"
 publish 1
-assert_contains "$output" 'Not published: CI did not pass on GitHub'
+assert_contains "$output" 'Not published, and being fixed: CI did not pass on GitHub'
+assert_contains "$(cat "$CALLS")" "maintain fix v0.1.10 $sha CI did not pass on GitHub"
+assert_contains "$(cat "$state/last-release")" $'failed\tv0.1.9'
+assert_contains "$(cat "$state/last-release")" 'Needs you: a decision'
 assert_unpublished
 printf 'CI\tin_progress\t\nCommit and PR format\tcompleted\tsuccess\n' >"$HOME/runs"
 publish 0
@@ -105,18 +113,23 @@ assert_unpublished
 updated ok v0.1.9
 touch "$HOME/bad-release"
 publish 1
-assert_contains "$output" 'Not published: v0.1.10 failed its rehearsal: Awake was closed and is open now'
-assert_not_contains "$(cat "$state/last-release")" '32 failures'
-assert_equals "$(grep -c rehearse "$CALLS")" 2
+assert_contains "$output" 'Not published, and being fixed: v0.1.10 failed its rehearsal: Awake was closed and is open now'
+assert_not_contains "$output" '32 failures'
+assert_equals "$(grep -c ^rehearse "$CALLS")" 2
 assert_unpublished
-[[ "$(uname -s)" != Darwin ]] || assert_contains "$(cat "$CALLS")" 'osascript'
+[[ "$(uname -s)" != Darwin ]] || assert_equals "$(grep -c osascript "$CALLS")" 1
+echo 'Fixed: Awake stays closed' >"$HOME/maintained"
+publish 0
+assert_contains "$(cat "$state/last-release")" $'ok\tv0.1.9'
+assert_contains "$(cat "$state/last-release")" 'Fixed: Awake stays closed'
+assert_unpublished
 rm "$HOME/bad-release"
 
 # One that could not start is tried again by the next run, and tells only then.
 touch "$HOME/no-space"
 publish 0
 assert_contains "$output" 'v0.1.10 could not be rehearsed, and the next run tries again: ✗  Needs 25 GB'
-assert_equals "$(grep -c rehearse "$CALLS")" 1
+assert_equals "$(grep -c ^rehearse "$CALLS")" 1
 assert_not_contains "$(cat "$CALLS")" 'osascript'
 publish 0
 [[ "$(uname -s)" != Darwin ]] || assert_contains "$(cat "$CALLS")" 'osascript'

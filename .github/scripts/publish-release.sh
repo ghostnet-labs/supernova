@@ -20,6 +20,11 @@ Description:
   A rehearsal that fails is done once more. One that could not start, such as for
   lack of disk space, is only worth a notification the second time.
 
+  maintain-release.py then has Claude Code fix what failed in a rehearsal or on
+  GitHub, up to three times a day. It merges a fix that passes a rehearsal and all
+  checks, and asks you about one that changes a test, a setting or a rule. Once a
+  week it also updates the versions that supernova pins itself.
+
   After a release that broke this Mac, the one that fixes it is made by hand, with
   gh release create.
 
@@ -55,15 +60,17 @@ export PATH="$repo_dir/dotfiles/.bin:$HOME/.local/bin:/opt/homebrew/bin:$PATH"
 dry_run=false
 reported=false
 
-# Record the result under the newest release. Waiting isn't worth a notification.
+# Record the result under the newest release. Waiting isn't worth a notification, and
+# neither is a failure that is being fixed.
 report() {
-  local result="$1" version="$2" message="$3" line remote
+  local result="$1" version="$2" message="$3" line remote quiet=false
   reported=true
+  [[ "$result" != fixing ]] || result=failed quiet=true
   if [[ "$result" == ok ]]; then setup_status_pass "$message"; else setup_status_fail "$message"; fi
   [[ "$dry_run" == false ]] || return 0
   line="$(printf 'releases\t%s\t%s\t%s\t%s' "$result" "$version" "$(date '+%Y-%m-%d %H:%M')" "$message")"
   printf '%s\n' "$line" >"$state_dir/last-release"
-  if [[ "$result" != ok || "$message" == Published* ]]; then notify "supernova releases" "$message"; fi
+  if [[ "$quiet" == false && ("$result" != ok || "$message" =~ ^(Published|Fixed)) ]]; then notify "supernova releases" "$message"; fi
   ! remote="$(git -C "$main_dir" config --local supernova.reportRemote)" ||
     send_result "$state_dir/reports.git" "$remote" releases "$line"
 }
@@ -112,9 +119,39 @@ tag() {
   git -C "$repo_dir" push -q origin "refs/tags/$1" || { git -C "$repo_dir" tag -d "$1"; return 1; }
 }
 
+maintain() { "$repo_dir/.github/scripts/maintain-release.py" "$@" | tail -n 1; }
+
+# Whether the last run ended with message $1 too.
+again() { [[ "$previous" == *"$1"* ]]; }
+
+# Release $1 of commit $2 can't go out because of $3. Have that fixed, and say how it
+# went. The fix goes out with the next run.
+repair() {
+  local message
+  if [[ "$dry_run" == true ]]; then report failed "$last" "Not published: $3"; return 1; fi
+  report fixing "$last" "Not published, and being fixed: $3"
+  message="$(maintain fix "$1" "$2" "$3")"
+  case "$message" in
+    Fixed:*) report ok "$last" "$message" ;;
+    Retry:*) if again Retry:; then report failed "$last" "$message"; else report ok "$last" "$message"; fi ;;
+    *) report failed "$last" "${message:-Not published: $3}"; return 1 ;;
+  esac
+}
+
+# Once a week, after a release, so that it doesn't have to wait for these.
+update_pins() {
+  local message
+  [[ -z "$(find "$state_dir/pins" -mtime -7 2>/dev/null)" ]] || return 0
+  touch "$state_dir/pins"
+  message="$(maintain pins)"
+  setup_status_info "$message"
+  [[ "$message" != "Needs you:"* ]] || notify "supernova releases" "$message"
+}
+
 publish() {
-  local last sha next result message runs failed url status
+  local last sha next result message runs failed url status previous
   mkdir -p "$state_dir"
+  previous="$(cat "$state_dir/last-release" 2>/dev/null)" || true
   setup_status_section "publish-release $(date '+%Y-%m-%d %H:%M')"
   fetch || { report failed "" "Not published: GitHub could not be reached"; return 1; }
   sha="$(git -C "$repo_dir" rev-parse origin/main)"
@@ -136,8 +173,8 @@ publish() {
     { report failed "$last" "Not published: GitHub did not say whether the checks passed"; return 1; }
   failed="$(awk -F '\t' '$2 == "completed" && $3 !~ /^(success|skipped|neutral)$/ && !found++ { print $1 }' <<<"$runs")"
   if [[ -n "$failed" ]]; then
-    report failed "$last" "Not published: $failed did not pass on GitHub"
-    return 1
+    repair "$next" "$sha" "$failed did not pass on GitHub"
+    return
   elif ! grep -qx $'CI\tcompleted\tsuccess' <<<"$runs" || grep -qv $'\tcompleted\t' <<<"$runs"; then
     report ok "$last" "CI is not done on GitHub; the next run tries again"
     return
@@ -146,14 +183,13 @@ publish() {
   status=0
   rehearse "$next" "$sha" || status=$?
   if ((status == 75)); then
-    result=ok
-    ! grep -qF 'could not be rehearsed' "$state_dir/last-release" 2>/dev/null || result=failed
+    if again 'could not be rehearsed'; then result=failed; else result=ok; fi
     report "$result" "$last" "$next could not be rehearsed, and the next run tries again: $(tail -n 1 "$state_dir/rehearsal.log")"
     return
   elif ((status != 0)); then
     message="$(sed -n '/── Result/,$p' "$state_dir/rehearsal.log" | sed -n 's/^.*✗  *//p' | paste -s -d ';' - | sed 's/;/; /g')"
-    report failed "$last" "Not published: $next failed its rehearsal: ${message:-$(tail -n 1 "$state_dir/rehearsal.log")}"
-    return 1
+    repair "$next" "$sha" "$next failed its rehearsal: ${message:-$(tail -n 1 "$state_dir/rehearsal.log")}"
+    return
   fi
   if [[ "$dry_run" == true ]]; then report ok "$last" "$next is ready"; return; fi
   tag "$next" "$sha" || { report failed "$last" "Not published: GitHub refused $next"; return 1; }
@@ -193,7 +229,7 @@ main() {
   case "$#:${1:-}" in
     1:-h | 1:--help) usage ;;
     1:--dry-run) dry_run=true; trap on_exit EXIT; publish ;;
-    1:--now) trap on_exit EXIT; publish ;;
+    1:--now) trap on_exit EXIT; publish; update_pins ;;
     1:--install) install ;;
     1:--uninstall) uninstall ;;
     *) usage >&2; return 2 ;;
