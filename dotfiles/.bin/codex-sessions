@@ -67,7 +67,7 @@ class ReportOptions:
 class ReportCache:
     """Parsed rollout rows retained between watch frames."""
 
-    rows: dict[Path, tuple[int, int, dict[str, object]]]
+    rows: dict[Path, tuple[tuple[int, int, int], int, dict[str, object]]]
     transcripts: JsonlCache = field(default_factory=JsonlCache)
 
     @classmethod
