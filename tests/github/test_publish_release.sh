@@ -36,6 +36,7 @@ printf '%s\n' '#!/bin/sh' 'echo "rehearse $*" >>"$CALLS"' '[ -e "$HOME/bad-relea
   >"$ORIGIN/.github/scripts/rehearse-release.sh"
 chmod +x "$ORIGIN/.github/scripts/"*
 printf '.local/\n' >"$ORIGIN/.gitignore"
+echo "the released bootstrap" >"$ORIGIN/bootstrap.sh"
 # change FILE commits a change on the origin's main.
 change() { echo more >>"$ORIGIN/$1"; git -C "$ORIGIN" add -A; git -C "$ORIGIN" commit -q -m "change $1"; }
 change apps/one
@@ -111,7 +112,8 @@ git init -q --bare "$tmp/reports"
 git -C "$tmp/supernova" config supernova.reportRemote "$tmp/reports"
 publish 0
 assert_contains "$output" 'Published v0.1.10: https://example.com/v0.1.10'
-assert_contains "$(cat "$CALLS")" "gh release create v0.1.10 --target $sha --title v0.1.10 --generate-notes"
+assert_contains "$(cat "$CALLS")" "gh release create v0.1.10 --target $sha --title v0.1.10 --generate-notes $state/supernova.sh"
+assert_equals "$(cat "$state/supernova.sh")" "the released bootstrap"
 assert_equals "$(git -C "$tmp/reports" log -1 --format=%s machines/releases | cut -f 1-3)" $'releases\tok\tv0.1.10'
 [[ "$(uname -s)" != Darwin ]] || assert_contains "$(cat "$CALLS")" 'osascript'
 
