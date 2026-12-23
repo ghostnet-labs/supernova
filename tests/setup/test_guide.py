@@ -210,6 +210,9 @@ class GuideTest(unittest.TestCase):
         self.assertIn("Question 1 of 5", t.wait("What is this Mac for?"))
         t.press(ENTER)
         t.wait("4F7K-29QD   already copied")
+        t.wait("Press Enter to open GitHub")
+        t.press(ENTER)
+        t.wait("Open GitHub again")
         self.approve("alexrivera")
         self.assertIn("Question 3 of 5", t.wait("Alex Rivera"))
         t.press(ENTER)
@@ -226,7 +229,7 @@ class GuideTest(unittest.TestCase):
             self.assertIn(text, t.screen)
         # Codex Balance needs Codex, which a new Mac doesn't have.
         self.assertIn(" 4  supernova apps", t.screen)
-        self.assertEqual(self.calls(), "", "something was installed before the yes")
+        self.assertEqual(self.calls(), "open https://github.com/login/device\n", "something was installed before the yes")
         t.press(RIGHT, RIGHT, ENTER)
         self.assertIn("neovim", t.wait("Everything you get"))
         t.press(ENTER)

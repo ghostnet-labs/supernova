@@ -107,7 +107,7 @@ open_page() { if [[ "${OSTYPE:-}" == darwin* ]]; then open "$1"; else xdg-open "
 # One account: show the code until GitHub accepts it. $1 is the note at the right of
 # the title. Fails when the user skips it, and returns 2 when they go back.
 sign_in_screen() {
-  local note="${1:-}" copied opened=false at=open status
+  local note="${1:-}" copied button opened at=open status
   while :; do
     ui_screen "Sign in to GitHub" "$note"
     ui_add "Getting a code from GitHub…"
@@ -119,7 +119,7 @@ sign_in_screen() {
       [[ "$UI_ANSWER" == again ]] || return 1
       continue
     fi
-    copied=""
+    copied="" opened=false
     ! grep -q 'copied to clipboard' "$SIGN_IN_TEMP/output" || copied="   already copied"
     # The screen changes by itself, so this waits for a key only a moment at a time.
     while kill -0 "$SIGN_IN_PID" 2>/dev/null; do
@@ -129,10 +129,12 @@ sign_in_screen() {
         ui_add "If the browser is signed in to an account you already added, switch there."
       ui_add "" "Your code:  $UI_GOLD$UI_BOLD$SIGN_IN_CODE$UI_END$copied" ""
       if can_open_pages; then
+        button="Press Enter to open GitHub in your browser"
+        [[ "$opened" == false ]] || button="Open GitHub again"
         if [[ "$at" == open ]]; then
-          ui_add "${UI_PINK}❯$UI_END ${UI_BOLD}Open GitHub$UI_END, paste the code, and approve" "  Skip for now"
+          ui_add "${UI_PINK}❯$UI_END $UI_BOLD$button$UI_END" "  Skip for now"
         else
-          ui_add "  Open GitHub, paste the code, and approve" "${UI_PINK}❯$UI_END ${UI_BOLD}Skip for now$UI_END"
+          ui_add "  ${button/Press Enter to open/Open}" "${UI_PINK}❯$UI_END ${UI_BOLD}Skip for now$UI_END"
         fi
       else
         at=skip
@@ -141,10 +143,11 @@ sign_in_screen() {
       fi
       ui_add ""
       if [[ "$opened" == true ]]; then
-        ui_add "${UI_DIM}Waiting for GitHub. This screen moves on by itself.$UI_END"
+        ui_add "Waiting for GitHub. Paste the code there and approve." "This screen moves on by itself."
       else
-        ui_add "${UI_DIM}When GitHub says it worked, this screen moves on by itself.$UI_END"
+        ui_add "When GitHub says it worked, this screen moves on by itself."
       fi
+      ui_add_keys
       ui_show
       ui_key poll
       case "$UI_KEY" in
