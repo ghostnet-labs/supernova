@@ -51,7 +51,7 @@ assert_array_contains dotfiles/zellij/layouts/default.kdl "${SETUP_REQUIRED_REPO
 assert_array_contains dotfiles/zellij/plugins/tab-picker.wasm "${SETUP_REQUIRED_REPO_FILES[@]}"
 assert_array_contains apps/zj-radar/keyboard-navigation.patch "${SETUP_REQUIRED_REPO_FILES[@]}"
 assert_array_contains dotfiles/zellij/plugins/zj_radar.wasm "${SETUP_REQUIRED_REPO_FILES[@]}"
-[[ "$SETUP_ZJ_RADAR_WASM_SHA256" == 13bf8fbd6c6b5c1b15fb6f6d532b71c047062403aca6dd1e4e82ee4a50253338 ]] ||
+[[ "$SETUP_ZJ_RADAR_WASM_SHA256" == 667fbf92abad70fba0e537d93542468f5b57166523305585f4eb0a205d372704 ]] ||
   fail_test "zj-radar WebAssembly checksum mismatch"
 
 declare -a seen=()
