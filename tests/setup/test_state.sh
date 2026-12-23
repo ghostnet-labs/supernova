@@ -87,7 +87,7 @@ setup_collect_dependencies "$current_platform" false ""
 brew_formula_file="$TMP_ROOT/brew-formulae"
 brew_cask_file="$TMP_ROOT/brew-casks"
 printf '%s\n' "${SETUP_BREW_PACKAGES[@]}" >"$brew_formula_file"
-printf '%s\n' "${SETUP_MACOS_APPS[@]}" >"$brew_cask_file"
+setup_macos_apps false >"$brew_cask_file"
 export TEST_BREW_FORMULAE="$brew_formula_file"
 export TEST_BREW_CASKS="$brew_cask_file"
 export TEST_BREW_PREFIX="$brew_prefix"
@@ -335,7 +335,7 @@ else
   cask_output="$(HOME="$TMP_ROOT" PATH="$doctor_path" TEST_BREW_PREFIX="$brew_prefix" SETUP_LOCAL_ENV_FILE="$doctor_env_file" run_state 2>&1)" || cask_status=$?
   [[ "$cask_status" -ne 0 ]] || fail_test "missing managed cask unexpectedly passed"
   assert_contains "$cask_output" "✗  Homebrew cask ${SETUP_MACOS_APPS[0]} is not installed"
-  printf '%s\n' "${SETUP_MACOS_APPS[@]}" >"$brew_cask_file"
+  setup_macos_apps false >"$brew_cask_file"
 
   cp "$rectangle_settings_file" "$rectangle_settings_file.healthy"
   sed -e 's/^windowSnapping=.*/windowSnapping=0/' -e '/^launchOnLogin=/d' \
