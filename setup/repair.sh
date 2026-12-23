@@ -840,6 +840,41 @@ verify_dependencies() {
   done
 }
 
+# macOS asks before it opens a downloaded app for the first time. These were chosen
+# in setup, so mark the downloads as approved, as Homebrew does for updates; each app
+# gets the mark of its download. An installed app is too late for this: macOS can
+# refuse to let a terminal change it.
+install_approved_apps() {
+  local brew_command="${BREW_BIN:-brew}" file mark
+
+  # An app that can't be downloaded fails again below, without stopping the others.
+  "$brew_command" fetch --cask "$@" || true
+  while IFS= read -r file; do
+    mark="$(xattr -p com.apple.quarantine "$file" 2>/dev/null)" || continue
+    xattr -w com.apple.quarantine "$(printf '%04x' $((16#${mark%%;*} | 0x40)));${mark#*;}" "$file" || true
+  done < <("$brew_command" --cache --cask "$@")
+  "$brew_command" install --cask "$@"
+}
+
+# With the approval, macOS stops an app that was tampered with, but not one that
+# Apple never checked. Take it back from an app like that.
+unapprove_unchecked_apps() {
+  local app bundle mark prefix
+
+  prefix="$("${BREW_BIN:-brew}" --prefix)" || return 0
+  for app in "$@"; do
+    for bundle in "$prefix/Caskroom/$app"/*/*.app; do
+      mark="$(xattr -p com.apple.quarantine "$bundle" 2>/dev/null)" || continue
+      ! codesign --verify --check-notarization -R=notarized "$bundle" 2>/dev/null || continue
+      if xattr -w com.apple.quarantine "$(printf '%04x' $((16#${mark%%;*} & ~0x40)));${mark#*;}" "$bundle" 2>/dev/null; then
+        warn "Apple hasn't checked $app, so macOS asks before it opens"
+      else
+        fail "Apple hasn't checked $app, and macOS won't ask before it opens"
+      fi
+    done
+  done
+}
+
 # Installs defined GUI applications (macOS only via Homebrew Cask).
 install_apps() {
   # Skip GUI apps on Linux
@@ -896,7 +931,7 @@ install_apps() {
   setup_progress want apps "${to_install[*]}"
   # Batch install for fewer brew invocations
   if run_spinner "Installing ${#to_install[@]} apps: ${to_install[*]}" \
-    "$brew_command" install --cask "${to_install[@]}"; then
+    install_approved_apps "${to_install[@]}"; then
     for app in "${to_install[@]}"; do
       pass "$app installed"
     done
@@ -913,29 +948,7 @@ install_apps() {
       fi
     done
   fi
-}
-
-# macOS asks before it opens a downloaded app for the first time. These were chosen
-# in setup, so mark them as approved, as Homebrew does for updates. Apple's check of
-# the app has to pass first, and macOS still does its own when the app starts.
-approve_apps() {
-  local app bundle mark flags prefix
-
-  [[ "$PLATFORM" == macos && "$DRY_RUN" != true ]] || return 0
-  prefix="$("${BREW_BIN:-brew}" --prefix)" || return 0
-  while IFS= read -r app; do
-    for bundle in "$prefix/Caskroom/$app"/*/*.app; do
-      mark="$(xattr -p com.apple.quarantine "$bundle" 2>/dev/null)" || continue
-      flags=$((16#${mark%%;*}))
-      (((flags & 0x40) == 0)) || continue
-      if spctl --assess --type execute "$(readlink "$bundle")" 2>/dev/null &&
-        xattr -w com.apple.quarantine "$(printf '%04x' $((flags | 0x40)));${mark#*;}" "$bundle" 2>/dev/null; then
-        pass "$app opens without asking"
-      else
-        info "macOS asks before it opens $app for the first time"
-      fi
-    done
-  done < <(setup_macos_apps "$WORK_ENV")
+  unapprove_unchecked_apps "${to_install[@]}"
 }
 
 apply_rectangle_settings() {
@@ -1573,7 +1586,6 @@ setup_repair_apply() (
   if setup_repair_has_action platform "$@"; then
     setup_progress begin apps
     install_apps
-    approve_apps
     configure_rectangle
     install_fonts_linux
   fi
