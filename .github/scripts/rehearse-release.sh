@@ -10,11 +10,16 @@ Description:
   Show what a release will do before any machine gets it. In a new virtual Mac,
   this runs bootstrap.sh at the last release, installs the apps, closes one of
   them, and then updates to REF as VERSION, unattended and without a password,
-  as supernova-update does at night. It fails when the update goes back, when
+  as supernova-update does. It fails when the update goes back, when
   ./setup.sh --check has a new failure, or when an app that was open is closed
-  or the other way around. Nothing is published, and the virtual Mac is deleted.
+  or the other way around. Then it runs ./setup.sh --test and
+  tests/compatibility.py there, with the newest version of every tool and app.
+  Nothing is published, and the virtual Mac is deleted.
 
-  Needs Tart and 20 GB of free disk space. macOS runs two virtual Macs at most.
+  Needs Tart and 25 GB of free disk space. The first run downloads a new Mac of
+  31 GB and keeps it as supernova-rehearsal-base; to get a newer macOS, delete that
+  one. macOS runs two virtual Macs at most, so it waits up to an hour for a place.
+  It ends with 75 when it could not start, which says nothing about the release.
 
 Arguments:
   VERSION  The version to be released, such as v0.3.0.
@@ -28,13 +33,15 @@ Examples:
   .github/scripts/rehearse-release.sh v0.3.0 my-branch
 
 Environment:
-  REHEARSAL_IMAGE  Tart image of a new Mac (default: Cirrus Labs'\'' macOS 27).'
+  REHEARSAL_IMAGE     Tart image to download (default: Cirrus Labs'\'' macOS 27).
+  REHEARSAL_VERSIONS  File for the versions of the tools and apps that passed.'
 }
 
 repo_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
 readonly repo_dir
 source "$repo_dir/setup/status_output.sh"
 readonly image="${REHEARSAL_IMAGE:-ghcr.io/cirruslabs/macos-golden-gate-vanilla:27.0}"
+readonly base=supernova-rehearsal-base
 readonly vm="supernova-rehearsal-$$"
 tmp=""
 
@@ -118,6 +125,9 @@ mac_rehearse() {
   mac_open_apps >open-after
   mac_failures >failures-after
   git -C "$HOME/dev/supernova" describe --tags >version
+  echo 'the tests never ended' >stopped
+  mac_try_tools >tools-log 2>&1 || true
+  cat tools-log
   rm stopped
 }
 
@@ -166,7 +176,11 @@ mac_install_apps() {
 }
 
 mac_open_apps() { ps -axo comm= | sed -nE 's|^(/Users/[^/]*)?/Applications/([^/]*)\.app/Contents/MacOS/.*|\2|p' | sort -u; }
-mac_failures() { { "$HOME/dev/supernova/setup.sh" --check 2>&1 || true; } | sed -n 's/^.*✗  *//p' | sort -u; }
+# What setup.sh --check finds, without the lines that only count.
+mac_failures() {
+  { PATH="/opt/homebrew/bin:$PATH" "$HOME/dev/supernova/setup.sh" --check 2>&1 || true; } |
+    sed -n '/ failure(s), /!s/^.*✗  *//p' | sort -u
+}
 
 # Quit an app as its Quit menu does. launchd starts one that was killed again.
 mac_quit() {
@@ -177,18 +191,55 @@ mac_quit() {
   return 1
 }
 
+# Homebrew installs the newest version of everything on a new Mac.
+mac_try_tools() {
+  local PATH="$HOME/dev/supernova/dotfiles/.bin:/opt/homebrew/bin:$PATH"
+  printf '\n── Compatibility\n'
+  python3 "$HOME/dev/supernova/tests/compatibility.py" --apps --versions "$PWD/versions"
+  printf '\n── Tests\n'
+  "$HOME/dev/supernova/setup.sh" --test
+}
+
 mac_update() {
   git -C supernova.git update-ref refs/heads/main candidate
   git -C supernova.git tag "$1" candidate
   "$updater" --now </dev/null
 }
 
+free_space() { df -g "$HOME" | awk 'NR == 2 { print $4 }'; }
+
+need_space() {
+  local free
+  free="$(free_space)"
+  ((free >= $1)) || { setup_status_fail "Needs $1 GB of free disk space, and there is $free GB"; return 1; }
+}
+
+# Start the virtual Mac, and leave its process in pid.
+start() {
+  local _
+  for _ in {1..60}; do
+    tart run --no-graphics "$vm" >"$tmp/vm.log" 2>&1 &
+    pid=$!
+    sleep 10
+    ! kill -0 "$pid" 2>/dev/null || return 0
+    grep -q 'exceeds the system limit' "$tmp/vm.log" || break
+    sleep 50
+  done
+  cat "$tmp/vm.log"
+  setup_status_fail "The virtual Mac did not start: $(tail -n 1 "$tmp/vm.log")"
+  return 1
+}
+
 rehearse() {
-  local version="$1" ref="$2" last free pid line _ problems=()
+  local version="$1" ref="$2" last pid line _ problems=()
   [[ "$version" =~ ^v[0-9]+(\.[0-9]+)+$ ]] || { setup_status_fail "Not a version: $version"; return 2; }
-  command -v tart >/dev/null || { setup_status_fail "Tart is missing: brew install cirruslabs/cli/tart"; return 1; }
-  free="$(df -g "$HOME" | awk 'NR == 2 { print $4 }')"
-  ((free >= 20)) || { setup_status_fail "Needs 20 GB of free disk space, and there is $free GB"; return 1; }
+  command -v tart >/dev/null || { setup_status_fail "Tart is missing: brew install cirruslabs/cli/tart"; return 75; }
+  if ! tart list --source local --quiet | grep -qx "$base"; then
+    # The download, a Mac made from it, and what a rehearsal needs.
+    need_space 90 || return 75
+    tart clone "$image" "$base" || { setup_status_fail "$image could not be downloaded"; return 75; }
+  fi
+  need_space 25 || return 75
   [[ "$ref" != origin/main ]] || git -C "$repo_dir" fetch -q --tags origin main
   last="$(git -C "$repo_dir" tag --list 'v[0-9]*' --merged "$ref" --sort=-v:refname | awk '!/-/ && !found++')"
 
@@ -206,14 +257,18 @@ rehearse() {
   printf '%s\nset -eo pipefail\nmac_rehearse %s\n' \
     "$(declare -f $(compgen -A function mac_))" "$version" >"$tmp/run.sh"
 
-  tart clone "$image" "$vm"
+  tart clone "$base" "$vm"
   with_disk put_in
-  tart run --no-graphics "$vm" >"$tmp/vm.log" 2>&1 &
-  pid=$!
-  for _ in {1..600}; do kill -0 "$pid" 2>/dev/null || break; sleep 5; done
+  start || return 75
+  for _ in {1..720}; do
+    kill -0 "$pid" 2>/dev/null || break
+    # A full disk would also break the other virtual machines on this Mac.
+    (($(free_space) >= 5)) || { setup_status_fail "Stopped: only $(free_space) GB of disk space is left"; return 75; }
+    sleep 5
+  done
   if kill -0 "$pid" 2>/dev/null; then tart stop "$vm" --timeout 60; fi
   wait "$pid" || true
-  with_disk take_out || { cat "$tmp/vm.log"; setup_status_fail "The virtual Mac did not start"; return 1; }
+  with_disk take_out || { cat "$tmp/vm.log"; setup_status_fail "The virtual Mac left no result"; return 75; }
   cat "$tmp/result/log"
 
   setup_status_section "Result"
@@ -224,12 +279,16 @@ rehearse() {
   while IFS= read -r line; do problems+=("new failure: $line"); done < <(comm -13 failures-before failures-after)
   while IFS= read -r line; do problems+=("$line was closed and is open now"); done < <(comm -13 open-before open-after)
   while IFS= read -r line; do problems+=("$line was open and is closed now"); done < <(comm -23 open-before open-after)
+  [[ -s versions ]] || problems+=("the compatibility checks did not finish")
+  grep -qF 'All repository tests passed' tools-log || problems+=("./setup.sh --test failed")
+  while IFS= read -r line; do problems+=("$line"); done < <(sed -n 's/^✗  *//p' tools-log)
   setup_status_info "Quit before the update: $(<quit). Open after it: $(paste -s -d , open-after | sed 's/,/, /g')"
   if ((${#problems[@]} > 0)); then
     for line in "${problems[@]}"; do setup_status_fail "$line"; done
     return 1
   fi
-  setup_status_pass "$last updates to $version on its own, with nothing new broken"
+  [[ -z "${REHEARSAL_VERSIONS:-}" ]] || cp versions "$REHEARSAL_VERSIONS"
+  setup_status_pass "$last updates to $version on its own, and everything works together"
 }
 
 case "$#:${1:-}" in
