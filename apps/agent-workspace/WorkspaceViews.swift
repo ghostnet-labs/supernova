@@ -240,13 +240,15 @@ struct WorkspaceView: View {
         func rows(_ sessions: [CodexSession]) -> [SidebarSessions.Row] {
             sessions.filter(model.matches).map { .init(session: $0, pinned: model.sessions.isPinned($0.id)) }
         }
-        return SidebarSessions(showing: sidebarMode == .sessions, page: model.page, live: rows(model.live),
+        let showing = sidebarMode == .sessions
+        return SidebarSessions(showing: showing, page: showing ? model.page : nil, live: rows(model.live),
                                recent: rows(model.recent), recentExpanded: recentExpanded)
     }
 
     private var sidebarRepositories: SidebarRepositories {
         let pinned = Set(pinnedRepositories.split(separator: "\n").map(String.init))
-        return SidebarRepositories(showing: sidebarMode == .repositories, page: model.page, groups: model.groups.map { group in
+        let showing = sidebarMode == .repositories
+        return SidebarRepositories(showing: showing, page: showing ? model.page : nil, groups: model.groups.map { group in
             .init(root: group.root, name: group.name, pinned: pinned.contains(group.root), expanded: model.expandedRepositories.contains(group.root),
                   worktrees: group.records.map { .init(path: $0.path, name: $0.name, branch: $0.branch, isPrimary: $0.isPrimary, changes: $0.changes) })
         })
@@ -614,7 +616,8 @@ private struct SidebarSessions: Equatable {
         }
     }
     let showing: Bool
-    let page: WorkspacePage
+    /// The page to highlight, or nil while hidden, so switching pages redraws only the list on screen.
+    let page: WorkspacePage?
     let live: [Row], recent: [Row]
     let recentExpanded: Bool
 }
@@ -633,12 +636,12 @@ private struct SidebarRepositories: Equatable {
         var id: String { root }
     }
     let showing: Bool
-    let page: WorkspacePage
+    let page: WorkspacePage?
     let groups: [Group]
 }
 
 private extension View {
-    func workspaceSidebarSelection(_ page: WorkspacePage, current: WorkspacePage) -> some View {
+    func workspaceSidebarSelection(_ page: WorkspacePage, current: WorkspacePage?) -> some View {
         modifier(WorkspaceSidebarRowStyle(selected: page == current))
     }
 }
