@@ -37,7 +37,7 @@ Agent Workspace, start with
 | `setup/` | The guided setup (`guide.sh`), and internal modules sourced by `setup.sh` |
 | `tests/` | Tests run by `./setup.sh --test`, grouped as `setup/`, `dotfiles/`, and `github/`; `fixtures/overlay/` is a fake work overlay |
 | `dotfiles/` | Configs symlinked into `$HOME` and `~/.config`, general commands in `.bin/`, and shell functions in `functions/` (one file per topic) |
-| `apps/` | Source for the macOS apps the dotfiles install (Codex Balance, Agent Workspace, Setup Doctor, GitHub Activity, and Awake), the Swift code they share in `apps/lib/`, and the Zellij plugins |
+| `apps/` | Source for the macOS apps the dotfiles install (Codex Balance, Agent Workspace, Setup Doctor, GitHub Activity, and Awake), and the Swift code they share in `apps/lib/` |
 | `docs/` | The tooling guide |
 | `.githooks/` | Secret scan and commit message checks, enabled by `./setup.sh --fix` |
 | `.github/workflows/` | CI: secret scan, lint, the test suite, and pull request format checks |
@@ -155,7 +155,7 @@ exactly those:
   comes at least once a week. Homebrew has no older versions, so there is no easy way
   back from an update of a tool. If one breaks a check here, setup repairs it, or the
   result says what is broken.
-- An app that is open waits until you close it, and so do tmux and Zellij with a
+- An app that is open waits until you close it, and so do tmux and Herdr with a
   session. Rectangle is always open, so it is started again. Apps that update
   themselves can be ahead of this.
 - To leave one alone on a machine, run `brew pin NAME`; to leave all of them alone,
@@ -234,8 +234,8 @@ does when one is missing. A work machine has two emails:
   (packages, Python requirements that go into `.local/JOB-venv`, and external
   commands that setup only reports as manual follow-up).
 - **Links**: the home configs in `dotfiles/` (`.zshenv`, `.zshrc`,
-  `.zprofile`, `.aliases`, `.tmux.conf`, `.vimrc`, `.vim/`, `.claude/CLAUDE.md`, and
-  `.claude/compact-hook.py`) are symlinked into `$HOME`, and app configs (Neovim, Ghostty, btop, Zellij, Git) into
+  `.zprofile`, `.aliases`, `.tmux.conf`, `.vimrc`, `.vim/`, `.claude/CLAUDE.md`,
+  `.claude/compact-hook.py`, and `.config/herdr/config.toml`) are symlinked into `$HOME`, and app configs (Neovim, Ghostty, btop, Git) into
   `~/.config`. Anything they replace is backed up first.
 - **Claude Code**: `dotfiles/.claude/settings.managed.json` is merged into
   `~/.claude/settings.json` (not symlinked, as Claude Code writes to it too), so
@@ -347,7 +347,7 @@ no option, each shows whether its app is installed; `--install` builds it from
 | Find available helpers and commands; insert an editable example | `toolbox`, `toolbox --pick` |
 
 Shell functions (Git state, ports and processes, disk usage, archives, network
-and SSH diagnostics, tmux and Zellij sessions, Homebrew and repo updates,
+and SSH diagnostics, Herdr and tmux sessions, Homebrew and repo updates,
 Kubernetes contexts, nodes and pods, and Codex usage, plus a work overlay's
 helpers) are listed by `toolbox` with a one-line description each. Filter with
 any word: `toolbox git`, `toolbox network`, `toolbox kubernetes`, or the job
@@ -428,16 +428,15 @@ operations and their Personal/Work boundaries.
 Some `dotfiles/.bin` commands are launched for you rather than typed.
 `dotfiles/.tmux.conf` runs `tmux-git-status` in the status bar and opens
 `tmux-git-popup` and `tmux-fzf` in popups. `dotfiles/.tmux.native-activity.conf`
-starts `tmux-codex-status`. `tw` runs `tmux-fzf` inside tmux and `zellij-fzf`
-inside Zellij, whose keybindings also open `tmux-git-popup` and
-`zellij-close-tab`. Codex runs `codex-turn-bell` after each turn, unless a Mac has the Computer Use
+starts `tmux-codex-status`. `tw` runs `tmux-fzf` inside tmux.
+Herdr runs `herdr-arrows` for Alt+arrows, and its keybindings also open
+`tmux-git-popup` and `codex-sessions`. Codex runs `codex-turn-bell` after each turn, unless a Mac has the Computer Use
 client, whose own turn-ended notifier is used instead.
 
 Atuin is a managed dependency for local command history. In a new shell,
 **Ctrl+R** opens history search; Enter inserts the selected command for editing.
 Up-arrow, fzf file search, tab completion, and autosuggestions keep their existing
-bindings. In Zellij, use Locked mode (**Ctrl+G**) first so Ctrl+R reaches the shell;
-Normal mode retains Zellij's Resize shortcut. Set `SETUP_ATUIN_ENABLED=false`
+bindings. Set `SETUP_ATUIN_ENABLED=false`
 before `source_zsh` to restore the previous fzf/Zsh history search. A missing
 Atuin executable also leaves the previous binding available.
 
@@ -555,12 +554,12 @@ other change is a new file, link, directory, or install that you can remove by
 hand:
 
 - **Home links**: `~/.zshenv`, `~/.zshrc`, `~/.zprofile`, `~/.aliases`,
-  `~/.tmux.conf`, `~/.vimrc`, `~/.vim`, `~/.claude/CLAUDE.md`, and
-  `~/.claude/compact-hook.py` become symlinks into `dotfiles/`. A file or directory that was there before is moved to
+  `~/.tmux.conf`, `~/.vimrc`, `~/.vim`, `~/.claude/CLAUDE.md`,
+  `~/.claude/compact-hook.py`, and `~/.config/herdr/config.toml` become symlinks into `dotfiles/`. A file or directory that was there before is moved to
   `~/.dotfiles-backup/NAME.TIMESTAMP`. To restore one, remove the link and move
   the backup back, for example
   `rm ~/.zshrc && mv ~/.dotfiles-backup/.zshrc.20261010120000 ~/.zshrc`.
-- **App configs**: `~/.config/nvim`, `ghostty`, `btop`, `zellij`, and `git`
+- **App configs**: `~/.config/nvim`, `ghostty`, `btop`, and `git`
   become symlinks. A previous config is moved to
   `~/.config/NAME.bak.TIMESTAMP`; remove the link and rename the backup to
   restore it.

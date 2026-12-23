@@ -56,8 +56,8 @@ class LiveSession:
     name: str
     name_source: str = ""
     waiting_for: str = ""
-    zellij_session: str = ""
-    zellij_pane_id: str = ""
+    herdr_socket: str = ""
+    herdr_pane: str = ""
     tmux_socket: str = ""
     tmux_pane: str = ""
 
@@ -236,8 +236,8 @@ def live_sessions(home: Path, ps_output: Optional[str] = None, strict: bool = Fa
             name=str(record.get("name") or ""),
             name_source=str(record.get("nameSource") or ""),
             waiting_for=str(record.get("waitingFor") or ""),
-            zellij_session=environment.get("ZELLIJ_SESSION_NAME", ""),
-            zellij_pane_id=environment.get("ZELLIJ_PANE_ID", ""),
+            herdr_socket=environment.get("HERDR_SOCKET_PATH", ""),
+            herdr_pane=environment.get("HERDR_PANE_ID", ""),
             tmux_socket=tmux_value.split(",", 1)[0],
             tmux_pane=environment.get("TMUX_PANE", ""),
         )
@@ -372,8 +372,8 @@ def session_row(path: Path, live: Optional[LiveSession], cache=None, archived: b
         "queued_messages": [{key: item[key] for key in ("id", "text", "created_at")}
                             for item in summary["queued"] if item["text"]],
         "live_pid": live.pid if live else None,
-        "zellij_session": live.zellij_session if live else "",
-        "zellij_pane_id": live.zellij_pane_id if live else "",
+        "herdr_socket": live.herdr_socket if live else "",
+        "herdr_pane": live.herdr_pane if live else "",
         "tmux_socket": live.tmux_socket if live else "",
         "tmux_pane": live.tmux_pane if live else "",
     }
@@ -410,7 +410,7 @@ def subagent_rows(root: dict[str, object], now: float, seen: set[str], cache=Non
         agent_type = str(meta.get("agentType") or "subagent")
         rows.append({
             **session_row(path, None, cache),
-            **{key: root[key] for key in ("agent", "cwd", "git_branch", "liveness", "zellij_session", "zellij_pane_id", "tmux_socket", "tmux_pane", "live_pid")},
+            **{key: root[key] for key in ("agent", "cwd", "git_branch", "liveness", "herdr_socket", "herdr_pane", "tmux_socket", "tmux_pane", "live_pid")},
             "session_id": session_id,
             "root_session_id": root["session_id"],
             "parent_thread_id": root["session_id"],
@@ -527,17 +527,14 @@ def jump_to_session(session_id: str) -> int:
     live = live_sessions(home).get(session_id)
     if not paths and not live:
         fail(f"session not found: {session_id}")
-    if live and live.zellij_pane_id:
-        environment = dict(os.environ)
-        if live.zellij_session:
-            environment["ZELLIJ_SESSION_NAME"] = live.zellij_session
-        pane_id = f"terminal_{live.zellij_pane_id}" if live.zellij_pane_id.isdigit() else live.zellij_pane_id
+    if live and live.herdr_pane:
         completed = subprocess.run(
-            [command_path("zellij"), "action", "focus-pane-id", pane_id],
-            capture_output=True, text=True, timeout=5, check=False, env=environment,
+            [command_path("herdr"), "agent", "focus", live.herdr_pane],
+            capture_output=True, text=True, timeout=5, check=False,
+            env={**os.environ, "HERDR_SOCKET_PATH": live.herdr_socket},
         )
         if completed.returncode:
-            fail(completed.stderr.strip() or "could not focus Zellij pane")
+            fail(completed.stderr.strip() or "could not focus Herdr pane")
         show_terminal(live.pid, live.cwd)
         return 0
     if live and live.tmux_socket and live.tmux_pane:

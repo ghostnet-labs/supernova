@@ -4,9 +4,14 @@
 #
 # ~/.claude/settings.json is written by Claude Code too, so setup merges only
 # the keys it owns: objects merge key by key, and an array
-# such as hooks.PreCompact is replaced whole.
+# such as hooks.PreCompact is replaced whole. Hooks that run the removed zj-radar
+# are taken out, since a merge alone would keep them.
 
 SETUP_CLAUDE_CONFIG_ERROR=""
+SETUP_CLAUDE_WITHOUT_RADAR='
+  def radar: any(.hooks[]?; (.command? // "") | contains("zj-radar notify"));
+  if .hooks then .hooks |= (map_values(map(select(radar | not))) | with_entries(select(.value != []))) else . end
+'
 
 setup_claude_valid_json() {
   jq -e 'type == "object"' "$1" >/dev/null 2>&1
@@ -23,7 +28,7 @@ setup_claude_render_settings() {
   elif ! setup_claude_valid_json "$existing_file"; then
     SETUP_CLAUDE_CONFIG_ERROR="Claude settings are not a valid JSON object: $existing_file"
     return 1
-  elif jq -s '.[0] * .[1]' "$existing_file" "$source_file" >"$output_file"; then
+  elif jq -s "(.[0] | $SETUP_CLAUDE_WITHOUT_RADAR) * .[1]" "$existing_file" "$source_file" >"$output_file"; then
     return 0
   fi
   SETUP_CLAUDE_CONFIG_ERROR="Could not merge managed Claude settings"
@@ -43,5 +48,10 @@ setup_claude_list_discrepancies() {
     | paths(scalars) as $path
     | select((try ($current | getpath($path)) catch null) != ($wanted | getpath($path)))
     | "Claude setting mismatch: \($path | map(tostring) | join(".")); run ./setup.sh --fix"
-  '
+  ' || return
+  jq -r '
+    .hooks // {} | to_entries[]
+    | select(any(.value[]?.hooks[]?; (.command? // "") | contains("zj-radar notify")))
+    | "Claude still runs the removed zj-radar for hooks.\(.key); run ./setup.sh --fix"
+  ' "$1"
 }

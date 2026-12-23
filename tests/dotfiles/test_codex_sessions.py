@@ -81,7 +81,7 @@ class HeaderDetailsTests(unittest.TestCase):
     header_details = staticmethod(SCRIPT_GLOBALS["header_details"])
 
     def test_long_paths_shorten_and_the_other_parts_stay_whole(self) -> None:
-        parts = ["git:main", "gpt-5.6-codex", "high reasoning", "1h 5m elapsed", "zellij:12", "abc12345…ef90"]
+        parts = ["git:main", "gpt-5.6-codex", "high reasoning", "1h 5m elapsed", "herdr:12", "abc12345…ef90"]
         details = self.header_details("/private/tmp/some/very/long/worktree/path/for/setup", parts, 110)
         self.assertLessEqual(len(details), 110)
         self.assertTrue(details.endswith(" · ".join(parts)), details)
@@ -150,7 +150,7 @@ class TranscriptDiscoveryTests(unittest.TestCase):
             child = sessions_dir / "rollout-child.jsonl"
             root.write_bytes(session_metadata("root", "/tmp/project"))
             child.write_bytes(session_metadata("child", "/tmp/project", "subagent"))
-            live = LIVE_ROLLOUT(pid=123, zellij_session="work", zellij_pane_id="7")
+            live = LIVE_ROLLOUT(pid=123, herdr_socket="work", herdr_pane="7")
 
             with mock.patch.dict(
                 DISCOVER_SESSIONS.__globals__,
@@ -207,7 +207,7 @@ class TranscriptDiscoveryTests(unittest.TestCase):
             sessions_dir = Path(temporary).resolve()
             rollout = sessions_dir / "rollout-root.jsonl"
             rollout.write_bytes(session_metadata("root", temporary))
-            environment = {"TMUX": "/private/tmp/tmux-501/default,9,0", "TMUX_PANE": "%7", "ZELLIJ_SESSION_NAME": "my work"}
+            environment = {"TMUX": "/private/tmp/tmux-501/default,9,0", "TMUX_PANE": "%7", "HERDR_SOCKET_PATH": "my work"}
             # Python restarts itself under another name, and macOS hides the environment of its own tools.
             codex = sessions_dir / "codex"
             source = '#include <fcntl.h>\n#include <unistd.h>\nint main(int c, char **v) { open(v[1], O_RDONLY); write(1, "ready", 5); pause(); }'
@@ -241,7 +241,7 @@ class TranscriptDiscoveryTests(unittest.TestCase):
             unmatched.write_bytes(session_metadata("unmatched", "/tmp/elsewhere"))
             child.write_bytes(record("2026-09-02T12:00:00Z", "session_meta",
                                      {"id": "child", "session_id": "root", "cwd": "/tmp/project", "thread_source": "subagent"}))
-            daemon = SimpleNamespace(pid=7, started=0, in_terminal=False, environment={"ZELLIJ_PANE_ID": "9"},
+            daemon = SimpleNamespace(pid=7, started=0, in_terminal=False, environment={"HERDR_PANE_ID": "9"},
                                      arguments=["/x/bin/codex", "app-server", "--listen", "unix://"])
             tui = SimpleNamespace(pid=42, started=started, in_terminal=True, arguments=["codex"],
                                   environment={"TMUX": "/private/tmp/tmux-501/default,9,0", "TMUX_PANE": "%7"})
@@ -255,7 +255,7 @@ class TranscriptDiscoveryTests(unittest.TestCase):
         self.assertEqual((live[root].pid, live[root].tmux_pane), (42, "%7"))
         self.assertEqual(live[child].pid, 42)
         # The daemon's own pane is only the one that happened to start it.
-        self.assertEqual((live[unmatched].pid, live[unmatched].zellij_pane_id), (7, ""))
+        self.assertEqual((live[unmatched].pid, live[unmatched].herdr_pane), (7, ""))
 
     def test_rows_carry_the_thread_title_on_one_line(self) -> None:
         scan_rollout = SCRIPT_GLOBALS["scan_rollout"]
@@ -451,12 +451,12 @@ class TranscriptCliTests(unittest.TestCase):
     def test_live_rollout_carries_multiplexer_targets(self) -> None:
         live = LIVE_ROLLOUT(
             pid=123,
-            zellij_session="work",
-            zellij_pane_id="7",
+            herdr_socket="work",
+            herdr_pane="7",
             tmux_socket="/tmp/tmux-501/default",
             tmux_pane="%4",
         )
-        self.assertEqual(live.zellij_pane_id, "7")
+        self.assertEqual(live.herdr_pane, "7")
         self.assertEqual(live.tmux_pane, "%4")
 
     def test_tui_mode_is_explicit_and_rejects_output_modes(self) -> None:
@@ -504,7 +504,7 @@ class TranscriptCliTests(unittest.TestCase):
                 cwd=str(Path.cwd()),
                 title="Hello viewer",
                 updated_at=path.stat().st_mtime,
-                live=LIVE_ROLLOUT(pid=123, zellij_session="work", zellij_pane_id="7"),
+                live=LIVE_ROLLOUT(pid=123, herdr_socket="work", herdr_pane="7"),
                 archived=False,
                 thread_source="user",
                 model="gpt-5.6-codex",
@@ -518,7 +518,7 @@ class TranscriptCliTests(unittest.TestCase):
                 cwd=temporary,
                 title="Other live work",
                 updated_at=other_path.stat().st_mtime,
-                live=LIVE_ROLLOUT(pid=456, zellij_session="work", zellij_pane_id="8"),
+                live=LIVE_ROLLOUT(pid=456, herdr_socket="work", herdr_pane="8"),
                 archived=False,
                 thread_source="user",
             )

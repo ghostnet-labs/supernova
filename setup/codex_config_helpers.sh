@@ -5,6 +5,10 @@
 SETUP_CODEX_CONFIG_ERROR=""
 SETUP_CODEX_NOTIFY_STATE=""
 SETUP_CODEX_VALIDATION_TEMP=""
+# Takes out the hooks that run the removed zj-radar, which a merge alone would keep.
+SETUP_CODEX_WITHOUT_RADAR='with(select(.hooks);
+  del(.hooks[] | select(tag == "!!seq") | .[] | select(.hooks[].command | test("zj-radar notify")))
+  | del(.hooks[] | select(length == 0)))'
 
 setup_codex_notifier_path() {
   printf '%s/.codex/computer-use/Codex Computer Use.app/Contents/SharedSupport/SkyComputerUseClient.app/Contents/MacOS/SkyComputerUseClient' "$1"
@@ -104,10 +108,10 @@ setup_codex_render_config() {
   setup_codex_validate_toml "$source_file" || return 1
 
   if [[ "$platform" == macos ]]; then
-    merge_expression='select(fileIndex == 0) * select(fileIndex == 1)'
+    merge_expression="(select(fileIndex == 0) | $SETUP_CODEX_WITHOUT_RADAR) * select(fileIndex == 1)"
     source_expression='.'
   else
-    merge_expression='select(fileIndex == 0) * (select(fileIndex == 1) | del(.desktop))'
+    merge_expression="(select(fileIndex == 0) | $SETUP_CODEX_WITHOUT_RADAR) * (select(fileIndex == 1) | del(.desktop))"
     source_expression='del(.desktop)'
   fi
 

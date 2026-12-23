@@ -71,3 +71,14 @@ source_file="$REPO_DIR/dotfiles/.claude/settings.managed.json"
 mismatch="$(setup_claude_list_discrepancies "$TMP_ROOT/dry/.claude/settings.json" "$source_file")"
 assert_contains "$mismatch" "Claude setting mismatch: theme" "mismatch named"
 assert_equals "$(setup_claude_list_discrepancies "$TMP_ROOT/existing/.claude/settings.json" "$source_file")" "" "extra keys accepted"
+
+# Hooks of the removed zj-radar are reported and taken out, and the user's own stay.
+home="$TMP_ROOT/radar"
+mkdir -p "$home/.claude"
+radar_hook='{"hooks":[{"type":"command","command":"[ -z \"$ZELLIJ\" ] || zj-radar notify claude"}]}'
+printf '%s\n' "{\"hooks\":{\"Stop\":[$radar_hook],\"PreToolUse\":[$radar_hook,{\"hooks\":[{\"type\":\"command\",\"command\":\"own-hook\"}]}]}}" >"$home/.claude/settings.json"
+assert_contains "$(setup_claude_list_discrepancies "$home/.claude/settings.json" "$source_file")" "removed zj-radar for hooks.Stop" "old hook reported"
+run_sync "$home" false >/dev/null
+assert_equals "$(value "$home/.claude/settings.json" '.hooks | has("Stop")')" "false" "old hook removed"
+assert_equals "$(value "$home/.claude/settings.json" '[.hooks.PreToolUse[].hooks[].command] | join(",")')" "own-hook" "own hook kept"
+assert_equals "$(setup_claude_list_discrepancies "$home/.claude/settings.json" "$source_file")" "" "nothing left to repair"

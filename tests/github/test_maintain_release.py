@@ -124,11 +124,11 @@ class MaintainTests(unittest.TestCase):
         self.assertEqual(said, "Needs you: a fix for v1.0.1 did not pass Other: https://example.com/1")
         self.assertNotIn("gh pr merge", calls)
         # Two more tries today, which both hear what the rehearsal said.
-        self.write("rehearsal", "✗  before\n── Result\n✗  Zellij is broken\n")
+        self.write("rehearsal", "✗  before\n── Result\n✗  Herdr is broken\n")
         said, calls = self.fix()
-        self.assertEqual(said, "Needs you: v1.0.1 still fails after 3 fixes today: Zellij is broken")
+        self.assertEqual(said, "Needs you: v1.0.1 still fails after 3 fixes today: Herdr is broken")
         self.assertEqual(calls, ["rehearse v1.0.1"] * 2)
-        self.assertIn("problem: Zellij is broken", (self.home / "prompts").read_text())
+        self.assertIn("problem: Herdr is broken", (self.home / "prompts").read_text())
 
     def test_nothing_is_done_without_a_fix(self):
         for said in ("Retry: a download failed", "Needs you: fzf is gone"):

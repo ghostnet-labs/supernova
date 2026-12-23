@@ -35,8 +35,8 @@ struct LiveContext: Hashable {
     var pid: Int
     var tmuxSocket: String = ""
     var tmuxPane: String = ""
-    var zellijSession: String = ""
-    var zellijPane: String = ""
+    var herdrSocket: String = ""
+    var herdrPane: String = ""
 }
 
 struct SessionStats: Hashable {

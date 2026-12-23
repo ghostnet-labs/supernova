@@ -176,8 +176,8 @@ assert_contains "$full_test_plan" 'dotfiles/.bin/tmux-git-status'
 assert_contains "$full_test_plan" 'dotfiles/functions/git.zsh'
 
 # Each kind of row lists setup first, then dotfiles, then the work overlay.
-row_order="$(printf '%s\n' "$full_test_plan" | cut -d'|' -f1 | grep -nxE 'Syntax: (setup scripts|dotfiles|acme tools and tests)|Tests: (setup.sh commands|Zellij config|Acme fixture overlay)|Help: (setup.sh|home shell functions|acme shell functions)' | cut -d: -f2- | tr '\n' ',')"
-[[ "$row_order" == 'Syntax: setup scripts,Syntax: dotfiles,Syntax: acme tools and tests,Tests: setup.sh commands,Tests: Zellij config,Tests: Acme fixture overlay,Help: setup.sh,Help: home shell functions,Help: acme shell functions,' ]] ||
+row_order="$(printf '%s\n' "$full_test_plan" | cut -d'|' -f1 | grep -nxE 'Syntax: (setup scripts|dotfiles|acme tools and tests)|Tests: (setup.sh commands|ghostty-focus|Acme fixture overlay)|Help: (setup.sh|home shell functions|acme shell functions)' | cut -d: -f2- | tr '\n' ',')"
+[[ "$row_order" == 'Syntax: setup scripts,Syntax: dotfiles,Syntax: acme tools and tests,Tests: setup.sh commands,Tests: ghostty-focus,Tests: Acme fixture overlay,Help: setup.sh,Help: home shell functions,Help: acme shell functions,' ]] ||
   fail_test "test rows are out of order: $row_order"
 
 # Queued test files run at the same time, yet their rows keep queue order:

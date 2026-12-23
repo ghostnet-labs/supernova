@@ -37,7 +37,7 @@ assert_array_excludes bin "${SETUP_USER_BIN_DIRS[@]}"
 [[ ${#SETUP_LINUX_FONT_FILES[@]} -eq 4 ]] || fail_test "expected four managed Linux font files"
 assert_array_contains "MesloLGS NF Regular.ttf" "${SETUP_LINUX_FONT_FILES[@]}"
 assert_array_contains "MesloLGS NF Bold Italic.ttf" "${SETUP_LINUX_FONT_FILES[@]}"
-assert_array_contains zellij "${SETUP_CONFIG_LINKS[@]}"
+assert_array_contains .config/herdr/config.toml "${SETUP_HOME_LINKS[@]}"
 assert_array_contains dotfiles/starship.toml "${SETUP_REQUIRED_REPO_FILES[@]}"
 assert_array_contains dotfiles/atuin/config.toml "${SETUP_REQUIRED_REPO_FILES[@]}"
 assert_array_contains dotfiles/functions/atuin.zsh "${SETUP_REQUIRED_REPO_FILES[@]}"
@@ -45,14 +45,7 @@ for toolbox_source in dotfiles/lib/toolbox.py dotfiles/lib/toolbox_catalog.py do
   assert_array_contains "$toolbox_source" "${SETUP_REQUIRED_REPO_FILES[@]}"
 done
 assert_array_contains dotfiles/.bin/codex-turn-bell "${SETUP_REQUIRED_REPO_FILES[@]}"
-assert_array_contains dotfiles/.bin/zj-radar "${SETUP_REQUIRED_REPO_FILES[@]}"
-assert_array_contains dotfiles/zellij/config.kdl "${SETUP_REQUIRED_REPO_FILES[@]}"
-assert_array_contains dotfiles/zellij/layouts/default.kdl "${SETUP_REQUIRED_REPO_FILES[@]}"
-assert_array_contains dotfiles/zellij/plugins/tab-picker.wasm "${SETUP_REQUIRED_REPO_FILES[@]}"
-assert_array_contains apps/zj-radar/keyboard-navigation.patch "${SETUP_REQUIRED_REPO_FILES[@]}"
-assert_array_contains dotfiles/zellij/plugins/zj_radar.wasm "${SETUP_REQUIRED_REPO_FILES[@]}"
-[[ "$SETUP_ZJ_RADAR_WASM_SHA256" == 667fbf92abad70fba0e537d93542468f5b57166523305585f4eb0a205d372704 ]] ||
-  fail_test "zj-radar WebAssembly checksum mismatch"
+assert_array_contains dotfiles/.bin/herdr-arrows "${SETUP_REQUIRED_REPO_FILES[@]}"
 
 declare -a seen=()
 for spec in "${SETUP_DEPENDENCIES[@]}"; do
@@ -76,7 +69,7 @@ assert_array_contains fd "${SETUP_BREW_PACKAGES[@]}"
 assert_array_contains jq "${SETUP_BREW_PACKAGES[@]}"
 assert_array_contains ripgrep "${SETUP_BREW_PACKAGES[@]}"
 assert_array_contains starship "${SETUP_BREW_PACKAGES[@]}"
-assert_array_contains zellij "${SETUP_BREW_PACKAGES[@]}"
+assert_array_contains herdr "${SETUP_BREW_PACKAGES[@]}"
 assert_array_excludes codex "${SETUP_BREW_PACKAGES[@]}"
 assert_array_contains ruff "${SETUP_BREW_PACKAGES[@]}"
 assert_array_contains python "${SETUP_BREW_PACKAGES[@]}"

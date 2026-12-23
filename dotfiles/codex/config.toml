@@ -46,56 +46,6 @@ status_line_use_colors = true
 notifications = true
 notification_condition = "always"
 
-# Keep the Zellij agent sidebar synchronized with Codex lifecycle state.
-[[hooks.PermissionRequest]]
-
-[[hooks.PermissionRequest.hooks]]
-type = "command"
-command = "ZJ_RADAR_CODEX_HOOK=v1 zj-radar notify codex"
-timeout = 10
-
-[[hooks.PostToolUse]]
-
-[[hooks.PostToolUse.hooks]]
-type = "command"
-command = "ZJ_RADAR_CODEX_HOOK=v1 zj-radar notify codex"
-timeout = 10
-
-[[hooks.PreToolUse]]
-
-[[hooks.PreToolUse.hooks]]
-type = "command"
-command = "ZJ_RADAR_CODEX_HOOK=v1 zj-radar notify codex"
-timeout = 10
-
-[[hooks.Stop]]
-
-[[hooks.Stop.hooks]]
-type = "command"
-command = "ZJ_RADAR_CODEX_HOOK=v1 zj-radar notify codex"
-timeout = 10
-
-[[hooks.SubagentStart]]
-
-[[hooks.SubagentStart.hooks]]
-type = "command"
-command = "ZJ_RADAR_CODEX_HOOK=v1 zj-radar notify codex"
-timeout = 10
-
-[[hooks.SubagentStop]]
-
-[[hooks.SubagentStop.hooks]]
-type = "command"
-command = "ZJ_RADAR_CODEX_HOOK=v1 zj-radar notify codex"
-timeout = 10
-
-[[hooks.UserPromptSubmit]]
-
-[[hooks.UserPromptSubmit.hooks]]
-type = "command"
-command = "ZJ_RADAR_CODEX_HOOK=v1 zj-radar notify codex"
-timeout = 10
-
 [features]
 goals = true
 memories = true

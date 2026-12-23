@@ -21,7 +21,7 @@ Description:
 
   Then it brings the Homebrew tools and apps that supernova manages, and the
   plugins of Neovim, to the versions that the release was tested with. An app
-  that is open, and tmux or Zellij with a session, waits until it is closed.
+  that is open, and tmux or Herdr with a session, waits until it is closed.
   Leave one alone on this machine with: brew pin NAME
 
   It never moves a checkout backwards, and leaves one alone that has uncommitted

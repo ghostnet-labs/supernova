@@ -1,6 +1,6 @@
 #!/bin/sh
-# setup-help: none (opened from the tmux and Zellij git popups)
-# toolbox: internal tmux zellij git | Internal Git status popup that waits for Enter before closing.
+# setup-help: none (opened from the tmux and Herdr git popups)
+# toolbox: internal tmux herdr git | Internal Git status popup that waits for Enter before closing.
 # toolbox-args: [REPOSITORY]
 
 repo_path=${1:-$PWD}

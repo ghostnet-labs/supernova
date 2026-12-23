@@ -319,9 +319,9 @@ struct RootView: View {
             store.choose(session.id)
             store.resume(.tmux)
         }
-        Button("Resume in Zellij") {
+        Button("Resume in Herdr") {
             store.choose(session.id)
-            store.resume(.zellij)
+            store.resume(.herdr)
         }
         if session.isLive {
             Button("Jump to Live Workspace") {
@@ -656,7 +656,7 @@ struct SessionHeader: View {
                     } else {
                         Button("Ghostty") { store.resume(.ghostty) }
                         Button("tmux") { store.resume(.tmux) }
-                        Button("Zellij") { store.resume(.zellij) }
+                        Button("Herdr") { store.resume(.herdr) }
                     }
                     if session.isLive {
                         Divider()

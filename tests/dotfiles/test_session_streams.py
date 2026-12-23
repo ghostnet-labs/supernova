@@ -380,12 +380,12 @@ class SnapshotTests(unittest.TestCase):
                 for fd, path in enumerate(held, 20):
                     os.symlink(path, directory / "fd" / str(fd))
 
-            launcher = {"ZELLIJ_SESSION_NAME": "launcher", "ZELLIJ_PANE_ID": "0"}
+            launcher = {"HERDR_SOCKET_PATH": "launcher", "HERDR_PANE_ID": "0"}
             process(7, ["codex", "app-server", "--listen", "unix://"], 0, "/",
                     launcher, (root, agent, other))
             process(42, ["codex"], 34816, str(root.parent),
                     {"TMUX": "/tmp/tmux-1000/default,9,0", "TMUX_PANE": "%60"})
-            keys = ("liveness", "live_pid", "tmux_socket", "tmux_pane", "zellij_session")
+            keys = ("liveness", "live_pid", "tmux_socket", "tmux_pane", "herdr_socket")
 
             def exercise(collect):
                 state = collect()

@@ -16,7 +16,7 @@ usage() {
 
 Description:
   Focus the Ghostty terminal (window, tab, and split) that displays a process.
-  For a process inside tmux or Zellij, the attached client'\''s terminal is used.
+  For a process inside Herdr or tmux, the attached client'\''s terminal is used.
   The terminal is found by briefly reporting a unique working directory
   (OSC 7) on its TTY, then the terminal'\''s previous directory is restored.
   Exits 1 without side effects when the process is not shown in Ghostty.
@@ -73,38 +73,35 @@ tmux_client_pid() {
     sort -rn | awk 'NR == 1 { print $2 }'
 }
 
-# Zellij: a client process attached to the named session. Clients started with a
-# plain `zellij` do not name their session, so one unnamed client is the fallback.
-zellij_client_pid() {
-  local session="$1" named="" unnamed="" count=0 client_pid command program
+# Herdr: a client process attached to the session whose socket the pane names,
+# ~/.config/herdr/sessions/NAME/herdr.sock or ~/.config/herdr/herdr.sock.
+herdr_client_pid() {
+  local session=default shown client_pid command program
+  [[ "$1" =~ /sessions/([^/]+)/herdr\.sock$ ]] && session="${BASH_REMATCH[1]}"
   while read -r client_pid command; do
     program="${command%% *}"
-    program="${program#-}" # login shells prefix argv[0] with "-"
-    [[ "$program" == */zellij || "$program" == zellij ]] || continue
-    [[ "$command" == *--server* ]] && continue
-    [[ -n "$(process_tty "$client_pid")" ]] || continue
-    if [[ " $command " =~ \ (attach|a|-s|--session)\ ([^ ]+)\  ]]; then
-      [[ "${BASH_REMATCH[2]}" == "$session" ]] && named="${named:-$client_pid}"
-    else
-      unnamed="$client_pid"
-      count=$((count + 1))
+    [[ "$program" == */herdr || "$program" == herdr ]] || continue
+    # Servers and herdr's other commands show no session.
+    if [[ "$command" == "$program" ]]; then shown=default
+    elif [[ "$command" =~ ^[^\ ]+\ (--session|session\ attach)\ ([^\ ]+)$ ]]; then shown="${BASH_REMATCH[2]}"
+    else continue
     fi
+    [[ "$shown" == "$session" && -n "$(process_tty "$client_pid")" ]] || continue
+    printf '%s\n' "$client_pid"
+    return
   done < <(ps -ax -o pid= -o command=)
-  if [[ -n "$named" ]]; then printf '%s\n' "$named"
-  elif ((count == 1)); then printf '%s\n' "$unnamed"
-  else return 1
-  fi
+  return 1
 }
 
 if [[ -n "$pid" ]]; then
   display_pid="$pid"
   tmux_value="$(process_env "$pid" TMUX)"
   tmux_pane="$(process_env "$pid" TMUX_PANE)"
-  zellij_session="$(process_env "$pid" ZELLIJ_SESSION_NAME)"
+  herdr_socket="$(process_env "$pid" HERDR_SOCKET_PATH)"
   if [[ -n "$tmux_value" && -n "$tmux_pane" ]]; then
     display_pid="$(tmux_client_pid "$tmux_value" "$tmux_pane")" || display_pid=""
-  elif [[ -n "$zellij_session" ]]; then
-    display_pid="$(zellij_client_pid "$zellij_session")" || display_pid=""
+  elif [[ -n "$herdr_socket" ]]; then
+    display_pid="$(herdr_client_pid "$herdr_socket")" || display_pid=""
   fi
   [[ -n "$display_pid" ]] || { printf 'error: no attached terminal client for pid %s\n' "$pid" >&2; exit 1; }
   # Only write the OSC 7 marker to terminals that are Ghostty.

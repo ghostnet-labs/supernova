@@ -50,7 +50,6 @@ gstaged --check       # Check staged changes for whitespace errors
 ```
 
 Press **Ctrl+R** to search Atuin. Enter also inserts its selection for editing.
-In Zellij, first use **Ctrl+G** to enter Locked mode so Ctrl+R reaches the shell.
 
 On macOS, open the app with:
 
@@ -277,7 +276,6 @@ a mixed legacy history file as Personal history.
 | --- | --- |
 | A new function is unknown | Run `source_zsh`; confirm the checkout is on the latest `main` |
 | No work helpers on a Personal machine | Expected: they require the matching configured Work scope and overlay |
-| Ctrl+R resizes a Zellij pane | Press Ctrl+G for Locked mode, then Ctrl+R |
 | Old history is absent on a second machine | History is local; Git did not transfer it |
 | Toolbox lists commands but the picker fails | Check that `fzf` is installed; rendering also needs Python 3 |
 | Atuin is disabled | Check `SETUP_ATUIN_ENABLED`, `atuin --version`, and the active destination; an existing unmarked scoped config is preserved rather than overwritten |

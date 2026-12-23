@@ -149,7 +149,7 @@ to a private temporary cache, removed when monitoring stops. Unopened transcript
 are not downloaded.
 
 **Open SSH Terminal** opens Ghostty on that host and attaches to the recorded
-tmux pane or Zellij session when available; otherwise it opens a shell in the
+tmux pane or Herdr session when available; otherwise it opens a shell in the
 remote working directory. On Linux hosts, as on macOS, Codex sessions held by its
 background app-server are credited to the terminal showing them when that match is
 unambiguous; otherwise they open a shell, never the pane that launched the daemon. **Resume over SSH** is available for inactive,

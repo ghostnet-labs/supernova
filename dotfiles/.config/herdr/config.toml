@@ -1,0 +1,112 @@
+# Herdr, with the prefix and most keys of dotfiles/.tmux.conf.
+# Only differences from Herdr's defaults are set; `herdr --default-config` lists the rest.
+# Only this file is linked into ~/.config/herdr, where Herdr also keeps its sessions and logs.
+# Change it here, not in Herdr's settings screen, which writes to this file. Ctrl+A then R applies it.
+
+onboarding = false
+
+[theme]
+name = "tokyo-night"
+
+[keys]
+# Ctrl+A twice sends a literal Ctrl+A to the pane.
+prefix = "ctrl+a"
+
+# Splits: | side by side, - stacked.
+split_vertical = "prefix+|"
+split_horizontal = "prefix+minus"
+
+# Panes: arrows after the prefix, as in tmux. Alt+arrows are at the end of the keys.
+focus_pane_left = ["prefix+left", "prefix+h"]
+focus_pane_right = ["prefix+right", "prefix+l"]
+focus_pane_up = ["prefix+up", "prefix+k"]
+focus_pane_down = ["prefix+down", "prefix+j"]
+cycle_pane_next = ["prefix+o", "prefix+tab"]
+rename_pane = "prefix+p"
+
+# Resize with Shift+arrows as in tmux. This frees r for renaming a tab.
+resize_pane_left = "prefix+shift+left"
+resize_pane_right = "prefix+shift+right"
+resize_pane_up = "prefix+shift+up"
+resize_pane_down = "prefix+shift+down"
+resize_mode = ""
+
+# Swapping panes moves off Shift+HJKL, because L opens Codex Messages.
+swap_pane_left = "prefix+ctrl+left"
+swap_pane_right = "prefix+ctrl+right"
+swap_pane_up = "prefix+ctrl+up"
+swap_pane_down = "prefix+ctrl+down"
+
+# Tabs
+previous_tab = ["prefix+<", "alt+shift+left"]
+next_tab = ["prefix+>", "prefix+n", "alt+shift+right"]
+rename_tab = "prefix+r"
+move_tab_previous = "ctrl+shift+left"
+move_tab_next = "ctrl+shift+right"
+
+# s picks a workspace, as it picks a session in tmux. w and g search everything.
+workspace_picker = "prefix+s"
+goto = ["prefix+w", "prefix+g"]
+previous_workspace = "alt+shift+up"
+next_workspace = "alt+shift+down"
+detach = ["prefix+d", "prefix+q"]
+
+# Moved to make room for s and o above.
+settings = "prefix+comma"
+open_notification_target = "prefix+shift+o"
+
+# Closing a tab asks first, as in tmux. Herdr's own close_tab doesn't.
+close_tab = ""
+
+# The commands below find supernova through the link to this file, because a server that was
+# started over SSH has a short PATH.
+[[keys.command]]
+key = "prefix+shift+x"
+type = "popup"
+command = "printf 'Close this tab and everything in it? [y/N] '; read -r a; case $a in [yY]*) \"$HERDR_BIN_PATH\" tab close \"$HERDR_ACTIVE_TAB_ID\" ;; esac"
+width = 52
+height = 3
+
+[[keys.command]]
+key = "prefix+shift+s"
+type = "popup"
+command = "c=$(readlink \"$HOME/.config/herdr/config.toml\"); \"${c%/.config/*}/.bin/tmux-git-popup\" \"$HERDR_ACTIVE_PANE_CWD\""
+width = "90%"
+height = "80%"
+
+[[keys.command]]
+key = "prefix+shift+l"
+type = "pane"
+command = "c=$(readlink \"$HOME/.config/herdr/config.toml\"); \"${c%/.config/*}/.bin/codex-sessions\" --tui"
+
+# Alt+arrows move between panes. Left from the leftmost pane goes to the sidebar,
+# where up and down go through spaces and agents, and right comes back.
+[[keys.command]]
+key = "alt+left"
+type = "shell"
+command = "c=$(readlink \"$HOME/.config/herdr/config.toml\"); \"${c%/.config/*}/.bin/herdr-arrows\" left"
+
+[[keys.command]]
+key = "alt+right"
+type = "shell"
+command = "c=$(readlink \"$HOME/.config/herdr/config.toml\"); \"${c%/.config/*}/.bin/herdr-arrows\" right"
+
+[[keys.command]]
+key = "alt+up"
+type = "shell"
+command = "c=$(readlink \"$HOME/.config/herdr/config.toml\"); \"${c%/.config/*}/.bin/herdr-arrows\" up"
+
+[[keys.command]]
+key = "alt+down"
+type = "shell"
+command = "c=$(readlink \"$HOME/.config/herdr/config.toml\"); \"${c%/.config/*}/.bin/herdr-arrows\" down"
+
+[ui]
+prompt_new_tab_name = false
+show_agent_labels_on_pane_borders = true
+# A fixed order, so Alt+Up/Down can go through the agents one by one.
+agent_panel_sort = "spaces"
+
+[ui.toast]
+# Ghostty shows the notification, so it also works over SSH.
+delivery = "terminal"

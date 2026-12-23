@@ -741,15 +741,6 @@ check_fzf_tab() {
   fi
 }
 
-check_old_zj_radar() {
-  setup_state_check "old zj-radar download"
-  if setup_has_old_zj_radar; then
-    setup_state_warn "the downloaded zj-radar is no longer used: ~/.local/bin/zj-radar"
-  else
-    setup_state_complete "no unused zj-radar download"
-  fi
-}
-
 check_atuin_history() {
   local history_file="$HOME/.zsh_history"
   local data_dir
@@ -894,8 +885,6 @@ setup_state_scan() {
   check_login_shell
   SETUP_STATE_ACTION="fzf"
   check_fzf_tab
-  SETUP_STATE_ACTION="radar"
-  check_old_zj_radar
   SETUP_STATE_ACTION="history"
   check_atuin_history
 

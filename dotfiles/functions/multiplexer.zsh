@@ -1,5 +1,5 @@
 #!/usr/bin/env zsh
-# tmux and Zellij: tmux_all_panes, tw, and tkill.
+# Herdr and tmux: tmux_all_panes, tw, and tkill.
 # .zshrc sources every file in dotfiles/functions/.
 
 _tmux_all_panes_help() {
@@ -46,54 +46,54 @@ tmux_all_panes() {
 _tw_help() {
   cat <<'EOF'
 Usage:
-  tw [options] [session-name]
+  tw [options] [name]
   tw [options] (-p | --projects | projects)
   tw [options] -ls
 
 Description:
-  Interactively switch or attach to a tmux or Zellij pane, browse local Git
-  projects, or create a named session. The active multiplexer is selected
-  automatically; outside one, tmux remains the default.
+  Open Herdr, or one of its workspaces by name, browse local Git projects, or
+  do the same with tmux sessions. Inside a multiplexer, tw uses that one.
+
+  To switch between them, detach with Ctrl-a d and run tw with the other option.
 
 Options:
   -h, --help       Show this help menu.
-  -p, --projects   Open the selected backend's project launcher.
-  -ls              List sessions for the selected backend.
-  -t, --tmux       Force the tmux backend for this invocation.
-  -z, --zellij     Force the Zellij backend for this invocation.
+  -p, --projects   Pick a project and open it.
+  -ls              List Herdr workspaces or tmux sessions.
+  -H, --herdr      Use Herdr for this invocation.
+  -t, --tmux       Use tmux for this invocation.
 
 Examples:
   tw
-  tw -z
   tw -p
-  tw -z projects
   tw validation
-  tw -t validation
   tw -ls
+  tw -t
+  tw -t validation
 
 Environment:
-  TW_BACKEND       Default backend outside a multiplexer: tmux or zellij.
+  TW_BACKEND       Default outside a multiplexer: herdr (default) or tmux.
   TW_PROJECT_ROOT  Directory containing projects (default: ~/dev).
 EOF
 }
 
-_tw_select_backend() {
-  local requested="$1"
-
-  if [[ -n "$requested" ]]; then
-    :
-  elif [[ -n "${ZELLIJ_SESSION_NAME:-}" || -n "${ZELLIJ:-}" ]]; then
-    requested="zellij"
-  elif [[ -n "${TMUX:-}" ]]; then
-    requested="tmux"
-  else
-    requested="${TW_BACKEND:-tmux}"
+# Print the multiplexer this shell runs in, or nothing outside one.
+_tw_current() {
+  if [[ -n "${TMUX:-}" ]]; then
+    print -r -- tmux
+  elif [[ "${HERDR_ENV:-}" == 1 ]]; then
+    print -r -- herdr
   fi
+}
+
+_tw_select_backend() {
+  local requested="${1:-${2:-${TW_BACKEND:-herdr}}}"
 
   case "$requested" in
-    tmux|zellij) print -r -- "$requested" ;;
+    tmux|herdr) print -r -- "$requested" ;;
+    zellij) print -r -- herdr ;; # A TW_BACKEND from before Herdr replaced it.
     *)
-      print -u2 -r -- "tw: TW_BACKEND must be 'tmux' or 'zellij' (got: $requested)"
+      print -u2 -r -- "tw: TW_BACKEND must be 'herdr' or 'tmux' (got: $requested)"
       return 2
       ;;
   esac
@@ -147,50 +147,92 @@ _tw_tmux() {
   "$navigator" navigate
 }
 
-_tw_zellij() {
-  local navigator="${DOTFILE_DIR:-${SETUP_DIR:-$HOME/dev/supernova}/dotfiles}/.bin/zellij-fzf"
-  if [[ "${1:-}" == "-p" || "${1:-}" == "--projects" || "${1:-}" == "projects" ]]; then
-    if [[ ! -x "$navigator" ]]; then
-      echo "Zellij project launcher is unavailable: $navigator" >&2
-      return 1
-    fi
-    "$navigator" projects
-    return
-  fi
-
-  if [[ "${1:-}" == "-ls" ]]; then
-    zellij list-sessions
-    return
-  fi
-
-  if [[ -n "${1:-}" ]]; then
-    if [[ -n "${ZELLIJ_SESSION_NAME:-}" || -n "${ZELLIJ:-}" ]]; then
-      zellij action switch-session "$1"
-    else
-      zellij attach -c "$1"
-    fi
-    return
-  fi
-
-  if [[ ! -x "$navigator" ]]; then
-    echo "Zellij navigator is unavailable: $navigator" >&2
-    return 1
-  fi
-  "$navigator" navigate
+# Run herdr without the variables of a tmux that this shell was started from.
+_tw_herdr_run() {
+  env -u TMUX -u TMUX_PANE herdr "$@"
 }
 
-# toolbox: multiplexer tmux zellij | Navigate projects and multiplexer sessions.
-# toolbox-args: [--tmux | --zellij] [SESSION | --projects | -ls]
+# Start Herdr's server in the background when it isn't running yet.
+_tw_herdr_start() {
+  _tw_herdr_run workspace list &>/dev/null && return
+  _tw_herdr_run server </dev/null &>/dev/null &!
+  local attempt
+  for attempt in {1..50}; do
+    _tw_herdr_run workspace list &>/dev/null && return
+    sleep 0.1
+  done
+  print -u2 -r -- "tw: Herdr did not start; see ~/.config/herdr/herdr-server.log"
+  return 1
+}
+
+# Focus the workspace called NAME, or create it in DIRECTORY.
+_tw_herdr_open() {
+  local name="$1" directory="$2" workspaces id
+  _tw_herdr_start || return
+  workspaces="$(_tw_herdr_run workspace list)" || return
+  id="$(jq -r --arg name "$name" \
+    'first(.result.workspaces[] | select(.label == $name) | .workspace_id) // empty' <<<"$workspaces")" || return
+  if [[ -n "$id" ]]; then
+    _tw_herdr_run workspace focus "$id" >/dev/null || return
+  else
+    _tw_herdr_run workspace create --cwd "$directory" --label "$name" --focus >/dev/null || return
+  fi
+  [[ "${HERDR_ENV:-}" == 1 ]] || _tw_herdr_run
+}
+
+_tw_herdr() {
+  if ! command -v herdr >/dev/null; then
+    print -u2 -r -- "tw: herdr is not installed; run: supernova fix"
+    return 1
+  fi
+
+  case "${1:-}" in
+    "")
+      if [[ "${HERDR_ENV:-}" == 1 ]]; then
+        print -r -- "Already in Herdr. Press Ctrl-a w to search panes, or run: tw -p"
+      else
+        _tw_herdr_run
+      fi
+      ;;
+    -ls)
+      local workspaces
+      if ! workspaces="$(_tw_herdr_run workspace list 2>/dev/null)"; then
+        print -r -- "Herdr is not running. Start it with: tw"
+        return 1
+      fi
+      jq -r '.result.workspaces[].label' <<<"$workspaces"
+      ;;
+    -p|--projects|projects)
+      local root="${TW_PROJECT_ROOT:-$HOME/dev}" project
+      local -a projects
+      projects=("$root"/*/.git(N:h:t))
+      if (( ! ${#projects} )); then
+        print -u2 -r -- "tw: no Git projects in $root"
+        return 1
+      fi
+      project="$(print -rl -- "${projects[@]}" | fzf --prompt='project > ')" || return 0
+      _tw_herdr_open "$project" "$root/$project"
+      ;;
+    -*)
+      print -u2 -r -- "tw: unknown option: $1"
+      return 2
+      ;;
+    *) _tw_herdr_open "$1" "$PWD" ;;
+  esac
+}
+
+# toolbox: multiplexer herdr tmux | Navigate projects and multiplexer sessions.
+# toolbox-args: [--herdr | --tmux] [SESSION | --projects | -ls]
 # toolbox-example: tw
 # toolbox-example: tw -p
-# toolbox-example: tw -z projects
+# toolbox-example: tw -t
 # toolbox-example: tw -ls
 # toolbox-example: tw validation
 tw () {
   local requested_backend=""
   case "${1:-}" in
     -t|--tmux) requested_backend="tmux"; shift ;;
-    -z|--zellij) requested_backend="zellij"; shift ;;
+    -H|--herdr) requested_backend="herdr"; shift ;;
   esac
 
   if [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
@@ -198,13 +240,14 @@ tw () {
     return 0
   fi
 
-  local backend
-  backend="$(_tw_select_backend "$requested_backend")" || return
-  if [[ "$backend" == "zellij" ]]; then
-    _tw_zellij "$@"
-  else
-    _tw_tmux "$@"
+  local backend current="$(_tw_current)"
+  backend="$(_tw_select_backend "$requested_backend" "$current")" || return
+  # Both use Ctrl-a, so one inside the other would never see its keys.
+  if [[ -n "$current" && "$backend" != "$current" && "${1:-}" != "-ls" ]]; then
+    print -u2 -r -- "tw: this shell is inside $current; detach with Ctrl-a d, then run: tw --$backend"
+    return 1
   fi
+  "_tw_$backend" "$@"
 }
 
 _tkill_help() {

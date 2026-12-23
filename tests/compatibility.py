@@ -4,7 +4,7 @@
 ./setup.sh --test tests what is in this repository; this tests what Homebrew
 installed. Every tool and app that supernova installs is named by at least one
 check, and most checks are where tools meet: Tab in the shell needs Zsh, fzf and
-fzf-tab, and the sidebar in Zellij is a plugin built for one version of it.
+fzf-tab, and Alt+arrows in Herdr are a script that uses its API.
 
 rehearse-release.sh runs it on a new virtual Mac before a release, and
 .github/workflows/compatibility.yml on Ubuntu. Each check gets a home folder of
@@ -92,9 +92,8 @@ class Home:
         self.work = path / "work"
         self.work.mkdir(parents=True)
         for name in bash('printf "%s\\n" "${SETUP_HOME_LINKS[@]}"'):
-            (path / name).parent.mkdir(exist_ok=True)
+            (path / name).parent.mkdir(parents=True, exist_ok=True)
             (path / name).symlink_to(REPO / "dotfiles" / name)
-        (path / ".config").mkdir()
         for name in bash('printf "%s\\n" "${SETUP_CONFIG_LINKS[@]}"'):
             (path / ".config" / name).symlink_to(REPO / "dotfiles" / name)
         if (REAL_HOME / ".fzf-tab").is_dir():
@@ -304,7 +303,7 @@ def commands(home):
         home.run("reinstall-apps", "--list", expect="awake\t")
 
 
-# =====[ tmux and Zellij ]======================================================
+# =====[ tmux and Herdr ]=======================================================
 @check("tmux opens with its status bar, splits and navigator", *SHELL, "tmux", "python")
 def tmux(home):
     server = f"compatibility-{os.getpid()}-inner"
@@ -321,53 +320,36 @@ def tmux(home):
         subprocess.run(["tmux", "-L", server, "kill-server"], env=home.env, capture_output=True, check=False)
 
 
-def allow_plugins(home):
-    """Answer yes to what Zellij asks once about the sidebar and the tab picker."""
-    cache = home.path / ("Library/Caches/org.Zellij-Contributors.Zellij" if MACOS else ".cache/zellij")
-    cache.mkdir(parents=True)
-    allowed = "ReadCliPipes ChangeApplicationState MessageAndLaunchOtherPlugins ReadApplicationState RunCommands".split()
-    (cache / "permissions.kdl").write_text("".join(
-        f'"{home.path}/.config/zellij/plugins/{name}.wasm" {{\n' + "".join(f"    {item}\n" for item in allowed) + "}\n"
-        for name in ("zj_radar", "tab-picker")))
-
-
-@check("Zellij opens with the sidebar, the tab picker and the navigator", *SHELL, "zellij", "python")
-def zellij(home):
-    allow_plugins(home)
+@check("Herdr opens with its sidebar, and tw and Alt+arrows move around", *SHELL, "herdr", "jq", "python")
+def herdr(home):
     # A socket has a short longest path, so its folder can't be in the home folder.
-    sockets = tempfile.mkdtemp(prefix="zj", dir="/tmp")
-    home.env["ZELLIJ_SOCKET_DIR"] = sockets
-    session = "compat-session"
+    sockets = tempfile.mkdtemp(prefix="hd", dir="/tmp")
+    home.env["HERDR_SOCKET_PATH"] = f"{sockets}/herdr.sock"
+    home.run("herdr", "config", "check", expect="config: ok")
     try:
-        with Terminal(home, "zellij", "--session", session) as t:
-            # The sidebar lists the tabs; a plugin that doesn't fit this Zellij says so there.
-            t.wait("❯", "Radar", "compat-branch")
-            t.wait("│.*1 work.*││", seconds=60)
-            # What is new in this version, which it shows once.
-            t.wait("Release Notes")
-            t.keys("Escape")
-            t.wait("Release Notes", gone=True)
+        with ready_shell(home) as t:
+            t.type("tw compat-space")
+            t.keys("Enter")
+            t.wait("spaces", "agents", "compat-space", "❯")
             t.keys("C-a", "|")
-            t.wait("Pane #2", "(?s)❯.*❯")
-            t.keys("C-a", "w")
-            t.wait("Tab Manager", seconds=60)
-            t.keys("Escape")
-            t.wait("Tab Manager", gone=True)
-            # Alt+Left goes into the sidebar, and Alt+Up and Down then change tabs.
-            t.keys("C-a", "c")
-            t.wait("▌. 2 ", "❯")
+            # The two prompts can be on different lines.
+            t.wait("││.*││", "(?s)❯.*❯")
+            # Alt+Left goes to the pane on the left, then into the sidebar.
             t.keys("M-Left")
             time.sleep(1)
-            t.keys("M-Up")
-            t.wait("▌. 1 ")
-            t.keys("M-Down")
-            t.wait("▌. 2 ")
+            t.keys("M-Left")
+            t.wait("agents +⌥")
             t.keys("M-Right")
-            t.type("tw")
+            t.wait("agents +⌥", gone=True)
+            t.keys("C-a", "S")
+            t.wait("On branch compat-branch")
             t.keys("Enter")
-            t.wait(session + ".*zsh|zsh.*" + session)
+            t.wait("On branch", gone=True)
+            t.type("tw second-space")
+            t.keys("Enter")
+            t.wait("compat-space", "second-space")
     finally:
-        subprocess.run(["zellij", "delete-session", "--force", session], env=home.env, capture_output=True, check=False)
+        subprocess.run(["herdr", "server", "stop"], env=home.env, capture_output=True, check=False)
         shutil.rmtree(sockets, ignore_errors=True)
 
 

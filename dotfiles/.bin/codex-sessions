@@ -79,11 +79,11 @@ class ReportCache:
 
 @dataclass(frozen=True)
 class LiveRollout:
-    """Host process and Zellij location currently holding a rollout open."""
+    """Host process and Herdr or tmux location currently holding a rollout open."""
 
     pid: int
-    zellij_session: str = ""
-    zellij_pane_id: str = ""
+    herdr_socket: str = ""
+    herdr_pane: str = ""
     tmux_socket: str = ""
     tmux_pane: str = ""
 
@@ -280,8 +280,8 @@ def linux_live_rollouts(sessions_dir: Path, proc: Path = Path("/proc")) -> Optio
         tmux_value = environment.get("TMUX", "") if tty else ""
         context = LiveRollout(
             pid=int(process.name),
-            zellij_session=environment.get("ZELLIJ_SESSION_NAME", "") if tty else "",
-            zellij_pane_id=environment.get("ZELLIJ_PANE_ID", "") if tty else "",
+            herdr_socket=environment.get("HERDR_SOCKET_PATH", "") if tty else "",
+            herdr_pane=environment.get("HERDR_PANE_ID", "") if tty else "",
             tmux_socket=tmux_value.split(",", 1)[0],
             tmux_pane=environment.get("TMUX_PANE", "") if tty else "",
         )
@@ -385,7 +385,7 @@ def attribute_daemon_rollouts(
 
 
 def darwin_live_rollouts(sessions_dir: Path) -> Optional[dict[Path, LiveRollout]]:
-    """Map live Codex rollouts to tmux/Zellij targets on macOS."""
+    """Map live Codex rollouts to Herdr/tmux targets on macOS."""
     if sys.platform != "darwin":
         return None
     import mac_processes
@@ -401,8 +401,8 @@ def darwin_live_rollouts(sessions_dir: Path) -> Optional[dict[Path, LiveRollout]
         environment = process.environment if process.in_terminal else {}
         context = LiveRollout(
             pid=process.pid,
-            zellij_session=environment.get("ZELLIJ_SESSION_NAME", ""),
-            zellij_pane_id=environment.get("ZELLIJ_PANE_ID", ""),
+            herdr_socket=environment.get("HERDR_SOCKET_PATH", ""),
+            herdr_pane=environment.get("HERDR_PANE_ID", ""),
             tmux_socket=environment.get("TMUX", "").split(",", 1)[0],
             tmux_pane=environment.get("TMUX_PANE", ""),
         )
@@ -1382,8 +1382,8 @@ def report(
         except OSError:
             context = None
         row["live_pid"] = context.pid if context else None
-        row["zellij_session"] = context.zellij_session if context else ""
-        row["zellij_pane_id"] = context.zellij_pane_id if context else ""
+        row["herdr_socket"] = context.herdr_socket if context else ""
+        row["herdr_pane"] = context.herdr_pane if context else ""
         row["tmux_socket"] = context.tmux_socket if context else ""
         row["tmux_pane"] = context.tmux_pane if context else ""
         rows.append(row)
@@ -2042,8 +2042,8 @@ def build_tui_app(options: ReportOptions):
                 return
             live = session.live
             location = ""
-            if live and live.zellij_pane_id:
-                location = f"{live.zellij_session or 'zellij'}:{live.zellij_pane_id}"
+            if live and live.herdr_pane:
+                location = f"herdr:{live.herdr_pane}"
             state = "LIVE" if live else "ARCHIVED" if session.archived else "HISTORY"
             state_marker = "●" if live else "◆" if session.archived else "○"
             state_label = f"{state_marker} {state}"
@@ -2224,27 +2224,21 @@ def build_tui_app(options: ReportOptions):
 
         def action_goto_pane(self) -> None:
             live = self.selected.live if self.selected else None
-            if not live or not live.zellij_pane_id:
-                self.notify("This session has no live Zellij pane", severity="warning")
+            if not live or not live.herdr_pane:
+                self.notify("This session has no live Herdr pane", severity="warning")
                 return
-            zellij = shutil.which("zellij")
-            if not zellij:
-                self.notify("zellij is unavailable", severity="error")
+            herdr = shutil.which("herdr")
+            if not herdr:
+                self.notify("herdr is unavailable", severity="error")
                 return
-            environment = dict(os.environ)
-            if live.zellij_session:
-                environment["ZELLIJ_SESSION_NAME"] = live.zellij_session
-            pane_id = live.zellij_pane_id
-            if pane_id.isdigit():
-                pane_id = f"terminal_{pane_id}"
             try:
                 completed = subprocess.run(
-                    [zellij, "action", "focus-pane-id", pane_id],
+                    [herdr, "agent", "focus", live.herdr_pane],
                     capture_output=True,
                     text=True,
                     timeout=5,
                     check=False,
-                    env=environment,
+                    env={**os.environ, "HERDR_SOCKET_PATH": live.herdr_socket},
                 )
             except (OSError, subprocess.TimeoutExpired) as error:
                 self.notify(str(error), severity="error")
@@ -2512,24 +2506,17 @@ def jump_to_session(session_id: str) -> int:
     if not session:
         fail_resume(f"session not found: {session_id}")
     live = session.live
-    if live and live.zellij_pane_id:
-        zellij = command_path("zellij")
-        environment = dict(os.environ)
-        if live.zellij_session:
-            environment["ZELLIJ_SESSION_NAME"] = live.zellij_session
-        pane_id = live.zellij_pane_id
-        if pane_id.isdigit():
-            pane_id = f"terminal_{pane_id}"
+    if live and live.herdr_pane:
         completed = subprocess.run(
-            [zellij, "action", "focus-pane-id", pane_id],
+            [command_path("herdr"), "agent", "focus", live.herdr_pane],
             capture_output=True,
             text=True,
             timeout=5,
             check=False,
-            env=environment,
+            env={**os.environ, "HERDR_SOCKET_PATH": live.herdr_socket},
         )
         if completed.returncode:
-            fail_resume(completed.stderr.strip() or "could not focus Zellij pane")
+            fail_resume(completed.stderr.strip() or "could not focus Herdr pane")
         show_terminal(live.pid, session.cwd)
         return 0
     if live and live.tmux_socket and live.tmux_pane:
@@ -2605,7 +2592,7 @@ def stream_snapshots(options: ReportOptions) -> int:
             row.update(transcript_path=str(path), archived=info["archived"], context_window_is_estimated=False,
                        liveness="OPEN" if context else "CLOSED", live_pid=context.pid if context else None,
                        tmux_socket=context.tmux_socket if context else "", tmux_pane=context.tmux_pane if context else "",
-                       zellij_session=context.zellij_session if context else "", zellij_pane_id=context.zellij_pane_id if context else "")
+                       herdr_socket=context.herdr_socket if context else "", herdr_pane=context.herdr_pane if context else "")
             row["status"] = session_status(row["liveness"], str(row["state"]))
             if context and row["state"] == "aborted":
                 row["status"] = "INTERRUPTED"
