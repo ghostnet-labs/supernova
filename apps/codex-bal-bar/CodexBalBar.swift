@@ -399,7 +399,10 @@ final class ClaudeUsageLog: @unchecked Sendable {
     private struct FileTotals {
         let modified: Date
         let size: Int
-        let responses: [String: Response]
+        var responses: [String: Response] = [:]
+        // Where the last whole line ended, and the bytes just before it.
+        var end = 0
+        var tail = Data()
     }
 
     private let root: URL
@@ -453,7 +456,7 @@ final class ClaudeUsageLog: @unchecked Sendable {
                            streakDays: streak, scannedAt: now)
     }
 
-    // Re-reads only the transcripts that changed since the last scan.
+    // Reads only what was added to the transcripts since the last scan.
     private func transcriptTokensByDay() -> [String: Int] {
         let keys: Set<URLResourceKey> = [.contentModificationDateKey, .fileSizeKey, .isRegularFileKey]
         guard let files = FileManager.default.enumerator(at: root, includingPropertiesForKeys: Array(keys)) else { return [:] }
@@ -464,7 +467,7 @@ final class ClaudeUsageLog: @unchecked Sendable {
                   let modified = values.contentModificationDate else { continue }
             let size = values.fileSize ?? 0
             let totals = cache[url].flatMap { $0.modified == modified && $0.size == size ? $0 : nil }
-                ?? FileTotals(modified: modified, size: size, responses: read(url))
+                ?? read(url, modified: modified, size: size, previous: cache[url])
             scanned[url] = totals
             responses.merge(totals.responses) { kept, _ in kept }
         }
@@ -478,13 +481,18 @@ final class ClaudeUsageLog: @unchecked Sendable {
 
     // Claude Code writes a streamed response several times, so responses are
     // keyed by message and request ID and the last copy wins.
-    private func read(_ url: URL) -> [String: Response] {
-        guard let data = try? Data(contentsOf: url, options: .mappedIfSafe) else { return [:] }
+    private func read(_ url: URL, modified: Date, size: Int, previous: FileTotals?) -> FileTotals {
+        var totals = FileTotals(modified: modified, size: size)
+        guard let data = try? Data(contentsOf: url, options: .mappedIfSafe) else { return totals }
+        // Continue after the last whole line, unless the file was rewritten rather than added to.
+        if let previous, previous.end <= data.count,
+           data[(previous.end - previous.tail.count)..<previous.end] == previous.tail {
+            (totals.responses, totals.end) = (previous.responses, previous.end)
+        }
         let marker = Data(#""usage""#.utf8)
         let stamps = ISO8601DateFormatter()
         stamps.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        var responses: [String: Response] = [:]
-        for line in data.split(separator: 0x0A) where line.range(of: marker) != nil {
+        for line in data[totals.end...].split(separator: 0x0A) where line.range(of: marker) != nil {
             guard let entry = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
                   entry["type"] as? String == "assistant",
                   let message = entry["message"] as? [String: Any],
@@ -493,9 +501,12 @@ final class ClaudeUsageLog: @unchecked Sendable {
             let tokens = ["input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens"]
                 .reduce(0) { $0 + Int(number(usage[$1]) ?? 0) }
             let key = "\(message["id"] as? String ?? stamp)|\(entry["requestId"] as? String ?? "")"
-            responses[key] = (days.string(from: time), tokens)
+            totals.responses[key] = (days.string(from: time), tokens)
         }
-        return responses
+        if let newline = data[totals.end...].lastIndex(of: 0x0A) { totals.end = newline + 1 }
+        // Copied, so the cache does not keep the whole file mapped.
+        totals.tail = Data([UInt8](data[max(0, totals.end - 256)..<totals.end]))
+        return totals
     }
 
     private func savedHistory() -> [String: Int] {

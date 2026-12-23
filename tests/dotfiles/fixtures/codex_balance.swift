@@ -145,9 +145,21 @@ import Foundation
                   && usage?.monthTokens == month && usage?.streakDays == 3,
                   "\(pass) Claude scan counts each streamed response once, adds saved days, and extends the streak with /stats activity")
         }
+        // The subagent's transcript grows by a rest of a line and two whole ones, then is replaced by a longer file.
+        let growing = subagents.appendingPathComponent("agent.jsonl")
+        let handle = try FileHandle(forWritingTo: growing)
+        try handle.seekToEnd()
+        let next = response("c", 40)
+        try handle.write(contentsOf: Data(("\n" + next.prefix(60)).utf8))
+        check(log.scan()?.recentDays.last?.tokens == 165, "a half-written response must not count yet")
+        try handle.write(contentsOf: Data((next.dropFirst(60) + "\n" + response("c", 90) + "\n").utf8))
+        try handle.close()
+        check(log.scan()?.recentDays.last?.tokens == 315, "added responses count once, with the last copy winning")
+        try (0..<9).map { response("new\($0)", 40) }.joined(separator: "\n").write(to: growing, atomically: true, encoding: .utf8)
+        check(log.scan()?.recentDays.last?.tokens == 1000, "a replaced transcript is counted from its start")
         try FileManager.default.removeItem(at: projects)
         let saved = ClaudeUsageLog(root: projects, historyURL: history, statsURL: stats).scan()
-        check(saved?.recentDays.last?.tokens == 165 && saved?.monthTokens == month,
+        check(saved?.recentDays.last?.tokens == 1000 && saved?.monthTokens == month + 835,
               "saved Claude days still count after Claude Code deletes their transcripts")
         print("PASS: Codex Balance RPC, optional usage errors, account types, limit windows, Claude plan windows and credits, login renewal, and token logs")
     }
