@@ -10,6 +10,25 @@ struct WorkspacePage: Hashable, Codable, Identifiable {
     static let home = WorkspacePage(kind: .repositories)
 }
 
+/// A session's searchable text, folded once: last requests add up to over 1 MB, and each letter typed searches them
+/// for the results and for both sidebar lists.
+struct SessionSearchText {
+    let fields: [String]
+    private let text: [UInt8]
+    private var last: (needle: [UInt8], found: Bool) = ([], true)
+
+    init(_ fields: [String]) { self.fields = fields; text = Self.fold(fields.joined(separator: "\0")) }
+
+    /// Matches as `localizedCaseInsensitiveContains` does: ignoring case, but not accents.
+    static func fold(_ text: String) -> [UInt8] {
+        Array(text.folding(options: .caseInsensitive, locale: .current).precomposedStringWithCanonicalMapping.utf8)
+    }
+    mutating func contains(_ needle: [UInt8]) -> Bool {
+        if last.needle != needle { last = (needle, memmem(text, text.count, needle, needle.count) != nil) }
+        return last.found
+    }
+}
+
 @MainActor
 final class WorkspaceModel: ObservableObject {
     let sessions: SessionStore
@@ -18,7 +37,7 @@ final class WorkspaceModel: ObservableObject {
     @Published private(set) var page: WorkspacePage
     @Published private(set) var backStack: [WorkspacePage] = []
     @Published private(set) var forwardStack: [WorkspacePage] = []
-    @Published var search = ""
+    @Published var search = "" { didSet { needle = SessionSearchText.fold(search.trimmingCharacters(in: .whitespacesAndNewlines)) } }
     @Published var showArchived = false
     @Published var onlyPinned = false
     @Published var expandedRepositories: Set<String>
@@ -30,6 +49,8 @@ final class WorkspaceModel: ObservableObject {
     private var discovered = false
     private var sessionProjects: Set<String> = []
     private var linkedPaths: [String: String] = [:]
+    private var needle: [UInt8] = []
+    private var searchTexts: [String: SessionSearchText] = [:]
     private var lastScan = Date.distantPast
     private var lastFullScan = Date()
     private var changeRefresh: Task<Void, Never>?
@@ -208,8 +229,16 @@ final class WorkspaceModel: ObservableObject {
         return needle.isEmpty || values.contains { $0.localizedCaseInsensitiveContains(needle) }
     }
     func matches(_ session: CodexSession) -> Bool {
-        matches([session.title, session.cwd, session.branch, session.projectName, session.lastRequest, session.id, session.sourceLabel])
+        if needle.isEmpty { return true }
+        prepareSearch(session)
+        return searchTexts[session.id]!.contains(needle)
     }
+    private func prepareSearch(_ session: CodexSession) {
+        let fields = [session.title, session.cwd, session.branch, session.projectName, session.lastRequest, session.id, session.sourceLabel]
+        if searchTexts[session.id]?.fields != fields { searchTexts[session.id] = SessionSearchText(fields) }
+    }
+    /// Folding every session takes about 30 ms, so it happens as the search field opens rather than at the first letter.
+    func prepareSearch() { sessions.sessions.forEach(prepareSearch) }
 
     func navigate(_ next: WorkspacePage) {
         guard next != page else { return }

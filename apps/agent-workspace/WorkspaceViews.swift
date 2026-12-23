@@ -176,6 +176,7 @@ struct WorkspaceView: View {
 
     private func focusSearch() {
         sidebarCollapsed = false; showingSearch = true
+        model.prepareSearch()
         DispatchQueue.main.async { searchFocused = true }
     }
 
