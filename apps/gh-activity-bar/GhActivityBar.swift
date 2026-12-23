@@ -972,6 +972,12 @@ final class ActivityModel: ObservableObject {
         didSet { defaults.set(hideBots, forKey: "hideBots") }
     }
 
+    /// Open PRs load only while their tab is on screen, at most once a refresh cycle: busy repositories have
+    /// thousands, which took seconds every cycle for a list nobody was looking at.
+    var panelIsOpen = false { didSet { refreshPulls() } }
+    var pullsAreSelected = false { didSet { refreshPulls() } }
+    private var pullsAreStale = true
+
     private let defaults: UserDefaults
     private let client: GitHubClient
     private let now: () -> Date
@@ -1019,8 +1025,9 @@ final class ActivityModel: ObservableObject {
     }
 
     private func refreshPulls() {
-        guard !repos.isEmpty, !isRefreshingPulls else { return }
+        guard panelIsOpen, pullsAreSelected, pullsAreStale, !repos.isEmpty, !isRefreshingPulls else { return }
         isRefreshingPulls = true
+        pullsAreStale = false
         let requested = repos
         Task {
             do {
@@ -1042,7 +1049,7 @@ final class ActivityModel: ObservableObject {
                 if requested == repos { pullsError = error.localizedDescription }
             }
             isRefreshingPulls = false
-            if requested != repos { refreshPulls() }
+            if requested != repos { pullsAreStale = true; refreshPulls() }
         }
     }
 
@@ -1055,6 +1062,7 @@ final class ActivityModel: ObservableObject {
         guard !isRefreshing, feedCooldown.begin(at: now()) else { return }
         timer?.invalidate()
         isRefreshing = true
+        pullsAreStale = true
         Task {
             do {
                 localRepositories = try await LocalRepositories.scan(root: repositoryRoot)
@@ -1068,6 +1076,7 @@ final class ActivityModel: ObservableObject {
                     pullsFetchedAt = nil
                     pullsError = nil
                     pullsNotice = nil
+                    pullsAreStale = true
                 }
                 let result = try await client.fetch(repos: repos)
                 let canonical = client.canonicalRepositories(found)
@@ -1231,7 +1240,8 @@ struct ActivityPanel: View {
             let index = tabs.firstIndex(of: tab) ?? 0
             tab = tabs[min(max(index + (direction == .summary ? 1 : -1), 0), tabs.count - 1)]
         })
-        .onAppear { model.refresh() }
+        .onAppear { model.refresh(); model.pullsAreSelected = tab == .pulls }
+        .onChange(of: tab) { model.pullsAreSelected = tab == .pulls }
     }
 
     private var header: some View {
@@ -1369,7 +1379,7 @@ struct ActivityPanel: View {
             if let notice = model.pullsNotice {
                 Text(notice).font(.caption).foregroundStyle(.secondary)
             }
-            if model.pullsFetchedAt == nil {
+            if model.pullsFetchedAt == nil && model.visiblePulls.isEmpty {
                 if model.pullsError == nil { ProgressView().frame(maxWidth: .infinity, minHeight: 120) }
             } else if model.visiblePulls.isEmpty {
                 message(model.selectedPulls.isEmpty ? "No open PRs" : "Only bot PRs",
@@ -1377,7 +1387,8 @@ struct ActivityPanel: View {
                             ? "The selected repositories have no open pull requests, including drafts."
                             : "Turn off Hide bots to see open PRs authored by bots.")
             } else {
-                Text("\(model.visiblePulls.count) open PRs · includes drafts")
+                Text(model.pullsFetchedAt == nil && model.isRefreshingPulls ? "Newest open PRs · loading the rest…"
+                     : "\(model.visiblePulls.count) open PRs · includes drafts")
                     .font(.caption).foregroundStyle(.secondary)
                 TimelineView(.everyMinute) { context in
                     FeedList(events: model.visiblePulls, lastSeen: nil, now: context.date)
@@ -1781,6 +1792,7 @@ final class ActivityDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate
             // Activate the menu bar app so keyboard shortcuts reach the panel.
             NSApp.activate(ignoringOtherApps: true)
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+            model.panelIsOpen = true
             popover.contentViewController?.view.window?.makeKey()
             popover.contentViewController?.view.window?.makeFirstResponder(nil)
             // Clicks in other apps, such as another menu bar item, never reach
@@ -1797,6 +1809,7 @@ final class ActivityDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate
     func popoverDidClose(_ notification: Notification) {
         if let outsideClickMonitor { NSEvent.removeMonitor(outsideClickMonitor) }
         outsideClickMonitor = nil
+        model.panelIsOpen = false
         model.markSeen()
     }
 

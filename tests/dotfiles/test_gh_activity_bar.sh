@@ -290,26 +290,35 @@ func checkBackgroundPulls(root: String) async throws {
     }
     var now = Date()
     stub(number: 1)
-    // Construct only the model: no panel or PR tab is ever opened.
+    // Construct only the model: no panel or PR tab is opened yet.
     let model = ActivityModel(repositoryRoot: root, defaults: defaults,
                               client: GitHubClient(token: { _ in nil }), now: { now })
     try await settled(model)
-    precondition(model.pullsFetchedAt != nil && model.pulls.map { $0.event.pullNumber } == [1])
-    precondition(EventPages.count == 2, "Startup must load both activity and PRs")
+    precondition(model.fetchedAt != nil && model.pullsFetchedAt == nil && EventPages.count == 1, "Startup must load activity only")
+    model.pullsAreSelected = true
+    precondition(!model.isRefreshingPulls, "A PRs tab in a closed panel must not load")
+    model.panelIsOpen = true
+    precondition(model.isRefreshingPulls, "Opening the PRs tab must load it")
+    try await settled(model)
+    precondition(model.pullsFetchedAt != nil && model.pulls.map { $0.event.pullNumber } == [1] && EventPages.count == 2)
+    model.panelIsOpen = false; model.panelIsOpen = true
+    model.pullsAreSelected = false; model.pullsAreSelected = true
     model.refresh()
-    precondition(EventPages.count == 2, "Opening the panel must respect the shared cooldown")
     now = now.addingTimeInterval(899)
     model.refresh()
-    precondition(EventPages.count == 2)
+    precondition(!model.isRefreshing && !model.isRefreshingPulls && EventPages.count == 2, "Opening again must respect the shared cooldown")
     now = now.addingTimeInterval(1)
     stub(number: 2)
     model.refresh()
     try await settled(model)
-    precondition(model.pulls.map { $0.event.pullNumber } == [2] && EventPages.count == 2,
-                 "The next background cycle must refresh PRs without selecting a tab")
+    precondition(model.pulls.map { $0.event.pullNumber } == [2] && EventPages.count == 2, "A PRs tab left open must refresh with each cycle")
     now = now.addingTimeInterval(900)
     stub(number: 3, feedStatus: 500)
+    model.panelIsOpen = false
     model.refresh()
+    try await settled(model)
+    precondition(model.pulls.map { $0.event.pullNumber } == [2] && EventPages.count == 1, "A closed panel must refresh activity only")
+    model.panelIsOpen = true
     try await settled(model)
     precondition(model.errorMessage != nil && model.pullsError == nil)
     precondition(model.pulls.map { $0.event.pullNumber } == [3] && EventPages.count == 2,
