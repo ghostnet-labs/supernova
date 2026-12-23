@@ -222,21 +222,25 @@ class TranscriptDiscoveryTests(unittest.TestCase):
             sessions_dir = Path(temporary).resolve()
             root = sessions_dir / "rollout-root.jsonl"
             child = sessions_dir / "rollout-child.jsonl"
+            unmatched = sessions_dir / "rollout-unmatched.jsonl"
             root.write_bytes(session_metadata("root", "/tmp/project"))
+            unmatched.write_bytes(session_metadata("unmatched", "/tmp/elsewhere"))
             child.write_bytes(record("2026-09-02T12:00:00Z", "session_meta",
                                      {"id": "child", "session_id": "root", "cwd": "/tmp/project", "thread_source": "subagent"}))
             outputs = [
                 mock.Mock(returncode=0, stdout=(
-                    "7 ?? Tue Sep  1 08:00:00 2026 /x/bin/codex app-server --listen unix://\n"
+                    "7 ?? Tue Sep  1 08:00:00 2026 /x/bin/codex app-server --listen unix:// ZELLIJ_PANE_ID=9\n"
                     f"42 ttys004 {started} codex TMUX=/private/tmp/tmux-501/default,9,0 TMUX_PANE=%7\n"
                 )),
-                mock.Mock(returncode=0, stdout=f"p7\nf20\nn{root}\nf21\nn{child}\np42\nfcwd\nn/tmp/project\n"),
+                mock.Mock(returncode=0, stdout=f"p7\nf20\nn{root}\nf21\nn{child}\nf22\nn{unmatched}\np42\nfcwd\nn/tmp/project\n"),
             ]
             with mock.patch("sys.platform", "darwin"), \
                  mock.patch("subprocess.run", side_effect=outputs):
                 live = darwin_live_rollouts(sessions_dir)
         self.assertEqual((live[root].pid, live[root].tmux_pane), (42, "%7"))
         self.assertEqual(live[child].pid, 42)
+        # The daemon's own pane is only the one that happened to start it.
+        self.assertEqual((live[unmatched].pid, live[unmatched].zellij_pane_id), (7, ""))
 
     def test_rows_carry_the_thread_title_on_one_line(self) -> None:
         scan_rollout = SCRIPT_GLOBALS["scan_rollout"]
