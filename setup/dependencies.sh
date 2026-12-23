@@ -501,6 +501,15 @@ setup_brew_package_installed() {
   return 1
 }
 
+# Start the library check that setup_brew_linkage_broken reads, so a caller can
+# do other work while it runs.
+setup_start_brew_linkage() {
+  [[ "$SETUP_BREW_LINKAGE_READY" == false ]] && setup_resolve_brew || return 0
+  exec 8< <("$SETUP_BREW_BIN" linkage --test 2>/dev/null |
+    awk '/^==> Checking .* linkage$/ { formula = $3 } /^Missing libraries:/ { print formula }')
+  SETUP_BREW_LINKAGE_READY=started
+}
+
 # Succeed when an installed formula links a library that no longer exists, for
 # example after Homebrew upgraded the library but not the formula. One
 # `brew linkage --test` covers every installed formula and runs offline.
@@ -510,8 +519,9 @@ setup_brew_linkage_broken() {
 
   setup_resolve_brew || return 1
   if [[ "$SETUP_BREW_LINKAGE_READY" != true ]]; then
-    SETUP_BREW_BROKEN_LINKAGE="$("$SETUP_BREW_BIN" linkage --test 2>/dev/null |
-      awk '/^==> Checking .* linkage$/ { formula = $3 } /^Missing libraries:/ { print formula }')"
+    setup_start_brew_linkage
+    SETUP_BREW_BROKEN_LINKAGE="$(cat <&8)"
+    exec 8<&-
     SETUP_BREW_LINKAGE_READY=true
   fi
   for formula in $SETUP_BREW_BROKEN_LINKAGE; do
