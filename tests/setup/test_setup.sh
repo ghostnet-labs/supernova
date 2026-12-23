@@ -542,16 +542,18 @@ assert_equals "$status" 3
 status=0
 # A sleep length unique to this run, so another run's copy of this check can't match.
 stuck_sleep="sleep 31.$$"
-timeout_output="$(run_with_timeout 1 bash -c "$stuck_sleep & wait" 2>&1)" || status=$?
+# A stand-in for macOS's sample, which asks for this Mac's password in a window.
+mkdir -p "$TMP_ROOT/sample-bin"
+printf '#!/bin/sh\necho "sampled $1"\n' >"$TMP_ROOT/sample-bin/sample"
+chmod +x "$TMP_ROOT/sample-bin/sample"
+timeout_output="$(PATH="$TMP_ROOT/sample-bin:$PATH" run_with_timeout 1 bash -c "$stuck_sleep & wait" 2>&1)" || status=$?
 assert_equals "$status" 124
 assert_contains "$timeout_output" 'timed out after 1s; still running:'
 assert_contains "$timeout_output" "$stuck_sleep"
 if pgrep -f "$stuck_sleep" >/dev/null; then fail_test "timed-out check left its processes running"; fi
-if [[ "$(uname -s)" == Darwin ]]; then
-  sample_file="$(sed -n 's/^Stack samples: //p' <<<"$timeout_output")"
-  [[ -s "$sample_file" ]] || fail_test "timed-out check saved no stack samples"
-  rm -f -- "$sample_file"
-fi
+sample_file="$(sed -n 's/^Stack samples: //p' <<<"$timeout_output")"
+grep -q '^sampled ' "$sample_file" || fail_test "timed-out check saved no stack samples"
+rm -f -- "$sample_file"
 assert_equals "$(SETUP_HELP_TIMEOUT=7 SETUP_TEST_TIMEOUT=9 check_timeout_seconds 'Help: x') $(SETUP_TEST_TIMEOUT=9 check_timeout_seconds 'Tests: x')" '7 9'
 
 # Checks get empty stdin, so a command that reads it can't take the runner's input or wait on it.
