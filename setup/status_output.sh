@@ -117,10 +117,27 @@ setup_status_start() {
   SETUP_STATUS_SPINNER_PID=$!
 }
 
+# Break a message between words where the terminal would break it anywhere, and
+# line it up behind its marker.
+setup_status_wrap() {
+  local width line first=true
+  width="$(setup_status_width)"
+  if ! setup_status_is_interactive || ((${#1} + 3 <= width || width < 20)); then
+    printf '%s\n' "$1"
+    return
+  fi
+  while IFS= read -r line; do
+    [[ "$first" == true ]] || printf '   '
+    first=false
+    printf '%s\n' "${line% }"
+  done < <(fold -s -w "$((width - 4))" <<<"$1")
+}
+
 setup_status_finish() {
   local glyph="$1"
-  local message="$2"
+  local message
   local color="$3"
+  message="$(setup_status_wrap "$2")"
 
   setup_status_stop_animation
   if [[ "$SETUP_STATUS_ACTIVE" == true ]] && setup_status_is_interactive; then
@@ -163,7 +180,7 @@ setup_status_action() {
 setup_status_detail() {
   setup_status_clear
   # Details intentionally carry no semantic marker or color of their own.
-  printf '   %s\n' "$1"
+  printf '   %s\n' "$(setup_status_wrap "$1")"
 }
 
 setup_status_prompt() {
