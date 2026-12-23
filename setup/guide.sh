@@ -692,6 +692,8 @@ read_log() {
         name="${line#* Bottle }" name="${name#* Cask }" name="${name%% *}"
         # Homebrew calls python by its full name, python@3.15.
         [[ "$wanted" == *" $name "* ]] || name="${name%%@*}"
+        # Apps are named twice: when they are fetched, and when they are installed.
+        [[ "$downloaded" != *" $name "* ]] || continue
         downloaded+="$name "
         [[ "$wanted" != *" $name "* ]] || just_done "$(app_name "$name") downloaded"
         ;;
@@ -711,7 +713,7 @@ read_log() {
         [[ "$wanted" == *" $name "* ]] || name="${name%%@*}"
         [[ "$wanted" != *" $name "* ]] || just_done "$name installed"
         ;;
-      *" was successfully installed!")
+      *" was successfully installed"[.!])
         name="${line% was successfully*}"
         just_done "$(app_name "${name##* }") installed"
         ;;
