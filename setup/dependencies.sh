@@ -66,8 +66,7 @@ SETUP_REQUIRED_REPO_FILES=(
   setup/claude_config_helpers.sh
 )
 SETUP_MACOS_APPS=(
-  chatgpt font-meslo-for-powerlevel10k font-symbols-only-nerd-font
-  ghostty obsidian rectangle
+  chatgpt font-symbols-only-nerd-font ghostty obsidian rectangle
 )
 # Rectangle settings as key|defaults type|value.
 SETUP_RECTANGLE_DOMAIN="com.knollsoft.Rectangle"
