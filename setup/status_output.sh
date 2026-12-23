@@ -6,6 +6,7 @@ SETUP_STATUS_LABEL=""
 SETUP_STATUS_SPINNER_PID=""
 SETUP_STATUS_INTERVAL="${SETUP_STATUS_INTERVAL:-0.08}"
 SETUP_STATUS_WIDTH=""
+SETUP_STATUS_WRAPPED=""
 SETUP_STATUS_COLOR_RESET=$'\033[0m'
 SETUP_STATUS_COLOR_GREEN=$'\033[32m'
 SETUP_STATUS_COLOR_CYAN=$'\033[36m'
@@ -30,15 +31,18 @@ setup_status_color_enabled() {
   setup_status_is_interactive && [[ -z "${NO_COLOR+x}" ]]
 }
 
-# Terminal columns, read once; a live line longer than this would wrap and
-# defeat the carriage return that redraws it.
-setup_status_width() {
-  if [[ -z "$SETUP_STATUS_WIDTH" ]]; then
-    SETUP_STATUS_WIDTH="${COLUMNS:-}"
-    [[ "$SETUP_STATUS_WIDTH" =~ ^[0-9]+$ ]] || SETUP_STATUS_WIDTH="$(tput cols 2>/dev/null)" || true
-    [[ "$SETUP_STATUS_WIDTH" =~ ^[0-9]+$ ]] || SETUP_STATUS_WIDTH=80
+# Set SETUP_STATUS_WIDTH to the terminal's columns, read once; a live line longer
+# than this would wrap and defeat the carriage return that redraws it. Printing
+# the width instead would lose it with the caller's $(), and read it every time.
+setup_status_read_width() {
+  [[ -z "$SETUP_STATUS_WIDTH" ]] || return 0
+  SETUP_STATUS_WIDTH="${COLUMNS:-}"
+  if [[ ! "$SETUP_STATUS_WIDTH" =~ ^[0-9]+$ ]]; then
+    # tput needs its output or errors on the terminal; without either it says 80.
+    { SETUP_STATUS_WIDTH="$(stty size <&3 2>/dev/null)" || true; } 3>&1
+    SETUP_STATUS_WIDTH="${SETUP_STATUS_WIDTH#* }"
   fi
-  printf '%s\n' "$SETUP_STATUS_WIDTH"
+  [[ "$SETUP_STATUS_WIDTH" =~ ^[1-9][0-9]*$ ]] || SETUP_STATUS_WIDTH=80
 }
 
 # The last non-empty line a command wrote to FILE, without terminal escapes;
@@ -52,12 +56,11 @@ setup_status_latest_line() {
 # One transient line naming the current step; the next status line replaces it.
 setup_status_progress() {
   local text="$1"
-  local width
 
   setup_status_is_interactive || return 0
   setup_status_stop_animation
-  width="$(setup_status_width)"
-  text="${text:0:$((width - 4))}"
+  setup_status_read_width
+  text="${text:0:$((SETUP_STATUS_WIDTH - 4))}"
   if setup_status_color_enabled; then
     printf '\r\033[K%s⠿%s  %s' "$SETUP_STATUS_COLOR_CYAN" "$SETUP_STATUS_COLOR_RESET" "$text"
   else
@@ -87,13 +90,12 @@ setup_status_clear() {
 setup_status_start() {
   local label="$1"
   local output_file="${2:-}"
-  local width
 
   setup_status_clear
   SETUP_STATUS_ACTIVE=true
   SETUP_STATUS_LABEL="$label"
   setup_status_is_interactive || return 0
-  width="$(setup_status_width)"
+  setup_status_read_width
 
   (
     local frames=('⠋' '⠙' '⠹' '⠸' '⠼' '⠴' '⠦' '⠧' '⠇' '⠏')
@@ -108,7 +110,7 @@ setup_status_start() {
         latest="$(setup_status_latest_line "$output_file")"
       fi
       line="$label${latest:+ · $latest}"
-      line="${line:0:$((width - 4))}"
+      line="${line:0:$((SETUP_STATUS_WIDTH - 4))}"
       if setup_status_color_enabled; then
         printf '\r\033[K%s%s%s  %s' "$SETUP_STATUS_COLOR_CYAN" "${frames[$index]}" "$SETUP_STATUS_COLOR_RESET" "$line"
       else
@@ -124,36 +126,34 @@ setup_status_start() {
   SETUP_STATUS_SPINNER_PID=$!
 }
 
-# Break a message between words where the terminal would break it anywhere, and
-# line it up behind its marker.
+# Set SETUP_STATUS_WRAPPED to message $1, broken between words where the terminal
+# would break it anywhere, and lined up behind its marker. Not printed: inside a
+# $() there is no terminal to ask.
 setup_status_wrap() {
-  local width line first=true
-  width="$(setup_status_width)"
-  if ! setup_status_is_interactive || ((${#1} + 3 <= width || width < 20)); then
-    printf '%s\n' "$1"
-    return
-  fi
+  local line gap=$'\n   '
+  SETUP_STATUS_WRAPPED="$1"
+  setup_status_is_interactive || return 0
+  setup_status_read_width
+  ((${#1} + 3 > SETUP_STATUS_WIDTH && SETUP_STATUS_WIDTH >= 20)) || return 0
+  SETUP_STATUS_WRAPPED=""
   while IFS= read -r line; do
-    [[ "$first" == true ]] || printf '   '
-    first=false
-    printf '%s\n' "${line% }"
-  done < <(fold -s -w "$((width - 4))" <<<"$1")
+    SETUP_STATUS_WRAPPED+="${SETUP_STATUS_WRAPPED:+$gap}${line% }"
+  done < <(fold -s -w "$((SETUP_STATUS_WIDTH - 4))" <<<"$1")
 }
 
 setup_status_finish() {
   local glyph="$1"
-  local message
   local color="$3"
-  message="$(setup_status_wrap "$2")"
+  setup_status_wrap "$2"
 
   setup_status_stop_animation
   if [[ "$SETUP_STATUS_ACTIVE" == true ]] && setup_status_is_interactive; then
     printf '\r\033[K'
   fi
   if setup_status_color_enabled; then
-    printf '%s%s%s  %s\n' "$color" "$glyph" "$SETUP_STATUS_COLOR_RESET" "$message"
+    printf '%s%s%s  %s\n' "$color" "$glyph" "$SETUP_STATUS_COLOR_RESET" "$SETUP_STATUS_WRAPPED"
   else
-    printf '%s  %s\n' "$glyph" "$message"
+    printf '%s  %s\n' "$glyph" "$SETUP_STATUS_WRAPPED"
   fi
   SETUP_STATUS_ACTIVE=false
   SETUP_STATUS_LABEL=""
@@ -187,7 +187,8 @@ setup_status_action() {
 setup_status_detail() {
   setup_status_clear
   # Details intentionally carry no semantic marker or color of their own.
-  printf '   %s\n' "$(setup_status_wrap "$1")"
+  setup_status_wrap "$1"
+  printf '   %s\n' "$SETUP_STATUS_WRAPPED"
 }
 
 setup_status_prompt() {

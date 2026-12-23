@@ -118,6 +118,28 @@ progress_output="$(TERM=xterm-256color NO_COLOR=1 SETUP_STATUS_FORCE_TTY=true CO
 [[ "$progress_output" == $'\r\033[K⠿  Checking a very \r\033[K✓  Done' ]] ||
   fail_test "progress line was not cut to the width and replaced: $(printf '%q' "$progress_output")"
 
+# On a real terminal of 40 columns, a long message breaks between words.
+terminal_output="$(python3 -c '
+import fcntl, os, pty, struct, sys, termios
+pid, terminal = pty.fork()
+if pid == 0:
+    fcntl.ioctl(1, termios.TIOCSWINSZ, struct.pack("HHHH", 30, 40, 0, 0))
+    os.environ.pop("COLUMNS", None)
+    os.environ.update(TERM="xterm-256color", NO_COLOR="1")
+    script = "source \"$1\"; setup_status_pass \"$2\"; setup_status_detail \"$2\""
+    os.execv("/bin/bash", ["bash", "-c", script, "_", *sys.argv[1:]])
+output = b""
+try:
+    while chunk := os.read(terminal, 4096):
+        output += chunk
+except OSError:
+    pass  # Linux reports the end of a terminal as an error.
+os.waitpid(pid, 0)
+print(output.decode().replace("\r", ""))
+' "$STATUS_OUTPUT" "Everything this computer needs is installed")"
+[[ "$terminal_output" == $'✓  Everything this computer needs is\n   installed\n   Everything this computer needs is\n   installed' ]] ||
+  fail_test "a message did not break at the terminal's width: $(printf '%q' "$terminal_output")"
+
 # The spinner shows the running command's latest output line, with \r-redrawn
 # progress and color escapes reduced to plain text.
 command_output="$TMP_ROOT/command-output"
