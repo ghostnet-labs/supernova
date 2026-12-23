@@ -30,16 +30,17 @@ Options:
   --now         Update now. In a terminal, setup asks before it repairs and can
                 ask for your password; otherwise it runs unattended, and a
                 release that needs your password is not kept.
-  --undo        Go back to the release before this one. The nightly update then
-                stays there until there is a newer release than the undone one.
-  --install     Update every night at 5:00, or once the machine is awake again.
+  --undo        Go back to the release before this one. Updates by itself then
+                stay there until there is a newer release than the undone one.
+  --install     Update every day at 5:00 and 17:00, or once the machine is awake
+                again.
                 Results also go to a private GitHub repository named machines
                 with the same owner as supernova, if this machine can write to
                 it. A work machine keeps its results to itself.
   --report URL  With --install, record results in this Git repository instead,
                 as a machines/NAME branch. Use a private one: results name the
                 machine and what failed.
-  --uninstall   Stop the nightly update.
+  --uninstall   Stop updating by itself.
   -h, --help    Show this help message and exit.
 
 Examples:
@@ -105,7 +106,7 @@ newest_version() {
   printf '%s\n' "${tag:-origin/main}"
 }
 
-# Whether --undo went back from version $1, so that the nightly run leaves it out.
+# Whether --undo went back from version $1, so that the scheduled run leaves it out.
 is_undone() { [[ -e "$undone" && "$1" == "$(<"$undone")" ]]; }
 
 # Queue a checkout that has a newer version, or note in waiting that work in
@@ -278,6 +279,7 @@ undo() {
 
 on_exit() {
   [[ "$reported" == true ]] || report failed "The update stopped early; the next run undoes it and tries again" || true
+  refresh_schedule || true
   rm -rf -- "$state_dir/lock"
 }
 
@@ -320,7 +322,7 @@ show_status() {
     [[ -n "$name" ]] || continue
     seen="$(days_ago "$when")"
     row="$(printf '%-20s %-9s %s' "$name" "$version" "$seen")"
-    # Each computer sends its result every night, so a silent one is off or broken.
+    # Each computer sends its result every day, so a silent one is off or broken.
     if [[ "$result" != ok ]]; then setup_status_fail "$row"
     elif [[ "$seen" == *"days ago" ]] && ((${seen%% *} > 2)); then setup_status_warning "$row"
     else setup_status_pass "$row"; fi
@@ -331,7 +333,7 @@ show_status() {
     esac
   done <<<"$lines"
   if [[ -f "$agent_plist" || -f "$units_dir/supernova-update.timer" ]]; then
-    setup_status_info "This computer updates every night at 5:00"
+    setup_status_info "This computer updates every day at 5:00 and 17:00"
   else
     setup_status_info "This computer doesn't update by itself. To turn that on: supernova setup"
   fi
@@ -339,8 +341,7 @@ show_status() {
 
 xml_escape() { sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g' <<<"$1"; }
 
-install_agent() {
-  mkdir -p "${agent_plist%/*}"
+agent() {
   printf '%s\n' "<?xml version=\"1.0\" encoding=\"UTF-8\"?>
 <!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">
 <plist version=\"1.0\">
@@ -353,12 +354,20 @@ install_agent() {
 		<string>--now</string>
 	</array>
 	<key>StartCalendarInterval</key>
-	<dict>
-		<key>Hour</key>
-		<integer>5</integer>
-		<key>Minute</key>
-		<integer>0</integer>
-	</dict>
+	<array>
+		<dict>
+			<key>Hour</key>
+			<integer>5</integer>
+			<key>Minute</key>
+			<integer>0</integer>
+		</dict>
+		<dict>
+			<key>Hour</key>
+			<integer>17</integer>
+			<key>Minute</key>
+			<integer>0</integer>
+		</dict>
+	</array>
 	<key>RunAtLoad</key>
 	<true/>
 	<key>StandardOutPath</key>
@@ -366,10 +375,21 @@ install_agent() {
 	<key>StandardErrorPath</key>
 	<string>$(xml_escape "$state_dir/update.log")</string>
 </dict>
-</plist>" >"$agent_plist"
+</plist>"
+}
+
+install_agent() {
+  mkdir -p "${agent_plist%/*}"
+  agent >"$agent_plist"
   plutil -lint "$agent_plist" >/dev/null
   unload_agent "$label"
   launchctl bootstrap "gui/$(id -u)" "$agent_plist"
+}
+
+timer() {
+  printf '%s\n' '[Unit]' 'Description=Update supernova every day' '' \
+    '[Timer]' 'OnCalendar=*-*-* 05,17:00' 'Persistent=true' '' \
+    '[Install]' 'WantedBy=timers.target'
 }
 
 install_timer() {
@@ -377,13 +397,26 @@ install_timer() {
   printf '%s\n' '[Unit]' 'Description=Update supernova to its newest release' '' \
     '[Service]' 'Type=oneshot' "ExecStart=\"$repo_dir/dotfiles/.bin/supernova-update\" --now" \
     >"$units_dir/supernova-update.service"
-  printf '%s\n' '[Unit]' 'Description=Update supernova every night' '' \
-    '[Timer]' 'OnCalendar=*-*-* 05:00' 'Persistent=true' '' \
-    '[Install]' 'WantedBy=timers.target' >"$units_dir/supernova-update.timer"
+  timer >"$units_dir/supernova-update.timer"
   systemctl --user daemon-reload
   systemctl --user enable --now supernova-update.timer
   [[ -e "/var/lib/systemd/linger/$(id -un)" ]] || loginctl enable-linger 2>/dev/null ||
     setup_status_warning "Updates run only while you're logged in; to change that, run: sudo loginctl enable-linger $(id -un)"
+}
+
+# Take over the schedule of a release that changed it, on a machine that updates by
+# itself. launchd ends a job that it unloads, so that waits until this run is over,
+# in a process group of its own.
+refresh_schedule() {
+  if is_macos; then
+    [[ -f "$agent_plist" ]] && ! agent | cmp -s - "$agent_plist" || return 0
+    set -m
+    { while kill -0 "$$" 2>/dev/null; do sleep 1; done; install_agent; } </dev/null >/dev/null 2>&1 &
+    set +m
+  else
+    [[ -f "$units_dir/supernova-update.timer" ]] && ! timer | cmp -s - "$units_dir/supernova-update.timer" || return 0
+    install_timer
+  fi
 }
 
 is_work_machine() (
@@ -394,7 +427,7 @@ is_work_machine() (
 )
 
 # Whether this machine can record results in repository $1, without asking for a
-# password: the nightly run can't type one. Nothing is sent.
+# password: the scheduled run can't type one. Nothing is sent.
 can_send() {
   GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=/bin/false GIT_SSH_COMMAND="ssh -o BatchMode=yes -o ConnectTimeout=8" \
     git -C "$repo_dir" -c core.hooksPath=/dev/null push -q --dry-run --force "$1" "HEAD:refs/heads/machines/$machine"
@@ -437,7 +470,7 @@ install() {
   fi
   mkdir -p "$state_dir"
   if is_macos; then install_agent; else install_timer; fi
-  setup_status_pass "This machine updates every night at 5:00"
+  setup_status_pass "This machine updates every day at 5:00 and 17:00"
 }
 
 uninstall() {

@@ -354,8 +354,8 @@ ask_look() {
 
 ask_updates() {
   ui_screen "Keep this $noun up to date?" "$step"
-  ui_add "A new release arrives at 5:00 at night. If it breaks something here," "it is undone and you get a message." ""
-  ui_list "$a_updates" "yes|Every night|" "no|When I ask|with: supernova update" || return 1
+  ui_add "It looks for a new release at 5:00 and at 17:00. If one breaks" "something here, it is undone and you get a message." ""
+  ui_list "$a_updates" "yes|Twice a day|" "no|When I ask|with: supernova update" || return 1
   a_updates="$UI_ANSWER"
 }
 
@@ -429,7 +429,7 @@ answer_rows() {
   if [[ -z "$a_email" ]]; then row "Commits" "Not set yet"
   else row "Commits" "$a_name" ", $(short_email "$a_email")"; fi
   ! is_mac || row "Look" "$([[ "$a_look" == yes ]] && printf 'Dark, fast key repeat, Dock on the right' || printf 'As it is now')"
-  if [[ "$a_updates" == yes ]]; then row "Updates" "Every night at 5:00" ", undone if one breaks something"
+  if [[ "$a_updates" == yes ]]; then row "Updates" "Every day at 5:00 and 17:00" ", undone if one breaks something"
   else row "Updates" "When you ask"; fi
   [[ "$a_orchy" != yes ]] || row "Extras" "orchy"
 }
@@ -988,7 +988,7 @@ finish() {
     ui_add "${UI_GREEN}✓$UI_END  ${#what_commands[@]} commands and your settings"
   fi
   [[ -z "$accounts" ]] || ui_add "${UI_GREEN}✓$UI_END  Signed in to GitHub as ${accounts//$'\n'/ and }"
-  [[ "$a_updates" != yes ]] || ui_add "${UI_GREEN}✓$UI_END  Updates every night at 5:00"
+  [[ "$a_updates" != yes ]] || ui_add "${UI_GREEN}✓$UI_END  Updates every day at 5:00 and 17:00"
   for i in $a_skip; do left_out+=("$(app_name "$i")"); done
   [[ -z "$a_skip" ]] || ui_add "${UI_GOLD}!$UI_END  Left out: $(some_of 3 "${left_out[@]}"). To try again: supernova fix"
   if ((${#problems[@]} > 0)); then

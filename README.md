@@ -47,7 +47,7 @@ allow it. The file only downloads that release and starts its guided setup:
    [account or accounts](#github-accounts), where it copies a code and opens the
    page to paste it into; the name and email of your commits; on a Mac, whether to
    use [a few macOS settings](#macos-preferences); and whether to
-   [update it every night](#keeping-machines-up-to-date). A work computer also asks
+   [keep it up to date](#keeping-machines-up-to-date). A work computer also asks
    which [work tools](#work-overlays) to use, which it finds in your repositories,
    and whether Claude is allowed there. Every question has a way back.
 2. **The list.** It shows your answers and everything it will install. Nothing is
@@ -128,7 +128,7 @@ After a repair, open a new shell or run `source_zsh`.
 setup turns it on; `supernova setup` changes that. By hand:
 
 ```sh
-supernova-update --install   # update every night at 5:00, or at the next wake or start
+supernova-update --install   # update every day at 5:00 and 17:00, or at the next wake or start
 supernova-update --now       # update right away; the same as supernova update
 supernova-update --undo      # go back one release; the same as supernova undo
 supernova-update             # show the last result
@@ -153,8 +153,8 @@ work overlay is updated the same way, or follows its `main` when it has no
 - Codex and Claude settings you changed on a machine stay, unless the release
   changes `dotfiles/codex/config.toml` or `dotfiles/.claude/settings.managed.json`.
 - A failed update shows a macOS notification.
-- After `--undo`, the nightly update stays on that release until there is a newer one
-  than the one you left. `--now` in a terminal takes the one you left after all.
+- After `--undo`, the machine stays on that release until there is a newer one than
+  the one you left. `--now` in a terminal takes the one you left after all.
 - To see every machine in one place, create a private GitHub repository named
   `machines` with the same owner as the one you cloned. `--install` connects a
   personal machine to it when that machine can write there, which it can after the
