@@ -144,6 +144,19 @@ SETUP_DEPENDENCIES=(
   "base|redhat|dnf|lsof|command|lsof"
 )
 SETUP_BASE_DEPENDENCIES=("${SETUP_DEPENDENCIES[@]}")
+
+# What supernova used to install, "formula|NAME" or "cask|NAME". Every computer
+# uninstalls it with its next update, unless something still uses it. A tool or app
+# that is taken out of the lists above goes in here; its own data stays.
+SETUP_RETIRED=(
+  "formula|zellij"
+)
+# Or in here, to leave it where it is installed, because people may use it themselves.
+SETUP_LEFT_INSTALLED=(
+  "cask|font-meslo-for-powerlevel10k"
+  "formula|powerlevel10k"
+  "formula|pylint"
+)
 SETUP_WORK_DEPENDENCIES_ERROR=""
 
 # Reset SETUP_DEPENDENCIES to the base rows, then append the rows declared by

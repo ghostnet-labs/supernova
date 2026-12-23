@@ -17,6 +17,7 @@ readonly state_dir="$repo_dir/.local/update"
 readonly plugins="${XDG_DATA_HOME:-$HOME/.local/share}/nvim/lazy"
 source "$repo_dir/setup/dependencies.sh"
 source "$repo_dir/setup/nightly_job.sh"
+source "$repo_dir/setup/retired.sh"
 exec 3>&1 >&2
 # What Homebrew must not touch while it updates the others.
 pinned=()
@@ -44,12 +45,6 @@ available_versions() {
     jq -r '(.formulae[] | "formula \(.name) \(.current_version) \(.pinned)"), (.casks[] | "cask \(.name) \(.current_version) \(.pinned // false)")'
 }
 
-# Every program and library that runs now.
-running_files() {
-  if [[ -d /proc/self ]]; then readlink /proc/[0-9]*/exe 2>/dev/null
-  else lsof -u "$(id -un)" -d txt -Fn 2>/dev/null | sed -n 's/^n//p'; fi || true
-}
-
 app_of() {
   "$SETUP_BREW_BIN" info --json=v2 --cask "$1" </dev/null | jq -r '"/Applications/" + (.casks[0].artifacts[] | .app? // empty | .[0])' | head -n 1
 }
@@ -75,7 +70,7 @@ update_packages() {
 
   "$SETUP_BREW_BIN" update --quiet || { tell problem "Homebrew could not be updated"; return 0; }
   available="$(available_versions)"
-  running="$(running_files)"
+  running="$(setup_running_files)"
   while read -r kind name version; do
     newest="$(awk -v kind="$kind" -v name="$name" '$1 == kind && $2 == name { print $3, $4 }' <<<"$available")"
     [[ -n "$newest" && "$newest" != *" true" ]] || continue
@@ -154,7 +149,7 @@ update_plugins() {
 # Remove the old versions that nothing uses anymore.
 clean_up() {
   local running name versions version old=()
-  running="$(running_files)"
+  running="$(setup_running_files)"
   while read -r name versions; do
     for version in $versions; do
       ! grep -qF "/Cellar/$name/$version/" <<<"$running" || continue 2

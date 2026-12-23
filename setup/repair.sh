@@ -1082,24 +1082,26 @@ install_fzf_tab() {
   fi
 }
 
-# Removes Zellij and the trial of Herdr, unless someone is using them. Neither is
-# worth a failed update, so what doesn't work is only a warning.
+# Uninstalls retired tools and apps, and the trial of Herdr, unless something uses
+# them. None is worth a failed update, so what doesn't work is only a warning.
 remove_retired() {
-  local state worktree
+  local row kind name state worktree
 
-  header "Removing what Herdr replaced"
-  if setup_zellij_installed && state="$(setup_zellij_state)" && [[ "$state" != busy ]]; then
+  header "Removing what supernova no longer uses"
+  for row in $(setup_retired_installed); do
+    IFS='|' read -r kind name <<<"$row"
+    [[ -z "$(setup_retired_blocker "$kind" "$name")" ]] || continue
     if [[ "$DRY_RUN" == true ]]; then
-      dry "Uninstall Zellij"
-    else
-      [[ "$state" == none ]] || zellij kill-all-sessions --yes >/dev/null 2>&1 || true
-      if run_spinner "Uninstalling Zellij" "$SETUP_BREW_BIN" uninstall --formula zellij; then
-        pass "Uninstalled Zellij"
-      else
-        warn "Zellij could not be uninstalled"
-      fi
+      dry "Uninstall $name"
+      continue
     fi
-  fi
+    [[ "$name" != zellij ]] || zellij kill-all-sessions --yes >/dev/null 2>&1 || true
+    if run_spinner "Uninstalling $name" "$SETUP_BREW_BIN" uninstall "--$kind" "$name"; then
+      pass "Uninstalled $name"
+    else
+      warn "$name could not be uninstalled"
+    fi
+  done
 
   worktree="$(setup_trial_worktree "$SETUP_DIR")"
   if [[ -n "$worktree" ]] && setup_trial_untouched "$worktree" &&

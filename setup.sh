@@ -838,7 +838,7 @@ repair_action_label() {
     hooks) printf 'Enable the repository Git hooks' ;;
     shell) printf 'Configure the managed Zsh login shell' ;;
     fzf) printf 'Install and secure the pinned fzf-tab checkout' ;;
-    retired) printf 'Remove Zellij and the Herdr trial, which Herdr replaced' ;;
+    retired) printf 'Uninstall what supernova no longer uses' ;;
     history) printf 'Import Zsh history into Atuin once' ;;
     platform) printf 'Install platform-specific applications, settings and fonts' ;;
     work) printf 'Create the selected work scaffolding' ;;

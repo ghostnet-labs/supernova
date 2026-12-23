@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Take away what Herdr replaced: Zellij, and the trial of Herdr that came before it.
+# Find what supernova used to install and no longer does: the tools and apps in
+# SETUP_RETIRED (setup/dependencies.sh), and the trial of Herdr that replaced Zellij.
 # State checks and repairs both source this. Keep it compatible with macOS's Bash 3.2.
 #
-# Nothing that is in use is closed. While a session shows on a screen, or runs more
-# than waiting shells, it stays, and the next update looks again.
+# Nothing that is in use is closed. It stays, and the next update looks again.
 
 SETUP_TRIAL_BRANCH="refs/heads/feat/tw-herdr"
 SETUP_TRIAL_SESSION="supernova"
@@ -30,8 +30,49 @@ setup_zellij_state() {
       }'
 }
 
-setup_zellij_installed() {
-  setup_resolve_brew && [[ -d "$(dirname "$(dirname "$SETUP_BREW_BIN")")/Cellar/zellij" ]]
+# Print the rows of SETUP_RETIRED that this computer still has. One that a work
+# overlay installs is not retired there.
+setup_retired_installed() {
+  local row kind name prefix folder
+
+  setup_resolve_brew || return 0
+  prefix="$(dirname "$(dirname "$SETUP_BREW_BIN")")"
+  for row in ${SETUP_RETIRED[@]+"${SETUP_RETIRED[@]}"}; do
+    IFS='|' read -r kind name <<<"$row"
+    [[ "$kind" == cask ]] && folder=Caskroom || folder=Cellar
+    [[ -d "$prefix/$folder/$name" ]] || continue
+    [[ "$kind" == formula && " ${SETUP_DEPENDENCIES[*]} " == *"|brew|$name|"* ]] || printf '%s\n' "$row"
+  done
+}
+
+# Print the files of every program that runs now.
+setup_running_files() {
+  if [[ -d /proc/self ]]; then readlink /proc/[0-9]*/exe 2>/dev/null
+  else lsof -u "$(id -un)" -d txt -Fn 2>/dev/null | sed -n 's/^n//p'; fi || true
+}
+
+# Print why the tool or app KIND NAME has to stay for now, or nothing when it can go.
+setup_retired_blocker() {
+  local kind="$1" name="$2" users app apps running
+
+  running="$(setup_running_files)"
+  if [[ "$kind" == cask ]]; then
+    apps="$("$SETUP_BREW_BIN" info --json=v2 --cask "$name" </dev/null 2>/dev/null |
+      jq -r '.casks[0].artifacts[] | .app? // empty | .[0] | strings | split("/")[-1]')"
+    while IFS= read -r app; do
+      [[ -z "$app" || "$running" != *"/$app/Contents/"* ]] || { echo "is open"; return; }
+    done <<<"$apps"
+    return 0
+  fi
+  users="$("$SETUP_BREW_BIN" uses --installed "$name" </dev/null 2>/dev/null | tr '\n' ' ')"
+  if [[ -n "${users// /}" ]]; then
+    echo "is needed by ${users% }"
+  elif [[ "$name" == zellij ]]; then
+    # Its sessions run on after their window closes, so empty ones don't count.
+    [[ "$(setup_zellij_state)" != busy ]] || echo "is in use"
+  elif [[ "$running" == *"/Cellar/$name/"* ]]; then
+    echo "is in use"
+  fi
 }
 
 # Print the worktree that the trial of Herdr ran from, if this checkout still has it.

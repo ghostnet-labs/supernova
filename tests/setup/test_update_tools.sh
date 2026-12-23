@@ -40,7 +40,7 @@ printf '%s\n' '#!/bin/sh' 'echo nvim "$@" >>"$CALLS"' \
 chmod +x "$tmp/bin/"*
 
 repo="$tmp/supernova"
-cp "$root/setup/update-tools.sh" "$root/setup/dependencies.sh" "$root/setup/nightly_job.sh" "$repo/setup/"
+cp "$root/setup/update-tools.sh" "$root/setup/dependencies.sh" "$root/setup/nightly_job.sh" "$root/setup/retired.sh" "$repo/setup/"
 printf '%s\n' '#!/bin/sh' 'echo "setup $*" >>"$CALLS"' '[ "$1" != --fix ] || rm -f "$HOME/failure"' \
   'cat "$HOME/failure" 2>/dev/null' 'echo "[SUMMARY] $(grep -c . "$HOME/failure" 2>/dev/null) failure(s), 0 warning(s)"' >"$repo/setup.sh"
 chmod +x "$repo/setup.sh"
