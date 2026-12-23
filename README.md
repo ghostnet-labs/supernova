@@ -18,6 +18,11 @@ It asks a few questions, shows what it will install, and then runs by itself. Mo
 about it is in [First machine setup](#first-machine-setup). On a computer that has
 it already, `supernova` shows how all your computers are doing.
 
+Every day at 5:00 and 17:00, `supernova-update` brings a computer to the newest
+release, and with it everything supernova manages: the settings, the Homebrew tools,
+the apps, and Neovim's plugins, at the versions that were tested together. More is in
+[Keeping machines up to date](#keeping-machines-up-to-date).
+
 For a plain-language walkthrough of Toolbox, Atuin, the shell functions, and
 Agent Workspace, start with
 [Your tooling guide](docs/tooling-guide.md). Coding agents should read
@@ -141,6 +146,22 @@ was on; packages the release installed stay. Otherwise the macOS apps whose
 source changed are rebuilt, and those this Mac doesn't have yet are installed. A
 work overlay is updated the same way, or follows its `main` when it has no
 `vX.Y.Z` tags.
+
+Then the Homebrew tools and apps in `setup/dependencies.sh`, and Neovim's plugins,
+follow. Each release lists the versions it was tested with, and a machine updates to
+exactly those:
+
+- One that has a newer version on Homebrew by then waits for the next release, which
+  comes at least once a week. Homebrew has no older versions, so there is no easy way
+  back from an update of a tool. If one breaks a check here, setup repairs it, or the
+  result says what is broken.
+- An app that is open waits until you close it, and so do tmux and Zellij with a
+  session. Rectangle is always open, so it is started again. Apps that update
+  themselves can be ahead of this.
+- To leave one alone on a machine, run `brew pin NAME`; to leave all of them alone,
+  `supernova-update --tools off`. Tools you installed yourself are only updated when
+  Homebrew has to, because they use one of these.
+- What your work overlay installs isn't part of this.
 
 - On a Mac, `--install` also updates right away, and again at each login.
 - You can edit this repository on a machine that updates itself. A checkout that
@@ -482,7 +503,7 @@ the [Releases page](https://github.com/ghostnet-labs/supernova/releases) says
 what changed in each. A release sends what is on `main` to every machine that
 runs [`supernova-update`](#keeping-machines-up-to-date).
 
-A Mac can publish them by itself, every night at 4:00, an hour before the
+A Mac can publish them by itself, every day at 4:00 and 16:00, an hour before the
 machines update:
 
 ```sh
@@ -490,13 +511,18 @@ machines update:
 .github/scripts/publish-release.sh --dry-run     # say whether main is ready
 ```
 
-It publishes only when `main` has a change that reaches a machine, all checks
-passed, the last update of this Mac went well, and a rehearsal passes. The
-rehearsal needs [Tart](https://tart.run): it updates a new virtual Mac from the
-last release to the next one and shows what breaks. `supernova-update` shows the
-last result as `releases`. Nobody reads a change between its merge and the
-release, all machines take it the same night, and the rehearsal covers neither
-Linux nor a work overlay.
+It publishes only when `main` has a change that reaches a machine or the last release
+is a week old, all checks passed, the last update of this Mac went well, and a
+rehearsal passes. The rehearsal needs [Tart](https://tart.run): it updates a new
+virtual Mac from the last release to the next one, with the newest version of every
+tool and app, and then uses them together (`tests/compatibility.py`). A workflow does
+the same on Ubuntu. The versions that passed go into the message of the release's tag.
+`supernova-update` shows the last result as `releases`. Nobody reads a change between
+its merge and the release, all machines take it within hours, and the rehearsal
+covers neither a work overlay nor what needs a sign-in.
+
+When the newest version of a tool is broken, add it to `setup/held-tools`: its checks
+then don't stop a release, and machines keep the version they have until it passes.
 
 For a release right after a merge, run it with `--now`, and then
 `supernova-update --now` on the machine that needs it.
@@ -544,10 +570,9 @@ hand:
 - **Installs**: Homebrew (and on Linux its apt or dnf prerequisites), the
   packages and macOS apps in `setup/dependencies.sh`, `~/.fzf-tab`, an empty
   `~/.local/bin` if there is none, and on Linux the MesloLGS NF fonts in
-  `~/.local/share/fonts`. Remove them with `brew uninstall NAME` or `rm`; setup
-  upgrades a package only when the installed one is too old for it.
+  `~/.local/share/fonts`. Remove them with `brew uninstall NAME` or `rm`.
 - **A release**: `supernova undo` goes back to the one before it.
-- **Nightly updates**: `supernova-update --uninstall` stops them.
+- **Updates by itself**: `supernova-update --uninstall` stops them.
 - **This checkout**: `core.hooksPath` is set to `.githooks`
   (`git config --unset core.hooksPath`), and `.local/.env.zsh` records the
   chosen scope. Work scope also adds the `.local/JOB-venv` Python environment,
