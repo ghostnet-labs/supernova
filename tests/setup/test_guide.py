@@ -35,6 +35,8 @@ STANDINS = {
         fi
         case "$1" in -v | true) ;; *) exec "$@" ;; esac""",
     "xcode-select": '[ -e "$FAKE/apple-tools" ]',
+    # Only a Mac has it: plutil -extract KEY raw FILE.
+    "plutil": """exec python3 -c 'import plistlib, sys; print(plistlib.load(open(sys.argv[4], "rb"))[sys.argv[2]])' "$@" """,
     "softwareupdate": """
         if [ "$1" = --list ]; then echo '* Label: Command Line Tools for Xcode 27.0-27.0'; exit; fi
         echo "installing $2"; touch "$FAKE/apple-tools" """,
