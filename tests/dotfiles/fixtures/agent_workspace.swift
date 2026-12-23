@@ -161,6 +161,24 @@ private final class Lookups: @unchecked Sendable { var count = 0 }
         workspace.setVisible(false); worktrees.pullRefreshInterval = 55
         print("PASS: pull request lookups wait for an open window")
 
+        // Rows are the slowest part of a repository page, so it must keep the ones it opens with. This window is never shown.
+        let list = NSHostingView(rootView: WorktreeManagerView(model: worktrees))
+        let listWindow = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 700), styleMask: [.titled], backing: .buffered, defer: false)
+        listWindow.contentView = list
+        func listRows() -> Set<NSTableRowView> {
+            var stack: [NSView] = [list], rows: Set<NSTableRowView> = []
+            while let view = stack.popLast() {
+                if let row = view as? NSTableRowView { rows.insert(row) }
+                stack += view.subviews
+            }
+            return rows
+        }
+        list.layoutSubtreeIfNeeded()
+        let opened = listRows()
+        try await pause { listRows() != opened }
+        check(!opened.isEmpty && listRows() == opened, "a repository page builds its rows once")
+        print("PASS: a repository page builds its rows once")
+
         workspace.navigate(.init(kind: .repository, key: repo))
         worktrees.selection = [linked]; worktrees.search = "feature"
         workspace.navigate(.init(kind: .worktree, key: linked))
