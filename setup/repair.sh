@@ -1359,8 +1359,15 @@ import_atuin_history() {
   scope="${data_dir##*/}"
   config_dir="${XDG_CONFIG_HOME:-$HOME/.config}/atuin/scopes/$scope"
   header "Importing Zsh history into Atuin"
-  if [[ ! -s "$history_file" || -e "$data_dir/$SETUP_ATUIN_HISTORY_MARKER" ]]; then
+  if [[ -e "$data_dir/$SETUP_ATUIN_HISTORY_MARKER" ]]; then
     info "Zsh history needs no import into Atuin"
+    return 0
+  fi
+  if [[ ! -s "$history_file" ]]; then
+    # On a new computer Atuin sees every command itself, so there is nothing to do later.
+    [[ "$DRY_RUN" == true ]] ||
+      (umask 077 && mkdir -p -- "$data_dir" && : >"$data_dir/$SETUP_ATUIN_HISTORY_MARKER") ||
+      fail "Could not prepare Atuin's $scope folders"
     return 0
   fi
   if [[ "$DRY_RUN" == true ]]; then
@@ -1522,8 +1529,12 @@ setup_repair_apply() (
   setup_repair_has_action shell "$@" && configure_zsh_shell
   setup_repair_has_action fzf "$@" && install_fzf_tab
   setup_repair_has_action radar "$@" && remove_old_zj_radar
-  setup_repair_has_action history "$@" && import_atuin_history
+  # metadata is in the list when this scope is new here.
+  if setup_repair_has_action history "$@" || setup_repair_has_action metadata "$@"; then
+    import_atuin_history
+  fi
   if setup_repair_has_action platform "$@"; then
+    setup_progress begin apps
     install_apps
     configure_rectangle
     install_fonts_linux
