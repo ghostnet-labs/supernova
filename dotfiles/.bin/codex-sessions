@@ -2730,8 +2730,9 @@ def stream_snapshots(options: ReportOptions) -> int:
             row = scan_rollout(info, index, counts, transcripts)
             path = info["path"]
             context = live.get(path.resolve())
+            first = str(row.pop("first_user_request"))
             if row["title"] == "-":
-                row["title"] = " ".join(str(row["first_user_request"]).split())[:180] if row["first_user_request"] != "-" else row["session_id"]
+                row["title"] = " ".join(first.split())[:180] if first != "-" else row["session_id"]
             row.update(file_metadata(path))
             row["queued_messages"] = queued.get(row["session_id"], [])
             row.update(transcript_path=str(path), archived=info["archived"], context_window_is_estimated=False,

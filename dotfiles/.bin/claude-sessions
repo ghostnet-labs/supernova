@@ -594,8 +594,10 @@ def main(argv: list[str]) -> int:
                 return {"health": "unavailable", "sessions": [], "active_subagents": []}
             rows = collect_rows(home, False, True, None, cache, strict=True, include_finished=True)
             for row in rows:
+                # Only the title needs it, and sent whole it is almost half of every snapshot.
+                first = str(row.pop("first_user_request"))
                 if row["title"] == "-":
-                    row["title"] = " ".join(str(row["first_user_request"]).split())[:180] if row["first_user_request"] != "-" else "Claude Code session"
+                    row["title"] = " ".join(first.split())[:180] if first != "-" else "Claude Code session"
             cache.retain({Path(str(row["transcript_path"])) for row in rows})
             children = [row for row in rows if row["thread_source"] != "user"]
             return {"health": "ok", "sessions": [row for row in rows if row["thread_source"] == "user"],
