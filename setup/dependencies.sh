@@ -85,7 +85,7 @@ SETUP_RECTANGLE_SETTINGS=(
   "windowSnapping|int|2"
 )
 SETUP_FZF_TAB_REPO="https://github.com/Aloxaf/fzf-tab"
-SETUP_FZF_TAB_REF="fac145167f7ec1861233c54de0c8900b09c650fe"
+SETUP_FZF_TAB_REF="24105b15714bfec37989ed5c5b6e60f572253019"
 SETUP_ZJ_RADAR_WASM_SHA256="13bf8fbd6c6b5c1b15fb6f6d532b71c047062403aca6dd1e4e82ee4a50253338"
 # The gh that signs in to GitHub on a new computer, before Homebrew has installed one.
 SETUP_GH_VERSION="2.108.0"

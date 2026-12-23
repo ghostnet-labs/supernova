@@ -108,9 +108,6 @@ fzf_setup() {
 
     if [[ -f "$HOME/.fzf-tab/fzf-tab.plugin.zsh" ]]; then
         source "$HOME/.fzf-tab/fzf-tab.plugin.zsh"
-        # It reads waiting keys with dd, preferably as gdd. The new dd of Ubuntu 26.04
-        # hangs there, so that Tab does nothing; the old one is still around.
-        [[ ! -x /usr/bin/gnudd ]] || hash gdd=/usr/bin/gnudd
     fi
 
     # fzf-tab config
