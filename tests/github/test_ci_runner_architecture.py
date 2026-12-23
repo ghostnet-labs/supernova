@@ -13,7 +13,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).parents[2]
 WORKFLOW = (ROOT / ".github/workflows/ci.yml").read_text()
-STEP = WORKFLOW.split("      - name: Install fzf, Atuin and gitleaks\n", 1)[1]
+STEP = WORKFLOW.split("      - name: Install fzf, Atuin, gitleaks and Starship\n", 1)[1]
 STEP = STEP.split("      #", 1)[0].split("      - name:", 1)[0]
 SCRIPT = "\n".join(line[10:] for line in STEP.split("        run: |\n", 1)[1].splitlines())
 VERSIONS = dict(re.findall(r"^          (\w+_VERSION): ([\d.]+)$", STEP, re.MULTILINE))
@@ -46,10 +46,11 @@ class CIRunnerArchitectureTest(unittest.TestCase):
             with self.subTest(architecture=architecture):
                 result, downloads = self.run_downloads(architecture)
                 self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertEqual(len(downloads.splitlines()), 3)
+                self.assertEqual(len(downloads.splitlines()), 4)
                 self.assertIn(f"fzf-{VERSIONS['FZF_VERSION']}-linux_{fzf}.tar.gz", downloads)
                 self.assertIn(f"atuin-{atuin}-unknown-linux-gnu.tar.gz", downloads)
                 self.assertIn(f"gitleaks_{VERSIONS['GITLEAKS_VERSION']}_linux_{gitleaks}.tar.gz", downloads)
+                self.assertIn(f"starship-{atuin}-unknown-linux-musl.tar.gz", downloads)
 
     def test_unsupported_architecture_stops_before_download(self):
         result, downloads = self.run_downloads("unsupported")

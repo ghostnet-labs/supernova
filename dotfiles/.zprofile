@@ -1,4 +1,4 @@
-# Set UTF-8 locale (required for Powerlevel10k on Linux)
+# Set UTF-8 locale (the prompt's icons need it on Linux)
 if [[ -z "$LANG" || "$LANG" == "C" || "$LANG" == "POSIX" ]]; then
     export LANG=en_US.UTF-8
 fi

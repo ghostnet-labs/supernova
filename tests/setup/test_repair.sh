@@ -112,6 +112,7 @@ dispatch_output="$(HOME="$TMP_ROOT" SETUP_LOCAL_ENV_FILE="$TMP_ROOT/env.zsh" /bi
   write_local_env_config() { printf "metadata\n"; }
   symlink_setup() { printf "home-links\n"; }
   install_configs() { printf "config-links\n"; }
+  remove_leftover_links() { printf "leftover-links\n"; }
   configure_git_hooks() { printf "hooks\n"; }
   configure_zsh_shell() { printf "shell\n"; }
   install_fzf_tab() { printf "fzf\n"; }
@@ -127,7 +128,8 @@ assert_in_order "$dispatch_output" work paths
 assert_in_order "$dispatch_output" paths metadata
 assert_in_order "$dispatch_output" metadata home-links
 assert_in_order "$dispatch_output" home-links config-links
-assert_in_order "$dispatch_output" config-links hooks
+assert_in_order "$dispatch_output" config-links leftover-links
+assert_in_order "$dispatch_output" leftover-links hooks
 assert_in_order "$dispatch_output" hooks shell
 assert_in_order "$dispatch_output" shell fzf
 assert_in_order "$dispatch_output" fzf apps
@@ -577,5 +579,16 @@ HOME="$fresh_home" /bin/bash -c '
   symlink_setup >/dev/null
   [[ "$(readlink "$HOME/.claude/CLAUDE.md")" == "$DOTFILE_DIR/.claude/CLAUDE.md" ]]
 ' _ "$REPAIR" || fail_test "symlink_setup did not link into a missing ~/.claude"
+
+# --fix removes its own link to a file the repository dropped, and no other.
+HOME="$fresh_home" /bin/bash -c '
+  source "$1"
+  ln -s "$DOTFILE_DIR/.removed-config" "$HOME/.removed-config"
+  ln -s "$HOME/no-such-file" "$HOME/.dangling"
+  DRY_RUN=true remove_leftover_links >/dev/null
+  [[ -L "$HOME/.removed-config" ]] || exit 1
+  DRY_RUN=false remove_leftover_links >/dev/null
+  [[ ! -L "$HOME/.removed-config" && -L "$HOME/.dangling" && -L "$HOME/.zshrc" ]]
+' _ "$REPAIR" || fail_test "--fix did not remove only its own leftover link"
 
 printf '[PASS] repair module checks\n'

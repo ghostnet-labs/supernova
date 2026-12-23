@@ -13,7 +13,7 @@
 # row there names its requirements file by absolute path, usually under
 # $WORK_DIR.
 
-SETUP_HOME_LINKS=(.vim .vimrc .zshrc .zprofile .aliases .tmux.conf .p10k.zsh .claude/CLAUDE.md .claude/compact-hook.py)
+SETUP_HOME_LINKS=(.vim .vimrc .zshrc .zprofile .aliases .tmux.conf .claude/CLAUDE.md .claude/compact-hook.py)
 SETUP_CONFIG_LINKS=(nvim ghostty btop zellij git)
 SETUP_USER_BIN_DIRS=(.local/bin)
 SETUP_CODEX_CONFIG_SOURCE="dotfiles/codex/config.toml"
@@ -42,6 +42,7 @@ SETUP_REQUIRED_REPO_FILES=(
   dotfiles/.vim/colors/tokyonight-night.vim
   dotfiles/.bin/codex-turn-bell
   dotfiles/.bin/zj-radar
+  dotfiles/starship.toml
   dotfiles/atuin/config.toml
   dotfiles/functions/atuin.zsh
   dotfiles/lib/toolbox.py
@@ -105,8 +106,8 @@ SETUP_DEPENDENCIES=(
   "base|all|brew|pipx|command|pipx"
   "base|all|brew|pyright|command|pyright-langserver"
   "base|all|brew|python|command|python3"
-  "base|all|brew|powerlevel10k|brew_file|share/powerlevel10k/powerlevel10k.zsh-theme"
   "base|all|brew|ripgrep|command|rg"
+  "base|all|brew|starship|command|starship"
   "base|all|brew|tmux|command|tmux"
   "base|all|brew|tree|command|tree"
   "base|all|brew|watch|command|watch"
@@ -199,6 +200,13 @@ setup_atuin_data_dir() {
   local scope=personal
   [[ "$1" == true ]] && scope="work-$2"
   printf '%s/atuin/scopes/%s\n' "${XDG_DATA_HOME:-$HOME/.local/share}" "$scope"
+}
+
+# Succeeds for a link into DOTFILES whose file this repository no longer has.
+setup_is_leftover_link() {
+  local link="$1" dotfiles="$2"
+
+  [[ -L "$link" && ! -e "$link" && "$(readlink "$link")" == "$dotfiles/"* ]]
 }
 
 # Succeeds while a machine still has the zj-radar program setup used to download,

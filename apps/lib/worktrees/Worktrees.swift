@@ -32,7 +32,7 @@ struct WorktreeRecord: Identifiable, Hashable {
     /// Claude Code and Codex processes running in it, whether or not a session list knows them.
     var agentProcesses: [AgentProcess] = []
 
-    /// The row's counts in the p10k style Agent Control Center uses.
+    /// The row's counts in the shell prompt's style, as Agent Control Center shows them.
     var changes: GitStatus {
         var git = GitStatus(porcelain: "")
         (git.ahead, git.behind, git.stashes) = (ahead, behind, stashes)

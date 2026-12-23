@@ -128,7 +128,7 @@ enum Palette {
     static let red = shade(light: NSColor(red: 0.75, green: 0.11, blue: 0.11, alpha: 1), dark: .systemRed)
 }
 
-/// Git counts in p10k's order and colors: ⇣behind⇡ahead *stashes ~conflicted +staged !unstaged ?untracked.
+/// Git counts in the shell prompt's order and colors: ⇣behind⇡ahead *stashes ~conflicted +staged !unstaged ?untracked.
 struct GitCounts: View {
     let git: GitStatus
 
