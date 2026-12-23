@@ -64,6 +64,19 @@ struct SetupSnapshot {
     let raw: String
     let checkedAt: Date
 
+    init(raw: String, checkedAt: Date) {
+        findings = SetupFinding.parse(raw)
+        self.raw = raw
+        self.checkedAt = checkedAt
+    }
+
+    /// The last report, shown at launch until a new check is done.
+    init?(saved: [String: Any]?) {
+        guard let raw = saved?["raw"] as? String, let checkedAt = saved?["checkedAt"] as? Date else { return nil }
+        self.init(raw: raw, checkedAt: checkedAt)
+    }
+    var saved: [String: Any] { ["raw": raw, "checkedAt": checkedAt] }
+
     var failures: Int { findings.reduce(0) { $0 + $1.failures } }
     var warnings: Int { findings.reduce(0) { $0 + $1.warnings } }
     var healthy: Bool { failures == 0 }
@@ -143,6 +156,7 @@ final class DoctorModel: ObservableObject {
 
     private let defaults = UserDefaults.standard
     private let baselineKey = "SetupDoctorPreviousProblems"
+    private let reportKey = "SetupDoctorLastReport"
 
     var visibleFindings: [SetupFinding] {
         guard let snapshot else { return [] }
@@ -151,6 +165,7 @@ final class DoctorModel: ObservableObject {
     }
 
     init() {
+        snapshot = SetupSnapshot(saved: defaults.dictionary(forKey: reportKey))
         check()
     }
 
@@ -160,7 +175,7 @@ final class DoctorModel: ObservableObject {
         Task {
             do {
                 let output = try await SetupRunner.run(["--check"])
-                let next = SetupSnapshot(findings: SetupFinding.parse(output), raw: output, checkedAt: Date())
+                let next = SetupSnapshot(raw: output, checkedAt: Date())
                 guard !next.findings.isEmpty else { throw SetupCommandError("setup.sh returned no recognizable health findings") }
                 // Old versions stored group summaries rather than individual issues.
                 // Establish a fresh baseline once so migration does not invent drift.
@@ -169,6 +184,7 @@ final class DoctorModel: ObservableObject {
                     ? Set(defaults.stringArray(forKey: baselineKey) ?? []) : currentProblems
                 let delta = next.changes(from: previous)
                 snapshot = next
+                defaults.set(next.saved, forKey: reportKey)
                 newProblems = delta.newProblems
                 fixedProblems = delta.fixed
                 defaults.set(Array(currentProblems), forKey: baselineKey)
@@ -313,7 +329,7 @@ struct SetupDoctorView: View {
             Divider()
             HStack {
                 if let snapshot = model.snapshot {
-                    Text("Last checked \(snapshot.checkedAt.formatted(date: .omitted, time: .standard))")
+                    Text("Last checked \(snapshot.checkedAt.formatted(date: Calendar.current.isDateInToday(snapshot.checkedAt) ? .omitted : .abbreviated, time: .standard))")
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
