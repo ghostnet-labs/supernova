@@ -182,9 +182,11 @@ streaming core `codex-sessions` and `claude-sessions` import, and `install_suppo
 writes the build manifest and login agent. Agent Workspace owns one persistent stream per provider and
 shares one Git snapshot across its menu bar, sessions, and worktree views.
 Unselected transcripts are not loaded. Provider updates do not rescan Git unless
-the discovered project inventory changes. Git refreshes every 10 seconds with a
-window open and every 60 seconds in the background; PR lookups are coalesced to
-once per minute unless explicitly refreshed. Git and PR work runs off the UI thread.
+the discovered project inventory changes. macOS reports which folders change, and
+only the repository they belong to is read again: within a few seconds with a window
+open, and every 60 seconds in the background. Every 10 minutes, and on Refresh, all
+repositories are read again. PR lookups are coalesced to once per minute unless
+explicitly refreshed. Git and PR work runs off the UI thread.
 
 Repositories are discovered one level below the configured development root,
 plus existing repositories referenced by agent history elsewhere. Linked worktrees

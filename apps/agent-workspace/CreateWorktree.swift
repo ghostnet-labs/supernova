@@ -83,7 +83,7 @@ struct WorkspaceCreateSheet: View {
                 Button(creation.createdPath == nil ? "Create" : "Retry Launch") {
                     Task {
                         if await creation.submit(request: request, branch: branch, path: path, createBranch: createBranch, agent: agent) { done() }
-                        else { model.refresh() }
+                        else { model.rescan() }
                     }
                 }.buttonStyle(.borderedProminent)
                     .disabled(branch.isEmpty || path.isEmpty || creation.busy || !model.busy.isEmpty)

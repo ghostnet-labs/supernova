@@ -161,6 +161,7 @@ struct WorktreeManagerCases {
         try worktreeBadgeCases()
         print("PASS: pull request parsing, request bodies, batching, and GitHub slugs")
         try await checkPullRequestWiring(repo: repo)
+        try await checkCachedScan(in: root + "/cached")
         try await gitCountsCases(root: root)
         try await removalSafetyCases(root: root)
     }
@@ -575,6 +576,61 @@ struct WorktreeManagerCases {
                   "secondary rate limits need a distinct message")
         try check(message(403, #"{"message":"Forbidden"}"#) == "GitHub returned HTTP 403" && message(502) == "GitHub returned HTTP 502",
                   "other failures report their status")
+    }
+
+    /// A scan that keeps what it learned matches a full one, and rereads only the repository macOS says changed.
+    static func checkCachedScan(in root: String) async throws {
+        let fm = FileManager.default
+        for folder in ["one", "two", "plain"] { try fm.createDirectory(atPath: root + "/dev/" + folder, withIntermediateDirectories: true) }
+        let dev = WorktreeScanner.canonical(root + "/dev"), linked = WorktreeScanner.canonical(root) + "/linked"
+        func git(_ folder: String, _ args: String...) throws { _ = try GitTool.run(["-C", dev + "/" + folder] + args) }
+        func makeRepository(_ folder: String) throws {
+            try git(folder, "init", "-b", "main")
+            try git(folder, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false",
+                    "-c", "core.hooksPath=/dev/null", "commit", "--allow-empty", "-m", "base")
+        }
+        try makeRepository("one"); try makeRepository("two")
+        try git("one", "worktree", "add", "-b", "linked", linked)
+
+        let cache = RepositoryCache()
+        cache.onChange = {}
+        func kept(_ folder: String) -> Bool { cache.repository(dev + "/" + folder + "/.git") != nil }
+        func scan(_ message: String) async throws -> [WorktreeRecord] {
+            let cached = await WorktreeScanner.scan(projectRoot: dev, sessions: [], running: [], cache: cache)
+            let full = await WorktreeScanner.scan(projectRoot: dev, sessions: [], running: [])
+            try check(cached.records == full.records && cached.branches == full.branches, "\(message): the cached scan differs from a full one")
+            return cached.records
+        }
+        func waitUntil(_ message: String, _ condition: () -> Bool) async throws {
+            let deadline = Date().addingTimeInterval(30)
+            while !condition() {
+                guard Date() < deadline else { throw WorktreeError(message) }
+                try await Task.sleep(nanoseconds: 20_000_000)
+            }
+        }
+        try check(try await scan("first scan").count == 3, "the fixture has three worktrees")
+        // Creating the fixture is reported too, late; start from a quiet cache.
+        try await Task.sleep(nanoseconds: 2_500_000_000)
+        _ = try await scan("second scan")
+        try check(kept("one") && kept("two"), "a scan must keep what it learned")
+
+        fm.createFile(atPath: linked + "/new", contents: nil)
+        try await waitUntil("a new file in a linked worktree went unnoticed") { !kept("one") }
+        try check(kept("two"), "a change must not reread another repository")
+        try check(try await scan("new file").first { $0.path == linked }?.untracked == 1, "the new file must show")
+
+        try git("two", "branch", "topic")
+        try await waitUntil("a new branch went unnoticed") { !kept("two") }
+        _ = try await scan("new branch")
+
+        try makeRepository("plain")
+        try await waitUntil("a folder that became a repository went unnoticed") { cache.commonDir(dev + "/plain") == nil }
+        try check(try await scan("new repository").count == 4, "the new repository must show")
+
+        // Its parent isn't watched, so the scan itself has to notice.
+        try fm.removeItem(atPath: linked)
+        try check(try await scan("removed folder").first { $0.path == linked }?.missing == true, "a removed worktree folder must show as missing")
+        print("PASS: cached scans match full ones and reread only what changed")
     }
 
     /// Records each lookup's queries.
