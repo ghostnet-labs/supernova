@@ -98,7 +98,7 @@ enum LocalRepositories {
     }
 }
 
-enum PullState: String {
+enum PullState: String, Codable {
     case open = "Open", draft = "Draft", merged = "Merged", closed = "Closed", queued = "Queued"
 
     var symbol: String {
@@ -143,7 +143,7 @@ enum PullState: String {
     }
 }
 
-enum SymbolTone {
+enum SymbolTone: String, Codable {
     case neutral, success, danger, done, attention
 
     var color: Color {
@@ -157,7 +157,7 @@ enum SymbolTone {
     }
 }
 
-struct ActivityEvent: Identifiable {
+struct ActivityEvent: Identifiable, Codable {
     let id: String
     let type: String
     var actor: String
@@ -946,6 +946,33 @@ struct RefreshCooldown {
     mutating func reset() { nextAttempt = .distantPast }
 }
 
+/// The last feed that was loaded, shown at launch until the first refresh is done.
+struct SavedActivity: Codable {
+    static let url = FileManager.default.homeDirectoryForCurrentUser
+        .appending(path: "Library/Caches/local.gh-activity-bar/activity.json")
+    let repositoryRoot: String
+    let repos: [String]
+    let events: [ActivityEvent]
+    let fetchedAt: Date
+
+    init(repositoryRoot: String, repos: [String], events: [ActivityEvent], fetchedAt: Date) {
+        self.repositoryRoot = repositoryRoot
+        self.repos = repos
+        self.events = events
+        self.fetchedAt = fetchedAt
+    }
+
+    init?(from url: URL) {
+        guard let data = try? Data(contentsOf: url), let saved = try? JSONDecoder().decode(Self.self, from: data) else { return nil }
+        self = saved
+    }
+
+    func save(to url: URL) throws {
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try JSONEncoder().encode(self).write(to: url, options: .atomic)
+    }
+}
+
 @MainActor
 final class ActivityModel: ObservableObject {
     let repositoryRoot: String
@@ -982,6 +1009,7 @@ final class ActivityModel: ObservableObject {
     private let defaults: UserDefaults
     private let client: GitHubClient
     private let now: () -> Date
+    private let savedURL: URL?
     private var timer: Timer?
     private var wakeObserver: NSObjectProtocol?
     private var feedCooldown = RefreshCooldown()
@@ -989,11 +1017,12 @@ final class ActivityModel: ObservableObject {
     private var discoveredRepos: [String] = []
 
     init(repositoryRoot: String = LocalRepositories.root, defaults: UserDefaults = .standard,
-         client: GitHubClient? = nil, now: @escaping () -> Date = Date.init) {
+         client: GitHubClient? = nil, now: @escaping () -> Date = Date.init, savedURL: URL? = nil) {
         self.repositoryRoot = repositoryRoot
         self.defaults = defaults
         self.client = client ?? GitHubClient()
         self.now = now
+        self.savedURL = savedURL
         let environment = ProcessInfo.processInfo.environment
         repositorySelection = RepositorySelection(saved: defaults.stringArray(forKey: "repositorySelection:\(repositoryRoot)"))
         hideBots = defaults.bool(forKey: "hideBots")
@@ -1003,6 +1032,15 @@ final class ActivityModel: ObservableObject {
         let configured = environment["GH_ACTIVITY_BAR_INTERVAL"].flatMap(TimeInterval.init)
         let interval = max(60, configured ?? 900)
         feedCooldown = RefreshCooldown(interval: interval)
+        if let saved = savedURL.flatMap(SavedActivity.init(from:)), saved.repositoryRoot == repositoryRoot {
+            repos = saved.repos
+            repositoryEvents = saved.events
+            titles = Dictionary(saved.events.compactMap { event in
+                event.pullKey.flatMap { key in event.title.map { (key, $0) } }
+            }) { first, _ in first }
+            fetchedAt = saved.fetchedAt
+            sortEvents()
+        }
         refresh()
         wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
@@ -1106,6 +1144,10 @@ final class ActivityModel: ObservableObject {
                     var event = event
                     if event.needsMergeActor, let merger = details.mergers[event.id] { event.apply(merger: merger) }
                     return event
+                }
+                if let savedURL, let fetchedAt {
+                    let saved = SavedActivity(repositoryRoot: repositoryRoot, repos: repos, events: repositoryEvents, fetchedAt: fetchedAt)
+                    await Task.detached(priority: .utility) { try? saved.save(to: savedURL) }.value
                 }
             } catch {
                 errorMessage = error.localizedDescription
@@ -1761,7 +1803,7 @@ struct RankList: View {
 
 @MainActor
 final class ActivityDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
-    private let model = ActivityModel()
+    private let model = ActivityModel(savedURL: SavedActivity.url)
     private let popover = NSPopover()
     private var statusItem: NSStatusItem?
     private var outsideClickMonitor: Any?

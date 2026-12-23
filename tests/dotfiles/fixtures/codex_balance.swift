@@ -176,6 +176,19 @@ import Foundation
         let saved = ClaudeUsageLog(root: projects, historyURL: history, statsURL: stats).scan()
         check(saved?.recentDays.last?.tokens == 1000 && saved?.monthTokens == month + 835,
               "saved Claude days still count after Claude Code deletes their transcripts")
+        // The next launch shows these before it has asked for new ones.
+        let readings = scratch.appendingPathComponent("support/last-readings.json"), now = Date()
+        func meter(_ id: String, _ reset: TimeInterval?) -> LimitMeter {
+            LimitMeter(id: id, title: id, remainingPercent: 40, resetsAt: reset.map(now.addingTimeInterval), detail: "")
+        }
+        var last = snapshot
+        last.meters = [meter("primary", -60), meter("secondary", 3600), meter("credits", nil)]
+        try SavedReadings(codex: last, claude: ClaudeAccount(usage: [:], planName: "Max"), claudeUsage: saved).save(to: readings)
+        let restored = SavedReadings.load(from: readings, now: now)
+        check(restored.codex?.meters.map(\.id) == ["secondary", "credits"], "a saved limit that has reset since is not shown")
+        check(restored.codex?.fetchedAt == last.fetchedAt && restored.claude?.planName == "Max" && restored.claudeUsage?.monthTokens == saved?.monthTokens,
+              "the last readings survive a restart")
+        check(SavedReadings.load(from: scratch.appendingPathComponent("none.json")).codex == nil, "a first launch has no readings")
         print("PASS: Codex Balance RPC, optional usage errors, account types, limit windows, Claude plan windows and credits, login renewal, and token logs")
     }
 }
