@@ -34,6 +34,14 @@ LONG_CONTEXT_FAMILIES = {"fable", "mythos"}
 USAGE_KEYS = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens")
 
 
+class CommandCache(JsonlCache):
+    """Summaries for this command, whose one-line prompts differ from the app's full ones."""
+
+
+def for_app(cache) -> bool:
+    return cache is not None and not isinstance(cache, CommandCache)
+
+
 @dataclass(frozen=True)
 class LiveSession:
     """A running Claude Code process recorded in CLAUDE_CONFIG_DIR/sessions."""
@@ -284,7 +292,7 @@ def scan_transcript(path: Path, cache=None) -> dict[str, object]:
             if isinstance(content, str):
                 return content
             return "\n\n".join(str(block.get("text") or {"image": "[Image attachment]", "document": "[Document attachment]"}.get(block.get("type"), "")) for block in content if isinstance(block, dict) and block.get("type") in {"text", "image", "document"})
-        prompt = visible if cache is not None else user_prompt
+        prompt = visible if for_app(cache) else user_prompt
         is_subagent = path.parent.name == "subagents"
         def consume(state, record, offset):
             # Dedicated child transcripts mark their own messages as sidechains.
@@ -351,7 +359,7 @@ def session_row(path: Path, live: Optional[LiveSession], cache=None, archived: b
         "model": summary["model"] or "-",
         "tokens_total": summary["tokens"],
         "context_used_tokens": summary["context"],
-        "context_window_tokens": stream_context_window(str(summary["model"])) if cache is not None else context_window(str(summary["model"])),
+        "context_window_tokens": stream_context_window(str(summary["model"])) if for_app(cache) else context_window(str(summary["model"])),
         "reasoning_effort": summary["effort"] or "-",
         "table_detail": summary["title"] or "-",
         "transcript_path": str(path),
@@ -416,7 +424,7 @@ def subagent_rows(root: dict[str, object], now: float, seen: set[str], cache=Non
             "model": summary["model"] or "-",
             "tokens_total": summary["tokens"],
             "context_used_tokens": summary["context"],
-            "context_window_tokens": stream_context_window(str(summary["model"])) if cache is not None else context_window(str(summary["model"])),
+            "context_window_tokens": stream_context_window(str(summary["model"])) if for_app(cache) else context_window(str(summary["model"])),
             "reasoning_effort": summary["effort"] or "-",
             "table_detail": agent_type,
             "transcript_path": str(path),
@@ -551,7 +559,7 @@ def jump_to_session(session_id: str) -> int:
     if live:
         show_terminal(live.pid, live.cwd)
         return 0
-    cwd = Path(scan_transcript(paths[0])["cwd"] or "")
+    cwd = Path(scan_transcript(paths[0], CommandCache.persistent("claude-command", home))["cwd"] or "")
     if not cwd.is_absolute() or not cwd.is_dir():
         fail(f"recorded working directory is unavailable: {cwd}")
     claude = command_path("claude")
@@ -596,7 +604,7 @@ def main(argv: list[str]) -> int:
     if not (home / "projects").is_dir():
         print(f"Error: Claude Code projects directory not found at {home / 'projects'}", file=sys.stderr)
         return 1
-    rows = collect_rows(home, options.live, options.all, options.limit)
+    rows = collect_rows(home, options.live, options.all, options.limit, CommandCache.persistent("claude-command", home))
     if options.json:
         json.dump(rows, sys.stdout, indent=2)
         print()

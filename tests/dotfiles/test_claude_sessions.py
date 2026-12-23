@@ -51,6 +51,15 @@ def transcript(cwd: str) -> str:
     )
 
 
+def setUpModule() -> None:
+    # The command caches summaries on disk; keep fixtures out of the real cache.
+    temporary = tempfile.TemporaryDirectory()
+    unittest.addModuleCleanup(temporary.cleanup)
+    environment = mock.patch.dict(os.environ, {"XDG_CACHE_HOME": temporary.name})
+    environment.start()
+    unittest.addModuleCleanup(environment.stop)
+
+
 class ClaudeHome:
     def __init__(self, root: Path) -> None:
         self.home = root / ".claude"
