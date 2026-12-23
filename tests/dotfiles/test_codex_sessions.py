@@ -8,7 +8,9 @@ import asyncio
 import io
 import json
 import os
+import pty
 import runpy
+import signal
 import sqlite3
 import subprocess
 import sys
@@ -18,6 +20,7 @@ import unittest
 from contextlib import closing
 from datetime import datetime
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 try:
@@ -198,26 +201,37 @@ class TranscriptDiscoveryTests(unittest.TestCase):
             url = SCRIPT_GLOBALS["resume_url"](rows[0], "", "")
             self.assertEqual(SCRIPT_GLOBALS["parse_resume_url"](url)[:2], (root_id, home))
 
-    def test_darwin_live_rollouts_reads_multiplexer_environment(self) -> None:
-        darwin_live_rollouts = SCRIPT_GLOBALS["darwin_live_rollouts"]
+    @unittest.skipUnless(sys.platform == "darwin", "reads macOS processes")
+    def test_darwin_live_rollouts_finds_a_running_codex_and_its_pane(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             sessions_dir = Path(temporary).resolve()
             rollout = sessions_dir / "rollout-root.jsonl"
-            rollout.write_bytes(session_metadata("root", "/tmp/project"))
-            outputs = [
-                mock.Mock(returncode=0, stdout="42 ttys001 Wed Sep  2 12:00:00 2026 codex resume TMUX=/private/tmp/tmux-501/default,9,0 TMUX_PANE=%7 ZELLIJ_SESSION_NAME=work\n"),
-                mock.Mock(returncode=0, stdout=f"p42\nfcwd\nn/tmp/project\nf20\nn{rollout}\n"),
-            ]
-            with mock.patch("sys.platform", "darwin"), \
-                 mock.patch("subprocess.run", side_effect=outputs):
-                live = darwin_live_rollouts(sessions_dir)
-        context = live[rollout]
-        self.assertEqual((context.tmux_socket, context.tmux_pane, context.zellij_session),
-                         ("/private/tmp/tmux-501/default", "%7", "work"))
+            rollout.write_bytes(session_metadata("root", temporary))
+            environment = {"TMUX": "/private/tmp/tmux-501/default,9,0", "TMUX_PANE": "%7", "ZELLIJ_SESSION_NAME": "my work"}
+            # Python restarts itself under another name, and macOS hides the environment of its own tools.
+            codex = sessions_dir / "codex"
+            source = '#include <fcntl.h>\n#include <unistd.h>\nint main(int c, char **v) { open(v[1], O_RDONLY); write(1, "ready", 5); pause(); }'
+            subprocess.run(["cc", "-x", "c", "-o", codex, "-"], input=source, text=True, check=True, timeout=60)
+            pid, terminal = pty.fork()
+            if not pid:
+                os.chdir(sessions_dir)
+                os.execve(codex, ["codex", str(rollout)], environment)
+            try:
+                self.assertIn(b"ready", os.read(terminal, 1024))
+                live = SCRIPT_GLOBALS["darwin_live_rollouts"](sessions_dir)
+                process = sys.modules["mac_processes"].process(pid)
+                cwd = sys.modules["mac_processes"].working_directory(pid)
+            finally:
+                os.kill(pid, signal.SIGKILL)
+                os.waitpid(pid, 0)
+                os.close(terminal)
+        self.assertEqual(live, {rollout: LIVE_ROLLOUT(pid, "my work", "", "/private/tmp/tmux-501/default", "%7")})
+        self.assertEqual((process.parent, cwd), (os.getpid(), str(sessions_dir)))
+        self.assertLess(abs(process.started - time.time()), 60)
+        self.assertIsNone(sys.modules["mac_processes"].process(pid))
 
     def test_daemon_held_rollouts_are_credited_to_the_tui_showing_them(self) -> None:
-        darwin_live_rollouts = SCRIPT_GLOBALS["darwin_live_rollouts"]
-        started = time.strftime("%a %b %d %H:%M:%S %Y", time.localtime(datetime.fromisoformat("2026-09-02T12:00:03+00:00").timestamp()))
+        started = int(datetime.fromisoformat("2026-09-02T12:00:03+00:00").timestamp())
         with tempfile.TemporaryDirectory() as temporary:
             sessions_dir = Path(temporary).resolve()
             root = sessions_dir / "rollout-root.jsonl"
@@ -227,16 +241,17 @@ class TranscriptDiscoveryTests(unittest.TestCase):
             unmatched.write_bytes(session_metadata("unmatched", "/tmp/elsewhere"))
             child.write_bytes(record("2026-09-02T12:00:00Z", "session_meta",
                                      {"id": "child", "session_id": "root", "cwd": "/tmp/project", "thread_source": "subagent"}))
-            outputs = [
-                mock.Mock(returncode=0, stdout=(
-                    "7 ?? Tue Sep  1 08:00:00 2026 /x/bin/codex app-server --listen unix:// ZELLIJ_PANE_ID=9\n"
-                    f"42 ttys004 {started} codex TMUX=/private/tmp/tmux-501/default,9,0 TMUX_PANE=%7\n"
-                )),
-                mock.Mock(returncode=0, stdout=f"p7\nf20\nn{root}\nf21\nn{child}\nf22\nn{unmatched}\np42\nfcwd\nn/tmp/project\n"),
-            ]
-            with mock.patch("sys.platform", "darwin"), \
-                 mock.patch("subprocess.run", side_effect=outputs):
-                live = darwin_live_rollouts(sessions_dir)
+            daemon = SimpleNamespace(pid=7, started=0, in_terminal=False, environment={"ZELLIJ_PANE_ID": "9"},
+                                     arguments=["/x/bin/codex", "app-server", "--listen", "unix://"])
+            tui = SimpleNamespace(pid=42, started=started, in_terminal=True, arguments=["codex"],
+                                  environment={"TMUX": "/private/tmp/tmux-501/default,9,0", "TMUX_PANE": "%7"})
+            processes = SimpleNamespace(
+                named=lambda name: [daemon, tui],
+                working_directory=lambda pid: "/tmp/project",
+                open_files=lambda pid: [str(root), str(child), str(unmatched), "/dev/null"] if pid == 7 else [],
+            )
+            with mock.patch("sys.platform", "darwin"), mock.patch.dict(sys.modules, {"mac_processes": processes}):
+                live = SCRIPT_GLOBALS["darwin_live_rollouts"](sessions_dir)
         self.assertEqual((live[root].pid, live[root].tmux_pane), (42, "%7"))
         self.assertEqual(live[child].pid, 42)
         # The daemon's own pane is only the one that happened to start it.

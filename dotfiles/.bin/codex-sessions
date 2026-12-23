@@ -70,6 +70,12 @@ class ReportCache:
     rows: dict[Path, tuple[int, int, dict[str, object]]]
     transcripts: JsonlCache = field(default_factory=JsonlCache)
 
+    @classmethod
+    def persistent(cls) -> ReportCache:
+        """Start from the summaries that the session stream saves, so only new lines are read."""
+        home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
+        return cls({}, JsonlCache.persistent("codex", home))
+
 
 @dataclass(frozen=True)
 class LiveRollout:
@@ -237,79 +243,6 @@ def read_metadata(path: Path) -> dict[str, object]:
         return {}
 
 
-def open_codex_rollout_paths(
-    sessions_dir: Path,
-    *,
-    ps_output: Optional[str] = None,
-    lsof_output: Optional[str] = None,
-) -> Optional[set[Path]]:
-    """Return rollout files held by live local Codex processes."""
-    if ps_output is None:
-        try:
-            completed = subprocess.run(
-                ["ps", "-ax", "-o", "pid=", "-o", "command="],
-                capture_output=True,
-                text=True,
-                timeout=5,
-                check=False,
-            )
-        except (FileNotFoundError, OSError, subprocess.TimeoutExpired):
-            return None
-        if completed.returncode != 0:
-            return None
-        ps_output = completed.stdout
-
-    pids: list[str] = []
-    for line in ps_output.splitlines():
-        parts = line.strip().split(None, 1)
-        if len(parts) != 2:
-            continue
-        pid, command = parts
-        command_parts = command.split()
-        if not command_parts or Path(command_parts[0]).name != "codex":
-            continue
-        pids.append(pid)
-    if not pids:
-        return set()
-
-    if lsof_output is None:
-        try:
-            completed = subprocess.run(
-                ["lsof", "-w", "-Fpn", "-p", ",".join(pids)],
-                capture_output=True,
-                text=True,
-                timeout=5,
-                check=False,
-            )
-        except (FileNotFoundError, OSError, subprocess.TimeoutExpired):
-            return None
-        if completed.returncode != 0:
-            return None
-        lsof_output = completed.stdout
-
-    try:
-        resolved_sessions_dir = sessions_dir.resolve()
-    except OSError:
-        return None
-    paths_by_pid: dict[str, list[Path]] = {pid: [] for pid in pids}
-    current_pid = ""
-    for line in lsof_output.splitlines():
-        if line.startswith("p"):
-            current_pid = line[1:]
-            continue
-        if current_pid not in paths_by_pid or not line.startswith("n"):
-            continue
-        try:
-            path = Path(line[1:]).resolve()
-            path.relative_to(resolved_sessions_dir)
-        except (OSError, ValueError):
-            continue
-        if path.name.startswith("rollout-") and path.suffix == ".jsonl":
-            paths_by_pid[current_pid].append(path)
-
-    return {path for paths in paths_by_pid.values() for path in paths}
-
-
 def linux_live_rollouts(sessions_dir: Path, proc: Path = Path("/proc")) -> Optional[dict[Path, LiveRollout]]:
     """Map rollout files to owning Codex processes and terminals without spawning ps/lsof."""
     if sys.platform != "linux" or not proc.is_dir():
@@ -455,115 +388,48 @@ def darwin_live_rollouts(sessions_dir: Path) -> Optional[dict[Path, LiveRollout]
     """Map live Codex rollouts to tmux/Zellij targets on macOS."""
     if sys.platform != "darwin":
         return None
-    try:
-        ps = subprocess.run(
-            ["ps", "eww", "-ax", "-o", "pid=", "-o", "tty=", "-o", "lstart=", "-o", "command="],
-            capture_output=True,
-            text=True,
-            timeout=5,
-            check=False,
-            env={**os.environ, "LC_ALL": "C"},
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    if ps.returncode != 0:
-        return None
-    process_contexts: dict[str, LiveRollout] = {}
-    tui_candidates: dict[str, tuple[str, float]] = {}
-    for line in ps.stdout.splitlines():
-        parts = line.strip().split(None, 7)
-        if len(parts) != 8:
-            continue
-        pid, tty, command = parts[0], parts[1], parts[7]
-        command_head = command.split(None, 1)[0] if command else ""
-        if Path(command_head).name != "codex":
-            continue
-        # As on Linux, the app-server daemon's multiplexer variables name no pane of its own.
-        environment = dict(re.findall(r"(?:^|\s)([A-Z_][A-Z0-9_]*)=(\S+)", command)) if tty not in {"??", "-"} else {}
-        tmux_value = environment.get("TMUX", "")
-        process_contexts[pid] = LiveRollout(
-            pid=int(pid),
-            zellij_session=environment.get("ZELLIJ_SESSION_NAME", ""),
-            zellij_pane_id=environment.get("ZELLIJ_PANE_ID", ""),
-            tmux_socket=tmux_value.split(",", 1)[0] if tmux_value else "",
-            tmux_pane=environment.get("TMUX_PANE", ""),
-        )
-        if tty not in {"??", "-"} and "app-server" not in command.split():
-            try:
-                started = time.mktime(time.strptime(" ".join(parts[2:7]), "%a %b %d %H:%M:%S %Y"))
-            except ValueError:
-                started = 0.0
-            tui_candidates[pid] = (command, started)
-    if not process_contexts:
-        return {}
-    try:
-        completed = subprocess.run(
-            ["lsof", "-w", "-Fpfn", "-p", ",".join(process_contexts)],
-            capture_output=True,
-            text=True,
-            timeout=5,
-            check=False,
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    if completed.returncode != 0:
-        reported = {line[1:] for line in completed.stdout.splitlines() if line.startswith("p")}
-        for pid in set(process_contexts) - reported:
-            try:
-                os.kill(int(pid), 0)
-            except ProcessLookupError:
-                continue
-            except PermissionError:
-                return None
-            return None
-        if not reported:
-            return {}
+    import mac_processes
+
     try:
         resolved_sessions_dir = sessions_dir.resolve()
     except OSError:
         return None
     live: dict[Path, LiveRollout] = {}
-    cwds: dict[str, str] = {}
-    current_pid = current_fd = ""
-    for line in completed.stdout.splitlines():
-        if line.startswith("p"):
-            current_pid = line[1:]
-            continue
-        if line.startswith("f"):
-            current_fd = line[1:]
-            continue
-        context = process_contexts.get(current_pid)
-        if not context or not line.startswith("n"):
-            continue
-        if current_fd == "cwd":
-            cwds[current_pid] = line[1:]
-            continue
-        try:
-            target = Path(line[1:]).resolve()
-            target.relative_to(resolved_sessions_dir)
-        except (OSError, ValueError):
-            continue
-        if target.name.startswith("rollout-") and target.suffix == ".jsonl":
+    tuis: dict[int, CodexTui] = {}
+    for process in mac_processes.named("codex"):
+        # As on Linux, the app-server daemon's multiplexer variables name no pane of its own.
+        environment = process.environment if process.in_terminal else {}
+        context = LiveRollout(
+            pid=process.pid,
+            zellij_session=environment.get("ZELLIJ_SESSION_NAME", ""),
+            zellij_pane_id=environment.get("ZELLIJ_PANE_ID", ""),
+            tmux_socket=environment.get("TMUX", "").split(",", 1)[0],
+            tmux_pane=environment.get("TMUX_PANE", ""),
+        )
+        if process.in_terminal and "app-server" not in process.arguments:
+            cwd = mac_processes.working_directory(process.pid)
+            tuis[process.pid] = CodexTui(context, " ".join(process.arguments), cwd, process.started)
+        for name in mac_processes.open_files(process.pid):
+            target = Path(name)
+            if not target.name.startswith("rollout-") or target.suffix != ".jsonl":
+                continue
+            try:
+                target = target.resolve()
+                target.relative_to(resolved_sessions_dir)
+            except (OSError, ValueError):
+                continue
             live[target] = context
-    tuis = {
-        int(pid): CodexTui(process_contexts[pid], command, cwds.get(pid, ""), started)
-        for pid, (command, started) in tui_candidates.items()
-    }
     return attribute_daemon_rollouts(live, tuis)
 
 
 def live_rollouts(sessions_dir: Path, strict: bool = False) -> dict[Path, LiveRollout]:
     """Return live rollout context with exact multiplexer targets when available."""
-    linux_result = linux_live_rollouts(sessions_dir)
-    if linux_result is not None:
-        return linux_result
-    darwin_result = darwin_live_rollouts(sessions_dir)
-    if darwin_result is not None:
-        return darwin_result
-    paths = open_codex_rollout_paths(sessions_dir)
-    if strict and paths is None:
+    live = linux_live_rollouts(sessions_dir)
+    if live is None:
+        live = darwin_live_rollouts(sessions_dir)
+    if live is None and strict:
         raise RuntimeError("Cannot determine live Codex processes")
-    return {path: LiveRollout(pid=0) for path in paths or set()}
+    return live or {}
 
 
 def discover_transcript_sessions(codex_home: Path, include_subagents: bool = False) -> list[TranscriptSession]:
@@ -2403,7 +2269,7 @@ def watch(options: ReportOptions) -> int:
     arguments = "".join(f" {shlex.quote(argument)}" for argument in options.display_args)
     last_size: Optional[os.terminal_size] = None
     first_frame = True
-    cache = ReportCache(rows={})
+    cache = ReportCache.persistent()
     sys.stdout.write("\033[?25l")
     sys.stdout.flush()
     try:
@@ -2779,7 +2645,9 @@ def main(argv: list[str]) -> int:
         return stream_snapshots(options)
     if options.tui:
         return run_tui(options)
-    return watch(options) if options.watch else report(options, sys.stdout, sys.stderr, sys.stdout.isatty())
+    if options.watch:
+        return watch(options)
+    return report(options, sys.stdout, sys.stderr, sys.stdout.isatty(), cache=ReportCache.persistent())
 
 
 if __name__ == "__main__":

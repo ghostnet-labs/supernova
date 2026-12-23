@@ -469,12 +469,11 @@ class SnapshotTests(unittest.TestCase):
             {
                 "linux_live_rollouts": lambda _: None,
                 "darwin_live_rollouts": lambda _: None,
-                "open_codex_rollout_paths": lambda _: None,
             },
         ):
             with self.assertRaises(RuntimeError):
                 CODEX["live_rollouts"](Path("/missing"), strict=True)
-        with mock.patch(
+        with mock.patch("sys.platform", "linux"), mock.patch(
             "subprocess.run", side_effect=subprocess.TimeoutExpired("ps", 5)
         ):
             with self.assertRaises(RuntimeError):

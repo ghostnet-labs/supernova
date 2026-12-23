@@ -158,9 +158,15 @@ def parse_timestamp(value: object, fallback: float) -> float:
 
 
 def process_contexts(pids: list[int], ps_output: Optional[str] = None, strict: bool = False) -> dict[int, tuple[str, dict[str, str]]]:
-    """Return start time and environment for each running PID in one ps call."""
+    """Return start time and environment for each running PID."""
     if not pids:
         return {}
+    if sys.platform == "darwin" and ps_output is None:
+        import mac_processes
+
+        found = [process for pid in pids if (process := mac_processes.process(pid))]
+        # Claude records procStart in UTC with the C locale.
+        return {process.pid: (time.asctime(time.gmtime(process.started)), process.environment) for process in found}
     if ps_output is None:
         try:
             completed = subprocess.run(
