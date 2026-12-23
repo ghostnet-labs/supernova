@@ -1,6 +1,24 @@
 #!/usr/bin/env bash
-# Sourced by supernova-update and .github/scripts/publish-release.sh, the jobs
-# that launchd or systemd runs at night.
+# Sourced by supernova-update, update-tools.sh and .github/scripts/publish-release.sh,
+# the jobs that launchd or systemd runs.
+
+# Save what setup.sh --check of the checkout in repo_dir prints as file $1, and
+# print its number of failures. A check that can't finish counts as more than any
+# other.
+count_failures() {
+  local count
+  "$repo_dir/setup.sh" --check >"$1" 2>&1 </dev/null || true
+  count="$(sed -n 's/^\[SUMMARY\] \([0-9]*\) failure(s).*/\1/p' "$1")"
+  printf '%s\n' "${count:-999}"
+}
+
+# The first failure that is in file $2 of count_failures and not in $1.
+new_failure() {
+  local line
+  # grep finds nothing when the check printed nothing.
+  line="$(grep -Fvxf "$1" "$2" | sed -n 's/^   //p' | head -n 1)" || true
+  printf '%s\n' "${line:-setup.sh --check failed}"
+}
 
 # Send LINE to the Git repository REMOTE as its machines/NAME branch, through the
 # bare repository STORE: one empty commit, replaced each time, so there are no

@@ -354,7 +354,7 @@ ask_look() {
 
 ask_updates() {
   ui_screen "Keep this $noun up to date?" "$step"
-  ui_add "It looks for a new release at 5:00 and at 17:00. If one breaks" "something here, it is undone and you get a message." ""
+  ui_add "At 5:00 and 17:00 it installs the newest release, and the tools" "and apps tested with it. A release that breaks something here is" "undone, and you get a message." ""
   ui_list "$a_updates" "yes|Twice a day|" "no|When I ask|with: supernova update" || return 1
   a_updates="$UI_ANSWER"
 }
