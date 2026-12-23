@@ -249,17 +249,22 @@ final class SessionStore: ObservableObject {
         }
     }
 
+    /// Assigning a published value redraws every view that reads the store, even when it is the same value.
+    private func publish<Value: Equatable>(_ path: ReferenceWritableKeyPath<SessionStore, Value>, _ value: Value) {
+        if self[keyPath: path] != value { self[keyPath: path] = value }
+    }
+
     func applyProvider(_ snapshot: ProviderSnapshot, baseline: Bool) {
         guard !stopped else { return }
         let previous = Dictionary(uniqueKeysWithValues: sessions.map { ($0.id, $0) })
         let endpoint = snapshot.endpoint
         let wasHealthy = (snapshot.host.isEmpty ? providerHealth[snapshot.source] : remoteHealth[endpoint]) == .ok
         if snapshot.host.isEmpty {
-            providerHealth[snapshot.source] = snapshot.health
-            providerErrors[snapshot.source] = snapshot.error
+            publish(\.providerHealth[snapshot.source], snapshot.health)
+            publish(\.providerErrors[snapshot.source], snapshot.error)
         } else {
-            remoteHealth[endpoint] = snapshot.health
-            remoteErrors[endpoint] = snapshot.error
+            publish(\.remoteHealth[endpoint], snapshot.health)
+            publish(\.remoteErrors[endpoint], snapshot.error)
         }
         if snapshot.health == .ok {
             if !baseline && wasHealthy {
@@ -276,10 +281,10 @@ final class SessionStore: ObservableObject {
             providerSessions[endpoint] = providerSessions[endpoint]?.map { var row = $0; row.stale = true; return row }
             providerAgents[endpoint] = providerAgents[endpoint]?.map { var row = $0; row.stale = true; return row }
         }
-        subagents = providerAgents.values.flatMap { $0 }
+        publish(\.subagents, providerAgents.values.flatMap { $0 })
         let discovered = providerSessions.values.flatMap { $0 }.sorted(by: CodexSession.orderedBefore)
         applyRefresh(discovered, previous: previous, full: false)
-        isLoadingSessions = providerHealth.count < 2 || providerHealth.values.contains(.loading)
+        publish(\.isLoadingSessions, providerHealth.count < 2 || providerHealth.values.contains(.loading))
         refreshGit()
         for id in Array(freshRequests.keys) {
             guard snapshot.host.isEmpty, var request = freshRequests[id], request.remaining.contains(snapshot.source) else { continue }
@@ -344,7 +349,7 @@ final class SessionStore: ObservableObject {
         previous: [String: CodexSession],
         full: Bool
     ) {
-        sessions = discovered
+        publish(\.sessions, discovered)
 
         let oldSelection = selection
         if let pendingSelection, discovered.contains(where: { $0.id == pendingSelection }) {
@@ -352,8 +357,8 @@ final class SessionStore: ObservableObject {
             self.pendingSelection = nil
             showDashboard = false
             onChooseSession?(pendingSelection)
-        } else if selection == nil {
-            selection = discovered.first?.id
+        } else if selection == nil, let first = discovered.first {
+            selection = first.id
         }
 
         for session in discovered {
@@ -379,7 +384,7 @@ final class SessionStore: ObservableObject {
                 || (previous[selected.id]?.stale == true && !selected.stale) {
                 loadTranscript(reset: false)
             }
-        } else {
+        } else if !messages.isEmpty || !activity.isEmpty {
             messages = []
             clearActivity()
         }

@@ -36,14 +36,14 @@ import SwiftUI
 struct SessionTitle: View {
     let title: String
     let status: String
-    var elapsed = ""
+    var since: Date?
     var font: Font = AppFont.headline
 
     var body: some View {
         HStack {
             Text(title).font(font).lineLimit(1).truncationMode(.tail).help(title)
             Spacer(minLength: 4)
-            StatusPill(status: status, elapsed: elapsed)
+            StatusPill(status: status, since: since)
         }
     }
 }
@@ -227,9 +227,10 @@ struct ContextBar: View {
 }
 
 /// The status in words and color, with how long the agent has been in it ("Waiting 21m").
+/// Its age counts by itself, so nothing around it has to redraw to keep it current.
 struct StatusPill: View {
     let status: String
-    var elapsed = ""
+    var since: Date?
     var compact = false
 
     private var color: Color {
@@ -241,7 +242,7 @@ struct StatusPill: View {
         }
     }
 
-    static func elapsed(since start: Date?, until end: Date = Date()) -> String {
+    static func elapsed(since start: Date?, until end: Date) -> String {
         guard let start else { return "" }
         let seconds = Int(max(0, end.timeIntervalSince(start)))
         if seconds < 60 { return "\(seconds)s" }
@@ -253,7 +254,11 @@ struct StatusPill: View {
     var body: some View {
         HStack(spacing: 4) {
             Text(status.capitalized).fontWeight(.semibold)
-            if !elapsed.isEmpty && elapsed != "-" { Text(elapsed).monospacedDigit().opacity(0.85) }
+            if let since {
+                TimelineView(.periodic(from: since, by: 5)) { context in
+                    Text(Self.elapsed(since: since, until: context.date)).monospacedDigit().opacity(0.85)
+                }
+            }
         }
         .font(compact ? AppFont.caption2 : AppFont.caption)
         .foregroundStyle(color)

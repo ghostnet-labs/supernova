@@ -417,7 +417,7 @@ struct WorkspaceView: View {
                             if session.isLive || session.stale {
                                 let started = session.lifecycleStartedAt.flatMap { $0.timeIntervalSince1970 > 0 ? $0 : nil }
                                 StatusPill(status: session.stale ? "STALE" : session.lifecycle.rawValue,
-                                           elapsed: session.stale ? "" : StatusPill.elapsed(since: started), compact: true)
+                                           since: session.stale ? nil : started, compact: true)
                             }
                         }.frame(minHeight: 24)
                     } else {

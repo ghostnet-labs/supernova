@@ -675,7 +675,7 @@ struct SessionHeader: View {
             .labelStyle(.iconOnly)
             .buttonStyle(.bordered)
             SessionTitle(title: session.title, status: session.lifecycle.rawValue,
-                         elapsed: session.isLive ? StatusPill.elapsed(since: session.lifecycleStartedAt) : "",
+                         since: session.isLive ? session.lifecycleStartedAt : nil,
                          font: AppFont.system(size: 17, weight: .semibold))
                 .textSelection(.enabled)
             if session.isRemote {
@@ -728,7 +728,7 @@ struct SessionAgents: View {
                         .font(AppFont.caption).foregroundStyle(.secondary).help(agent.model)
                     }
                     StatusPill(status: agent.status ?? (agent.active ? "Active" : "Idle"),
-                               elapsed: agent.active ? StatusPill.elapsed(since: agent.startedAt) : "", compact: true)
+                               since: agent.active ? agent.startedAt : nil, compact: true)
                 }
                 .padding(.horizontal, 8).padding(.vertical, 4)
                 .padding(.leading, CGFloat(min(5, max(0, agent.depth - 1))) * 12)
@@ -1015,7 +1015,7 @@ struct InspectorView: View {
                 DetailRow("ID", session.nativeID)
                 InspectorField("State") {
                     StatusPill(status: session.lifecycle.rawValue,
-                               elapsed: session.isLive ? StatusPill.elapsed(since: session.lifecycleStartedAt) : "")
+                               since: session.isLive ? session.lifecycleStartedAt : nil)
                 }
                 DetailRow("Started", session.startedAt.formatted())
                 DetailRow("Updated", session.updatedAt.formatted())
