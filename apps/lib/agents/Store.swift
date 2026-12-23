@@ -69,6 +69,14 @@ final class SessionStore: ObservableObject {
     private var transcriptStart: UInt64 = 0
     private var longerReading: [TranscriptMessage]?
     private var transcriptActivity = TimelineBuilder()
+    /// The conversation `messages` came from.
+    private var transcriptID: String?
+    /// What was read of the conversations left last, so going back to one reads only what was added since.
+    private struct ReadTranscript {
+        let id: String, offset: UInt64, window: UInt64, start: UInt64
+        let messages: [TranscriptMessage], activity: TimelineBuilder
+    }
+    private var leftTranscripts: [ReadTranscript] = []
     private var pinned: Set<String>
     private let defaults: UserDefaults
 
@@ -324,8 +332,9 @@ final class SessionStore: ObservableObject {
     func setBrowserVisible(_ visible: Bool) {
         guard browserVisible != visible else { return }
         browserVisible = visible
-        if visible { loadTranscript(reset: true) }
+        if visible { loadTranscript(reset: true, resuming: true) }
         else {
+            leaveTranscript()
             transcriptGeneration &+= 1
             offsets.removeAll()
             clearTranscript()
@@ -379,12 +388,17 @@ final class SessionStore: ObservableObject {
 
         }
 
+        // Whether the transcript is another file now, or was rewritten rather than added to.
+        func replaced(_ session: CodexSession) -> Bool {
+            let old = previous[session.id]
+            return old?.path != session.path || old?.fileIdentity != session.fileIdentity
+                || session.stats.fileBytes < (old?.stats.fileBytes ?? 0)
+                || (old?.fileModifiedNS != session.fileModifiedNS && old?.stats.fileBytes == session.stats.fileBytes)
+        }
+        leftTranscripts.removeAll { left in discovered.first { $0.id == left.id }.map(replaced) ?? true }
+
         if let selected {
-            let pathChanged = previous[selected.id]?.path != selected.path
-            let replaced = previous[selected.id]?.fileIdentity != selected.fileIdentity
-                || selected.stats.fileBytes < (previous[selected.id]?.stats.fileBytes ?? 0)
-                || (previous[selected.id]?.fileModifiedNS != selected.fileModifiedNS && previous[selected.id]?.stats.fileBytes == selected.stats.fileBytes)
-            if full || pathChanged || replaced || selection != oldSelection {
+            if full || replaced(selected) || selection != oldSelection {
                 loadTranscript(reset: true)
             } else if previous[selected.id]?.updatedAt != selected.updatedAt || previous[selected.id]?.stats.fileBytes != selected.stats.fileBytes
                 || (previous[selected.id]?.stale == true && !selected.stale) {
@@ -398,12 +412,13 @@ final class SessionStore: ObservableObject {
     func choose(_ id: String?) {
         transcriptError = nil
         pendingSelection = nil
+        leaveTranscript()
         selection = id
         if let id {
             unread[id] = 0
             showDashboard = false
         }
-        loadTranscript(reset: true)
+        loadTranscript(reset: true, resuming: true)
         if let id { onChooseSession?(id) }
     }
 
@@ -560,7 +575,29 @@ final class SessionStore: ObservableObject {
         if let selection { offsets[selection] = nil }
     }
 
-    private func loadTranscript(reset: Bool) {
+    /// Keeps what was read of the conversation shown, unless a longer reading of it is under way.
+    private func leaveTranscript() {
+        guard let id = transcriptID, let offset = offsets[id], longerReading == nil else { return }
+        leftTranscripts.removeAll { $0.id == id }
+        leftTranscripts.append(ReadTranscript(id: id, offset: offset, window: transcriptWindow, start: transcriptStart,
+                                              messages: messages, activity: transcriptActivity))
+        if leftTranscripts.count > 5 { leftTranscripts.removeFirst() }
+    }
+
+    private func resumeTranscript(_ id: String) {
+        guard let index = leftTranscripts.firstIndex(where: { $0.id == id }) else { return }
+        let left = leftTranscripts.remove(at: index)
+        transcriptID = id
+        offsets[id] = left.offset
+        transcriptWindow = left.window
+        transcriptStart = left.start
+        transcriptActivity = left.activity
+        messages = left.messages
+        activity = left.activity.events
+        publish(\.hasEarlierMessages, left.start > 0)
+    }
+
+    private func loadTranscript(reset: Bool, resuming: Bool = false) {
         guard browserVisible else { return }
         guard let session = selected else {
             transcriptGeneration &+= 1
@@ -571,6 +608,7 @@ final class SessionStore: ObservableObject {
         if reset {
             clearTranscript()
             restartTranscript()
+            if resuming { resumeTranscript(session.id) }
         }
         if isLoadingTranscript {
             transcriptReloadPending = true
@@ -622,6 +660,7 @@ final class SessionStore: ObservableObject {
                         self.activityRevision += 1
                     }
                     self.offsets[sessionID] = chunk.nextOffset
+                    self.transcriptID = sessionID
                     self.unread[sessionID] = 0
                     if hasMore { self.transcriptReloadPending = true }
                     else {
@@ -644,6 +683,7 @@ final class SessionStore: ObservableObject {
     private func clearTranscript() {
         transcriptWindow = transcriptQuery.isEmpty ? Self.transcriptTail : .max
         longerReading = nil
+        transcriptID = nil
         publish(\.hasEarlierMessages, false)
         messages = []
         transcriptActivity = TimelineBuilder()

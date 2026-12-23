@@ -146,6 +146,48 @@ import SwiftUI
             window.orderOut(nil)
             store.stop()
         }
+        // Going back to a conversation shows it at once, then what was added since. One rewritten meanwhile is read again.
+        do {
+            let store = SessionStore(startProviders: false, defaults: defaults)
+            func write(_ id: String, turns: Range<Int>) throws {
+                lines = Data()
+                for turn in turns { try addTurn(turn, padding: 10) }
+                try lines.write(to: scratch.appendingPathComponent(id + ".jsonl"), options: .atomic)
+            }
+            func publish(identity: String = "1") throws {
+                let rows = try ["x", "y"].map { id -> [String: Any] in
+                    let file = scratch.appendingPathComponent(id + ".jsonl"), bytes = try Data(contentsOf: file).count
+                    return ["session_id": id, "root_session_id": id, "thread_source": "user", "transcript_path": file.path, "cwd": scratch.path,
+                            "title": id, "status": "CLOSED", "liveness": "CLOSED", "last_activity": 1791384000 + bytes, "started_at": 1791384000,
+                            "file_bytes": bytes, "file_identity": id + identity]
+                }
+                store.applyProvider(try ProviderSnapshot.decode(JSONSerialization.data(withJSONObject: ["version": 1, "provider": "claude",
+                    "health": "ok", "sessions": rows, "active_subagents": []]), source: .claude), baseline: true)
+            }
+            func load() {
+                let deadline = Date().addingTimeInterval(20)
+                repeat { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) } while Date() < deadline && store.isLoadingTranscript
+            }
+            try write("x", turns: 0..<40); try write("y", turns: 40..<80); try publish()
+            store.setBrowserVisible(true)
+            store.choose("claude:x"); load()
+            store.choose("claude:y"); load()
+            check(store.messages.first?.text == "Question 40", "another conversation replaces the one shown")
+            try write("x", turns: 0..<41); try publish()
+            store.choose("claude:x")
+            check(store.messages.count == 80 && store.activity.count == 120, "going back to a conversation shows it at once")
+            load()
+            check(store.messages.count == 82 && store.messages.last?.text.hasPrefix("Answer 40") == true && store.activity.count == 123,
+                  "going back to a conversation adds what is new")
+            store.setBrowserVisible(false)
+            check(store.messages.isEmpty, "a hidden conversation is cleared")
+            try write("x", turns: 100..<145); try publish(identity: "2")
+            store.setBrowserVisible(true)
+            check(store.messages.isEmpty, "a rewritten conversation isn't shown as it was")
+            load()
+            check(store.messages.count == 90 && store.messages.first?.text == "Question 100", "a rewritten conversation is read again")
+            store.stop()
+        }
         print("Transcript position checks: \(failures) failures")
         if failures > 0 { exit(1) }
     }
