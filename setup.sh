@@ -279,7 +279,9 @@ report_stuck_processes() {
   command -v sample >/dev/null 2>&1 || return 0
   sample_file="$(mktemp "${TMPDIR:-/tmp}/setup-test-hang.XXXXXX")" || return 0
   for pid in $(process_tree "$root"); do
-    sample "$pid" 1 >>"$sample_file" 2>&1 || true
+    # sample itself can hang, and must not take the whole run with it.
+    perl -e 'alarm 10; exec @ARGV' sample "$pid" 1 >>"$sample_file" 2>&1 ||
+      printf 'No stack sample of process %s\n' "$pid" >>"$sample_file"
   done
   printf 'Stack samples: %s\n' "$sample_file"
 }
