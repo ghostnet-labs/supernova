@@ -498,8 +498,11 @@ def consume_claude(summary, record, offset, prompt):
             + cached
         )
         output = int(usage.get("output_tokens") or 0)
-        summary["usage"][message.get("id") or uuid] = (inputs + output, cached, output)
+        # A later record for the same message replaces its counts, so add only the difference.
+        key = message.get("id") or uuid
+        counts = (inputs + output, cached, output)
+        before = summary["usage"].get(key, (0, 0, 0))
+        summary["usage"][key] = counts
         summary["context"] = inputs
-        summary["tokens"], summary["tokens_cached"], summary["tokens_output"] = map(
-            sum, zip(*summary["usage"].values())
-        )
+        for name, new, old in zip(("tokens", "tokens_cached", "tokens_output"), counts, before):
+            summary[name] = (summary[name] or 0) + new - old
