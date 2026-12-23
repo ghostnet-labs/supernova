@@ -7,7 +7,10 @@
 # `git config --global gh-account.OWNER.login ACCOUNT` and `git identity --refresh`.
 set -u -o pipefail
 
-self="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/gh"
+# This runs before every gh command, so it starts as few other programs as it can.
+self="${BASH_SOURCE[0]}"
+[[ "$self" == */* ]] || self="./$self"
+self="$(cd -- "${self%/*}/" && pwd)/gh"
 hosts="${GH_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/gh}/hosts.yml"
 
 real_gh() {
@@ -20,14 +23,31 @@ real_gh() {
   return 1
 }
 
-# The accounts signed in to github.com, or with "user", only the active one.
-accounts() {
-  awk -v want="${1:-users}" '
-    /^[^ ]/ { github = ($1 == "github.com:"); next }
-    !github { next }
-    /^    [^ ]/ { users = ($1 == "users:"); if (want == "user" && $1 == "user:") print $2; next }
-    want == "users" && users && /^        [^ ]/ { sub(/:.*/, "", $1); print $1 }
-  ' "$hosts" 2>/dev/null
+# The accounts signed in to github.com, one per line, and the active one.
+logins="" login_count=0 active=""
+read_accounts() {
+  local line host="" section=""
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    case "$line" in
+      '        '[!\ ]*)
+        [[ "$host $section" == 'github.com: users:' ]] || continue
+        line="${line#        }"
+        logins+="${line%%:*}"$'\n'
+        login_count=$((login_count + 1))
+        ;;
+      '    '[!\ ]*)
+        section="${line#    }"
+        [[ "$host $section" != 'github.com: user: '* ]] || active="${section#user: }"
+        ;;
+      [!\ ]*) host="$line" section="" ;;
+    esac
+  done
+}
+[[ ! -r "$hosts" ]] || read_accounts <"$hosts"
+
+# Print $1 in lower case. The Bash that comes with macOS has no ${1,,}.
+lower() {
+  if [[ "$1" == *[[:upper:]]* ]]; then tr '[:upper:]' '[:lower:]' <<<"$1"; else printf '%s\n' "$1"; fi
 }
 
 # Print OWNER/REPO in lower case for a github.com address or OWNER/REPO.
@@ -39,7 +59,7 @@ repository() {
   esac
   name="${name%.git}"
   [[ "$name" =~ ^([A-Za-z0-9_-]+/[A-Za-z0-9._-]+) ]] || return 1
-  printf '%s\n' "${BASH_REMATCH[1]}" | tr '[:upper:]' '[:lower:]'
+  lower "${BASH_REMATCH[1]}"
 }
 
 # The repository a gh command is about: one it names, else the checkout's.
@@ -64,27 +84,29 @@ repository_at_hand() {
 account_for() {
   local owner="${1%%/*}" login access writers=() readers=()
   git config --global "gh-account.$owner.login" && return 0
-  for login in $(accounts); do
-    [[ "$(tr '[:upper:]' '[:lower:]' <<<"$login")" != "$owner" ]] || { printf '%s\n' "$login"; return 0; }
+  for login in $logins; do
+    [[ "$(lower "$login")" != "$owner" ]] || { printf '%s\n' "$login"; return 0; }
   done
-  for login in $(accounts); do
+  for login in $logins; do
     access="$(GH_TOKEN="$(token_of "$login")" "$gh" api "repos/$1" --jq .permissions.push 2>/dev/null)" || continue
     readers+=("$login")
     [[ "$access" != true ]] || writers+=("$login")
   done
   if ((${#writers[@]} == 1)); then login="${writers[0]}"
-  elif ((${#readers[@]} == 1)) && [[ "$(accounts | wc -l)" -ge 2 ]]; then login="${readers[0]}"
+  elif ((${#readers[@]} == 1 && login_count >= 2)); then login="${readers[0]}"
   else return 1; fi
   git config --global "gh-account.$owner.login" "$login"
   refresh_identity
   printf '%s\n' "$login"
 }
 
+print_active() { [[ -z "$active" ]] || printf '%s\n' "$active"; }
+
 # The account for repository or address $1, else the active one.
 account_or_active() {
   local name
-  if [[ "$(accounts | wc -l)" -ge 2 ]] && name="$(repository "$1")" && account_for "$name"; then return 0; fi
-  accounts user
+  if ((login_count >= 2)) && name="$(repository "$1")" && account_for "$name"; then return 0; fi
+  print_active
 }
 
 # The email of commits follows the account.
@@ -103,7 +125,7 @@ credential() {
     token="$(token_of "$username")" || return 1
   else
     username="$(account_or_active "$path")"
-    token="$(token_of "$username")" || { username="$(accounts user)"; token="$(token_of "$username")"; } || return 1
+    token="$(token_of "$username")" || { username="$active"; token="$(token_of "$username")"; } || return 1
   fi
   printf 'protocol=https\nhost=%s\nusername=%s\npassword=%s\n' "$host" "$username" "$token"
 }
@@ -119,7 +141,7 @@ git_is_ready() {
     case "$(git_helper_for "$host")" in
       "$git_helper") ;;
       '!'*'gh auth git-credential') return 1 ;;
-      '') [[ "$host" != github.com || "$(accounts | wc -l)" -lt 2 ]] || return 1 ;;
+      '') [[ "$host" != github.com || login_count -lt 2 ]] || return 1 ;;
     esac
   done
 }
@@ -137,12 +159,12 @@ use_for_git() {
   done
 }
 
-git_helper="!$(printf '%q' "$self") auth git-credential"
+printf -v git_helper '!%q auth git-credential' "$self"
 
 # For setup.sh, bootstrap.sh, supernova-update and git-identity.
 case "${1:-}" in
-  --accounts) accounts; exit ;;
-  --active-account) accounts user; exit ;;
+  --accounts) printf '%s' "$logins"; exit ;;
+  --active-account) print_active; exit ;;
   --git-is-ready) git_is_ready; exit ;;
 esac
 
@@ -163,9 +185,9 @@ case "${1:-} ${2:-}" in
     ;;
   'auth '*) ;;
   *)
-    if [[ -z "${GH_TOKEN:-}${GITHUB_TOKEN:-}" && "${GH_HOST:-github.com}" == github.com && "$(accounts | wc -l)" -ge 2 ]] &&
+    if [[ -z "${GH_TOKEN:-}${GITHUB_TOKEN:-}" && "${GH_HOST:-github.com}" == github.com && login_count -ge 2 ]] &&
       name="$(repository_at_hand "$@")" && account="$(account_for "$name")" &&
-      [[ "$account" != "$(accounts user)" ]] && token="$(token_of "$account")"; then
+      [[ "$account" != "$active" ]] && token="$(token_of "$account")"; then
       export GH_TOKEN="$token"
     fi
     ;;
