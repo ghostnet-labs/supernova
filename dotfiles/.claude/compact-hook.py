@@ -9,6 +9,7 @@ it never fails the hook.
 
 import argparse
 import json
+import mmap
 import subprocess
 import sys
 from collections import Counter
@@ -36,12 +37,23 @@ def project_root(cwd):
     return None
 
 
+def lines_from_end(path):
+    """Yield a file's lines, last first, without reading the rest: transcripts reach hundreds of MB."""
+    if not path.stat().st_size:
+        return
+    with path.open("rb") as file, mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ) as data:
+        end = len(data)
+        while end > 0:
+            start = data.rfind(b"\n", 0, end - 1) + 1
+            yield data[start:end].decode(errors="replace")
+            end = start
+
+
 def last_task_list(transcript):
     """Return the session's last full task list as markdown lines."""
     if not transcript or not Path(transcript).is_file():
         return []
-    lines = Path(transcript).read_text(errors="replace").splitlines()
-    for line in reversed(lines):
+    for line in lines_from_end(Path(transcript)):
         if not any(tool in line for tool in TASK_TOOLS):
             continue
         content = (json.loads(line).get("message") or {}).get("content")
