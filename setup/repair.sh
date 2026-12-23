@@ -233,6 +233,7 @@ run_spinner() {
     return 1
   fi
 
+  setup_progress now "$msg"
   setup_status_start "$msg" "$ACTIVE_OUTPUT_FILE"
   # Run the command in the background, redirecting output
   "$@" >>"$ACTIVE_OUTPUT_FILE" 2>&1 &
