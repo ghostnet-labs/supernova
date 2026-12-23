@@ -429,7 +429,7 @@ final class ClaudeUsageLog: @unchecked Sendable {
         var history = savedHistory()
         var changed = false
         // A day's count only grows, so a smaller one means its transcripts are gone.
-        for (day, tokens) in transcriptTokensByDay() where tokens > history[day] ?? 0 {
+        for (day, tokens) in transcriptTokensByDay(since: countedBefore(history)) where tokens > history[day] ?? 0 {
             history[day] = tokens
             changed = true
         }
@@ -456,15 +456,23 @@ final class ClaudeUsageLog: @unchecked Sendable {
                            streakDays: streak, scannedAt: now)
     }
 
+    // A transcript untouched since the day before the last save holds only days that save already counted.
+    // The extra day covers a changed time zone.
+    private func countedBefore(_ history: [String: Int]) -> Date {
+        guard !history.isEmpty, let saved = try? historyURL.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+        else { return .distantPast }
+        return Calendar.current.startOfDay(for: saved.addingTimeInterval(-86_400))
+    }
+
     // Reads only what was added to the transcripts since the last scan.
-    private func transcriptTokensByDay() -> [String: Int] {
+    private func transcriptTokensByDay(since start: Date) -> [String: Int] {
         let keys: Set<URLResourceKey> = [.contentModificationDateKey, .fileSizeKey, .isRegularFileKey]
         guard let files = FileManager.default.enumerator(at: root, includingPropertiesForKeys: Array(keys)) else { return [:] }
         var scanned: [URL: FileTotals] = [:]
         var responses: [String: Response] = [:]
         for case let url as URL in files where url.pathExtension == "jsonl" {
             guard let values = try? url.resourceValues(forKeys: keys), values.isRegularFile == true,
-                  let modified = values.contentModificationDate else { continue }
+                  let modified = values.contentModificationDate, modified >= start else { continue }
             let size = values.fileSize ?? 0
             let totals = cache[url].flatMap { $0.modified == modified && $0.size == size ? $0 : nil }
                 ?? read(url, modified: modified, size: size, previous: cache[url])

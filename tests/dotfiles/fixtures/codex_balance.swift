@@ -157,6 +157,13 @@ import Foundation
         check(log.scan()?.recentDays.last?.tokens == 315, "added responses count once, with the last copy winning")
         try (0..<9).map { response("new\($0)", 40) }.joined(separator: "\n").write(to: growing, atomically: true, encoding: .utf8)
         check(log.scan()?.recentDays.last?.tokens == 1000, "a replaced transcript is counted from its start")
+        // Last touched three days ago, so the saved days already cover it.
+        let idle = projects.appendingPathComponent("demo/idle.jsonl")
+        try response("idle", 40, at: Date().addingTimeInterval(-3 * 86_400)).write(to: idle, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(-3 * 86_400)], ofItemAtPath: idle.path)
+        func idleDay(_ url: URL) -> Int? { ClaudeUsageLog(root: projects, historyURL: url, statsURL: stats).scan()?.recentDays.dropLast(3).last?.tokens }
+        check(idleDay(history) == 0, "a transcript older than the saved days is not read again")
+        check(idleDay(scratch.appendingPathComponent("support/none.json")) == 100, "with no saved days, every transcript is read")
         try FileManager.default.removeItem(at: projects)
         let saved = ClaudeUsageLog(root: projects, historyURL: history, statsURL: stats).scan()
         check(saved?.recentDays.last?.tokens == 1000 && saved?.monthTokens == month + 835,
