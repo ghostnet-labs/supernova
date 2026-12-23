@@ -208,6 +208,8 @@ struct FolderStatus {
     var git: GitStatus
     /// Ignored paths, leaving out caches a build or test run recreates.
     var ignored: [String] = []
+    /// Its branch follows a remote branch that still exists; git counts ahead and behind only then.
+    var hasUpstream = false
     var dirty: Bool { git.staged + git.unstaged + git.untracked + git.conflicted > 0 }
 
     static let caches: Set<String> = ["__pycache__", ".pytest_cache", ".ruff_cache", ".mypy_cache", ".venv", "node_modules", ".DS_Store"]
@@ -215,6 +217,7 @@ struct FolderStatus {
 
     init(porcelain: String) {
         git = GitStatus(porcelain: porcelain)
+        hasUpstream = porcelain.contains("\n# branch.ab ")
         for line in porcelain.split(separator: "\n") where line.hasPrefix("! ") {
             let path = String(line.dropFirst(2))
             let cache = path.split(separator: "/").contains { Self.caches.contains(String($0)) }
@@ -250,9 +253,11 @@ enum WorktreeScanner {
 
     static func scan(projectRoot: String = WorktreeScanner.projectRoot, additionalPaths: [String] = [],
                      sessions suppliedSessions: [AgentSession]? = nil,
-                     running suppliedProcesses: [(folder: String, process: AgentProcess)]? = nil, includeRoot: Bool = true) async
+                     running suppliedProcesses: [(folder: String, process: AgentProcess)]? = nil, includeRoot: Bool = true,
+                     cache: RepositoryCache? = nil) async
         -> (records: [WorktreeRecord], branches: [String: [BranchRecord]]) {
         let fm = FileManager.default
+        cache?.begin()
         let sessions = suppliedSessions ?? AgentSessions.load()
         let running = suppliedProcesses ?? agentFolders()
         let repos = includeRoot ? ((try? fm.contentsOfDirectory(atPath: projectRoot)) ?? []) : []
@@ -264,16 +269,22 @@ enum WorktreeScanner {
             var isDir: ObjCBool = false
             return fm.fileExists(atPath: path, isDirectory: &isDir) && isDir.boolValue
         }
-        let commonDirs = concurrently(folders) { try? GitTool.run(["-C", $0, "rev-parse", "--path-format=absolute", "--git-common-dir"]) }
-        // Linked worktrees share their repository's common Git dir; list each repository once.
-        let repositories = zip(folders, commonDirs).compactMap { path, commonDir -> (path: String, common: String)? in
-            guard let common = commonDir.map(canonical), seenRepositories.insert(common).inserted else { return nil }
-            return (path, common)
+        let commonDirs = concurrently(folders) { folder in
+            cache?.commonDir(folder)
+                ?? (try? GitTool.run(["-C", folder, "rev-parse", "--path-format=absolute", "--git-common-dir"])).map(canonical) ?? ""
         }
-        let listings = concurrently(repositories) { try? GitTool.run(["-C", $0.path, "worktree", "list", "--porcelain"]) }
-        var roots: [(repo: String, root: String)] = []
+        // Linked worktrees share their repository's common Git dir; list each repository once.
+        let repositories = zip(folders, commonDirs).filter { !$1.isEmpty && seenRepositories.insert($1).inserted }
+            .map { (path: $0, common: $1, kept: cache?.repository($1)) }
+        let listings = concurrently(repositories) { $0.kept == nil ? try? GitTool.run(["-C", $0.path, "worktree", "list", "--porcelain"]) : nil }
+        var known: [String: RepositoryCache.Repository] = [:]
+        var roots: [(repo: String, common: String, root: String)] = []
         var worktrees: [(block: [String], path: String, root: String)] = []
         for (repository, listing) in zip(repositories, listings) {
+            if let kept = repository.kept {
+                known[repository.common] = kept
+                seenPaths.formUnion(kept.records.map(\.path))
+            }
             guard let listing else { continue }
             // Git always lists the main worktree first.
             var primary: String?
@@ -286,22 +297,24 @@ enum WorktreeScanner {
                 primary = primary ?? path
                 worktrees.append((block, path, primary ?? path))
             }
-            roots.append((repository.path, primary ?? repository.path))
+            roots.append((repository.path, repository.common, primary ?? repository.path))
         }
-        let inspected = concurrently(worktrees) { inspect($0.block, path: $0.path, root: $0.root, sessions: sessions, running: running) }
-        let stashed = Set(inspected.filter { $0.1 > 0 }.map(\.0.repositoryRoot))
-        let locals = concurrently(roots) { repo, root in
-            let stashes = stashed.contains(root) ? stashCounts(repo) : [:]
-            return (stashes: stashes, branches: localBranches(repo, root: root, stashes: stashes))
+        let inspected = Dictionary(grouping: concurrently(worktrees) { inspect($0.block, path: $0.path, root: $0.root) }, by: \.0.repositoryRoot)
+        let scanned = concurrently(roots) { repo, _, root in
+            let found = inspected[root] ?? []
+            let stashes = found.contains { $0.1 > 0 } ? stashCounts(repo) : [:]
+            let locals = localBranches(repo, root: root, stashes: stashes)
+            return RepositoryCache.Repository(root: root, records: found.map { record, _ in
+                var record = record
+                record.upstream = locals.upstreams[record.branch] ?? ""
+                record.stashes = stashes[record.branch] ?? 0
+                return record
+            }, branches: locals.withoutWorktrees)
         }
-        let byRoot = Dictionary(zip(roots.map(\.root), locals), uniquingKeysWith: { _, last in last })
-        let branches = byRoot.mapValues(\.branches.withoutWorktrees)
-        let records = inspected.map { record, _ in
-            var record = record
-            record.upstream = byRoot[record.repositoryRoot]?.branches.upstreams[record.branch] ?? ""
-            record.stashes = byRoot[record.repositoryRoot]?.stashes[record.branch] ?? 0
-            return record
-        }
+        for (repository, scan) in zip(roots, scanned) { known[repository.common] = scan }
+        cache?.finish(projectRoot: canonical(projectRoot), commonDirs: Dictionary(uniqueKeysWithValues: zip(folders, commonDirs)), repositories: known)
+        let branches = Dictionary(known.values.map { ($0.root, $0.branches) }, uniquingKeysWith: { _, last in last })
+        let records = attaching(sessions, running, to: known.values.flatMap(\.records))
         // Grouped by repository: primary first, then worktrees with live agents, then by path.
         let sorted = records.sorted {
             if $0.repositoryRoot != $1.repositoryRoot { return ($0.repository, $0.repositoryRoot) < ($1.repository, $1.repositoryRoot) }
@@ -310,6 +323,20 @@ enum WorktreeScanner {
             return $0.path < $1.path
         }
         return (sorted, branches)
+    }
+
+    /// The records with the live sessions and agent processes working inside each one's folder.
+    private static func attaching(_ sessions: [AgentSession], _ running: [(folder: String, process: AgentProcess)],
+                                  to records: [WorktreeRecord]) -> [WorktreeRecord] {
+        let sessions = sessions.filter { $0.cwd.hasPrefix("/") }.map { (folder: canonical($0.cwd), session: $0) }
+        let running = running.filter { $0.folder.hasPrefix("/") }.map { (folder: canonical($0.folder), process: $0.process) }
+        return records.map { record in
+            func inside(_ folder: String) -> Bool { folder == record.path || folder.hasPrefix(record.path + "/") }
+            var record = record
+            record.sessions = sessions.filter { inside($0.folder) }.map(\.session)
+            record.agentProcesses = running.filter { inside($0.folder) }.map(\.process)
+            return record
+        }
     }
 
     /// The result of each call in order, running as many at once as the Mac has cores.
@@ -338,29 +365,22 @@ enum WorktreeScanner {
     }
 
     /// One worktree's record from its `git worktree list --porcelain` block, and how many stashes its repository has.
-    private static func inspect(_ block: [String], path: String, root: String, sessions: [AgentSession],
-                                running: [(folder: String, process: AgentProcess)]) -> (WorktreeRecord, Int) {
+    private static func inspect(_ block: [String], path: String, root: String) -> (WorktreeRecord, Int) {
         let head = block.first(where: { $0.hasPrefix("HEAD ") }).map { String($0.dropFirst(5)) } ?? "-"
         let branchRef = block.first(where: { $0.hasPrefix("branch ") }).map { String($0.dropFirst(7)) } ?? "detached"
         let locked = block.contains { $0 == "locked" || $0.hasPrefix("locked ") }
         let missing = block.contains { $0.hasPrefix("prunable") } || !FileManager.default.fileExists(atPath: path)
         // A status that fails counts as dirty, so the worktree stays protected.
         let folder = FolderStatus.load(path)
-        let counts = aheadBehind(path)
-        func inside(_ cwd: String) -> Bool {
-            guard cwd.hasPrefix("/") else { return false }
-            let directory = canonical(cwd)
-            return directory == path || directory.hasPrefix(path + "/")
-        }
         let record = WorktreeRecord(repository: URL(fileURLWithPath: root).lastPathComponent, repositoryRoot: root, path: path,
                                     branch: branchRef.replacingOccurrences(of: "refs/heads/", with: ""), head: head,
-                                    dirty: folder?.dirty ?? true, ahead: counts?.0 ?? 0, behind: counts?.1 ?? 0, hasUpstream: counts != nil,
+                                    dirty: folder?.dirty ?? true, ahead: folder?.git.ahead ?? 0, behind: folder?.git.behind ?? 0,
+                                    hasUpstream: folder?.hasUpstream ?? false,
                                     locked: locked,
                                     staged: folder?.git.staged ?? 0, unstaged: folder?.git.unstaged ?? 0,
                                     untracked: folder?.git.untracked ?? 0, conflicted: folder?.git.conflicted ?? 0,
                                     missing: missing, unreadable: folder == nil && !missing, ignoredFiles: folder?.ignored ?? [],
-                                    unbranched: branchRef == "detached" && !onSomeRef(root, head), sessions: sessions.filter { inside($0.cwd) },
-                                    agentProcesses: running.filter { inside($0.folder) }.map(\.process))
+                                    unbranched: branchRef == "detached" && !onSomeRef(root, head), sessions: [], agentProcesses: [])
         return (record, folder?.git.stashes ?? 0)
     }
 
@@ -377,7 +397,7 @@ enum WorktreeScanner {
     static func current(_ record: WorktreeRecord) -> WorktreeRecord? {
         guard let porcelain = try? GitTool.run(["-C", record.repositoryRoot, "worktree", "list", "--porcelain"]),
               let block = worktreeBlocks(porcelain).first(where: { blockPath($0) == record.path }) else { return nil }
-        var current = inspect(block, path: record.path, root: record.repositoryRoot, sessions: record.sessions, running: agentFolders()).0
+        var current = attaching(record.sessions, agentFolders(), to: [inspect(block, path: record.path, root: record.repositoryRoot).0])[0]
         current.agentStateKnown = record.agentStateKnown
         current.stashes = record.stashes
         return current
@@ -437,14 +457,6 @@ enum WorktreeScanner {
             if let branch = subject?.split(separator: ":", maxSplits: 1).first { counts[String(branch), default: 0] += 1 }
         }
         return counts
-    }
-
-    /// Returns nil when the branch has no upstream.
-    private static func aheadBehind(_ path: String) -> (Int, Int)? {
-        guard let text = try? GitTool.run(["-C", path, "rev-list", "--left-right", "--count", "@{upstream}...HEAD"]) else { return nil }
-        let parts = text.split { $0.isWhitespace }.compactMap { Int($0) }
-        guard parts.count == 2 else { return nil }
-        return (parts[1], parts[0])
     }
 
     /// How long each session list may take before the scan goes on without it.
@@ -727,10 +739,13 @@ final class WorktreeModel: ObservableObject {
     @Published private(set) var pulls: [String: [PullRequestInfo]] = [:]
     @Published private(set) var pullsError: String?
     @Published private(set) var loadingPulls = false
+    private var scanning = false
     private var refreshAgain = false
     private let lookupPulls: @Sendable ([PullRequestQuery]) async -> PullRequestLookup
     private var pullsGeneration = 0
     private var pullsTask: Task<Void, Never>?
+    /// What a supplied `scan` may reuse; every action here forgets it.
+    let cache = RepositoryCache()
     var scan: (() async -> (records: [WorktreeRecord], branches: [String: [BranchRecord]]))?
     var validateWorktrees: (([WorktreeRecord], Bool) async throws -> [WorktreeRecord])?
     var continueWork: ((WorktreeRecord) -> Void)?
@@ -782,17 +797,22 @@ final class WorktreeModel: ObservableObject {
         if autoRefresh { refresh() }
     }
 
-    func refresh() {
-        guard !loading else { refreshAgain = true; return }
-        loading = true
+    /// `quietly` leaves the spinner off, for refreshes nobody asked for.
+    func refresh(quietly: Bool = false) {
+        if !quietly, !loading { loading = true }
+        guard !scanning else { refreshAgain = true; return }
+        scanning = true
         Task {
-            if let scan { (records, branches) = await scan() }
-            else { (records, branches) = await WorktreeScanner.scan() }
+            let found = if let scan { await scan() } else { await WorktreeScanner.scan() }
+            // Every assignment redraws the window, so an unchanged result leaves it alone.
+            if records != found.records { records = found.records }
+            if branches != found.branches { branches = found.branches }
             // Drop selections for worktrees, branches, and pull requests that no longer exist.
-            selection.formIntersection(selectableIDs)
-            loading = false
+            if !selection.isSubset(of: selectableIDs) { selection.formIntersection(selectableIDs) }
+            scanning = false
+            if loading, !refreshAgain { loading = false }
             onScan?()
-            if refreshAgain { refreshAgain = false; refresh() } else { lookUpPulls() }
+            if refreshAgain { refreshAgain = false; refresh(quietly: true) } else { lookUpPulls() }
         }
     }
 
@@ -869,7 +889,10 @@ final class WorktreeModel: ObservableObject {
         let work: @Sendable () throws -> String
     }
 
-    func refreshAll() { lastPullRefresh = .distantPast; refresh() }
+    func refreshAll() { lastPullRefresh = .distantPast; rescan() }
+
+    /// Refreshes without anything the last scan learned.
+    func rescan() { cache.forgetAll(); refresh() }
 
     /// Runs one batch of Git jobs off the main thread, then rescans once; rejects overlapping batches.
     func perform(_ jobs: [Job]) {
@@ -886,7 +909,7 @@ final class WorktreeModel: ObservableObject {
             }
             notice = messages.isEmpty ? nil : messages.joined(separator: " · ")
             errorMessage = failures.isEmpty ? nil : failures.joined(separator: "\n")
-            refresh()
+            rescan()
         }
     }
 }

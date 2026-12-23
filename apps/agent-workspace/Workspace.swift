@@ -31,6 +31,8 @@ final class WorkspaceModel: ObservableObject {
     private var sessionProjects: Set<String> = []
     private var linkedPaths: [String: String] = [:]
     private var lastScan = Date.distantPast
+    private var lastFullScan = Date()
+    private var changeRefresh: Task<Void, Never>?
     var scrollPositions: [String: CGPoint] = [:]
 
     static var projectRoot: String {
@@ -46,11 +48,11 @@ final class WorkspaceModel: ObservableObject {
         expandedRepositories = Set(defaults.stringArray(forKey: "Workspace.expandedRepositories") ?? [])
         sessions.acceptedSchemes = ["agent-workspace"]
         sessions.onChooseSession = { [weak self] id in self?.navigate(WorkspacePage(kind: .conversation, key: id)) }
-        worktrees.pullRefreshInterval = 60
+        worktrees.pullRefreshInterval = 55
         worktrees.scan = { [weak self] in
             guard let self else { return ([], [:]) }
             return await WorktreeScanner.scan(projectRoot: Self.projectRoot,
-                additionalPaths: Array(self.sessionProjects), sessions: self.agentSessions, running: [])
+                additionalPaths: Array(self.sessionProjects), sessions: self.agentSessions, running: [], cache: self.worktrees.cache)
         }
         worktrees.onScan = { [weak self] in
             guard let self else { return }
@@ -91,7 +93,7 @@ final class WorkspaceModel: ObservableObject {
                 let changed = paths != self.sessionProjects
                 self.sessionProjects = paths
                 self.updateAssociations()
-                if start && changed { self.worktrees.refresh() }
+                if start && changed { self.worktrees.refresh(quietly: true) }
                 self.validateRestoredPage()
             }.store(in: &subscriptions)
         sessions.$showDashboard.dropFirst().removeDuplicates().sink { [weak self] show in
@@ -99,11 +101,24 @@ final class WorkspaceModel: ObservableObject {
             else if self?.page.kind == .dashboard { self?.back() }
         }.store(in: &subscriptions)
         if start {
+            worktrees.cache.onChange = { [weak self] in Task { @MainActor in self?.refreshAfterChange() } }
             worktrees.refresh()
-            Timer.publish(every: 10, on: .main, in: .common).autoconnect().sink { [weak self] _ in
+            // Keeps pull requests current, and rereads every repository now and then in case a change went unreported.
+            Timer.publish(every: 60, on: .main, in: .common).autoconnect().sink { [weak self] _ in
                 guard let self, self.worktrees.busy.isEmpty else { return }
-                if self.visible || Date().timeIntervalSince(self.lastScan) >= 60 { self.worktrees.refresh() }
+                if Date().timeIntervalSince(self.lastFullScan) >= 600 { self.lastFullScan = Date(); self.worktrees.cache.forgetAll() }
+                self.worktrees.refresh(quietly: true)
             }.store(in: &subscriptions)
+        }
+    }
+
+    /// Shows a change right away, but at most every few seconds while an agent works. A hidden window waits for the timer.
+    private func refreshAfterChange() {
+        guard visible, changeRefresh == nil else { return }
+        changeRefresh = Task {
+            try? await Task.sleep(for: .seconds(max(0, 5 - Date().timeIntervalSince(lastScan))))
+            changeRefresh = nil
+            if worktrees.busy.isEmpty { worktrees.refresh(quietly: true) }
         }
     }
 
@@ -223,7 +238,7 @@ final class WorkspaceModel: ObservableObject {
     func setVisible(_ value: Bool) {
         visible = value
         sessions.setBrowserVisible(value && page.kind == .conversation)
-        if value { worktrees.refresh() }
+        if value { worktrees.refresh(quietly: true) }
     }
     func showDiff(_ source: DiffSource) {
         differences[source.id] = source
