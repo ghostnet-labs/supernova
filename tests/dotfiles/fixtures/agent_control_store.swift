@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import Foundation
 
 @main struct StoreChecks {
@@ -62,6 +63,14 @@ import Foundation
         store.applyProvider(try snapshot("IDLE"), baseline: false)
         store.applyProvider(try snapshot("IDLE"), baseline: false)
         check(notifications.count == 4, "busy to idle finishes once")
+        var redraws = 0
+        let watching = store.objectWillChange.sink { redraws += 1 }
+        store.applyProvider(try snapshot("IDLE"), baseline: false)
+        check(redraws == 0, "an unchanged refresh must not redraw the window: \(redraws)")
+        store.applyProvider(try snapshot("BUSY"), baseline: false)
+        check(redraws > 0, "a changed session still redraws")
+        store.applyProvider(try snapshot("IDLE"), baseline: false)
+        watching.cancel()
         check(!store.sessions.first { $0.id == "root" }!.lifecycle.isAttention, "idle does not need attention")
         check(store.selection == "claude:root", "reordering preserves selection")
         store.handleDeepLink(URL(string: "agent-control-center://session/root")!)

@@ -29,7 +29,7 @@ struct CompactSessionDetails: View {
             HStack(spacing: 4) {
                 if pinned { Image(systemName: "pin.fill").font(AppFont.caption2).foregroundStyle(.secondary).help("Pinned") }
                 SessionTitle(title: session.title, status: session.lifecycle.rawValue,
-                             elapsed: session.isLive ? StatusPill.elapsed(since: session.lifecycleStartedAt) : "")
+                             since: session.isLive ? session.lifecycleStartedAt : nil)
             }
             if session.isRemote {
                 Label(session.sshHost, systemImage: "network").font(AppFont.caption).foregroundStyle(.secondary)
@@ -70,7 +70,7 @@ struct CompactAgentTree: View {
                                         Text(child.requestLine).font(AppFont.caption).foregroundStyle(.secondary).lineLimit(1)
                                     }
                                     Spacer(minLength: 8)
-                                    StatusPill(status: child.lifecycle.rawValue, elapsed: StatusPill.elapsed(since: child.lifecycleStartedAt), compact: true)
+                                    StatusPill(status: child.lifecycle.rawValue, since: child.lifecycleStartedAt, compact: true)
                                 }.padding(.horizontal, 8).padding(.vertical, 5).contentShape(Rectangle())
                             }.buttonStyle(.plain)
                         }

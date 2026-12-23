@@ -125,10 +125,7 @@ struct AgentRow: View {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(session.title).font(AppFont.subheadline.weight(.semibold)).lineLimit(1).truncationMode(.tail).help(session.title)
-                    // The status's age keeps counting between refreshes.
-                    TimelineView(.periodic(from: .now, by: 30)) { context in
-                        StatusPill(status: session.status, elapsed: StatusPill.elapsed(since: session.statusSince, until: context.date))
-                    }
+                    StatusPill(status: session.status, since: session.statusSince)
                     if !session.subagents.isEmpty { subagents }
                 }
                 if !session.lastRequest.isEmpty && session.lastRequest != session.title {
