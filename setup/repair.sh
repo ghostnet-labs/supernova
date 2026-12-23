@@ -450,6 +450,22 @@ symlink_setup() {
   done
 }
 
+# Removes links in the home folder to files this repository no longer has.
+remove_leftover_links() {
+  local link
+
+  for link in "$HOME"/.[!.]* "$HOME"/.config/* "$HOME"/.local/bin/*; do
+    setup_is_leftover_link "$link" "$DOTFILE_DIR" || continue
+    if [[ "$DRY_RUN" == true ]]; then
+      dry "Remove the leftover link $link"
+    elif rm -f -- "$link"; then
+      pass "Removed the leftover link $link"
+    else
+      fail "Could not remove $link"
+    fi
+  done
+}
+
 install_homebrew_prerequisites() {
   case "$PLATFORM" in
   macos)
@@ -1500,6 +1516,7 @@ setup_repair_apply() (
   if setup_repair_has_action links "$@"; then
     symlink_setup
     install_configs
+    remove_leftover_links
   fi
   setup_repair_has_action hooks "$@" && configure_git_hooks
   setup_repair_has_action shell "$@" && configure_zsh_shell

@@ -239,6 +239,13 @@ check_stray_links() {
       [[ " ${SETUP_HOME_LINKS[*]} " == *" $name "* ]] && continue
     fi
     target="$(readlink "$link")"
+    if setup_is_leftover_link "$link" "$DOTFILE_DIR"; then
+      SETUP_STATE_ACTION="links"
+      setup_state_warn "~/$name links to a file this repository no longer has"
+      SETUP_STATE_ACTION=""
+      found=1
+      continue
+    fi
     if [[ ! -e "$link" ]]; then
       setup_state_warn "~/$name is a dangling link to $target; remove it if nothing uses it"
       found=1

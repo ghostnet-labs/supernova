@@ -1,0 +1,139 @@
+# The shell prompt. .zshrc points STARSHIP_CONFIG here. The icons need a Nerd Font.
+"$schema" = "https://starship.rs/config-schema.json"
+
+add_newline = true
+
+# Every left module but the first starts with a separator, and every right module
+# but the last (the clock) ends with one, so empty modules leave no gaps.
+format = """
+$os\
+$directory\
+$git_branch\
+$git_commit\
+$git_state\
+$git_status\
+[ ](bg:236)[](fg:236)\
+$fill\
+[](fg:236)[ ](bg:236)\
+$status\
+$cmd_duration\
+$jobs\
+$direnv\
+$python\
+$kubernetes\
+$username\
+$hostname\
+$time
+$character"""
+
+[fill]
+symbol = "─"
+style = "fg:240"
+
+[os]
+disabled = false
+format = "[ $symbol](fg:255 bg:236)"
+
+[os.symbols]
+Macos = " "
+Linux = " "
+Ubuntu = " "
+RockyLinux = " "
+Redhat = " "
+RedHatEnterprise = " "
+
+# Long paths keep the last four folders and shorten the rest to one letter.
+[directory]
+truncation_length = 4
+fish_style_pwd_dir_length = 1
+truncate_to_repo = false
+read_only = " "
+read_only_style = "fg:31 bg:236"
+style = "fg:31 bg:236"
+before_repo_root_style = "fg:31 bg:236"
+repo_root_style = "bold fg:39 bg:236"
+format = "[ ](fg:244 bg:236)[ $read_only]($read_only_style)[$path]($style)"
+repo_root_format = "[ ](fg:244 bg:236)[ $read_only]($read_only_style)[$before_root_path]($before_repo_root_style)[$repo_root]($repo_root_style)[$path]($style)"
+
+[git_branch]
+symbol = "  "
+only_attached = true
+truncation_length = 40
+format = "[  ](fg:244 bg:236)[$symbol$branch](fg:76 bg:236)"
+
+[git_commit]
+only_detached = true
+tag_disabled = false
+tag_symbol = " #"
+commit_hash_length = 8
+format = "[  @](fg:244 bg:236)[$hash$tag](fg:76 bg:236)"
+
+[git_state]
+format = "[ $state( $progress_current/$progress_total)](fg:196 bg:236)"
+
+# Behind, ahead, stashes, conflicts, staged, unstaged, untracked: the order and
+# colors Agent Workspace shows too (apps/lib/SessionPresentation.swift).
+[git_status]
+format = "$ahead_behind$stashed$conflicted$staged$renamed$modified$typechanged$deleted$untracked"
+behind = "[ ⇣$count](fg:76 bg:236)"
+ahead = "[ ⇡$count](fg:76 bg:236)"
+diverged = "[ ⇣$behind_count⇡$ahead_count](fg:76 bg:236)"
+stashed = "[ *$count](fg:76 bg:236)"
+conflicted = "[ ~$count](fg:196 bg:236)"
+staged = "[ +$count](fg:178 bg:236)"
+renamed = "[ »$count](fg:178 bg:236)"
+modified = "[ !$count](fg:178 bg:236)"
+typechanged = "[ !$count](fg:178 bg:236)"
+deleted = "[ -$count](fg:178 bg:236)"
+untracked = "[ ?$count](fg:39 bg:236)"
+
+# A plain failure only turns the prompt sign red; signals and pipes are spelled out.
+[status]
+disabled = false
+pipestatus = true
+pipestatus_separator = "|"
+pipestatus_segment_format = "$status"
+format = "([$signal_name ✘ ](fg:160 bg:236)[ ](fg:244 bg:236))"
+pipestatus_format = "[$pipestatus ✘ ](fg:160 bg:236)[ ](fg:244 bg:236)"
+
+[cmd_duration]
+min_time = 0
+format = "[$duration  ](fg:248 bg:236)[ ](fg:244 bg:236)"
+
+[jobs]
+symbol = " "
+number_threshold = 2
+format = "[$symbol$number](fg:37 bg:236)[ ](fg:244 bg:236)"
+
+[direnv]
+disabled = false
+format = "[▼ ](fg:178 bg:236)[ ](fg:244 bg:236)"
+
+# Only an active virtual environment, not every folder with Python files.
+[python]
+detect_extensions = []
+detect_files = []
+detect_folders = []
+format = "([$virtualenv  ](fg:37 bg:236)[ ](fg:244 bg:236))"
+
+[kubernetes]
+disabled = false
+format = "[$context(/$namespace) ⎈ ](fg:134 bg:236)[ ](fg:244 bg:236)"
+
+[username]
+format = "[$user](fg:180 bg:236)"
+
+[hostname]
+ssh_only = true
+ssh_symbol = ""
+format = "[@$hostname ](fg:180 bg:236)[ ](fg:244 bg:236)"
+
+[time]
+disabled = false
+time_format = "%I:%M:%S %p"
+format = "[$time  ](fg:66 bg:236)"
+
+[character]
+success_symbol = "[❯](fg:76)"
+error_symbol = "[❯](fg:196)"
+vimcmd_symbol = "[❮](fg:76)"

@@ -1,6 +1,6 @@
 import Foundation
 
-/// The p10k-style summary of one checkout: branch, ahead/behind, stashes, and file counts.
+/// The shell-prompt-style summary of one checkout: branch, ahead/behind, stashes, and file counts.
 struct GitStatus: Equatable {
     var repository = ""
     var branch = ""

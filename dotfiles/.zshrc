@@ -1,13 +1,6 @@
-# Set UTF-8 locale early (required for Powerlevel10k on Linux)
+# Set UTF-8 locale early (the prompt's icons need it on Linux)
 if [[ -z "$LANG" || "$LANG" == "C" || "$LANG" == "POSIX" ]]; then
     export LANG=en_US.UTF-8
-fi
-
-# Enable Powerlevel10k instant prompt. Should stay close to the top of ~/.zshrc.
-# Initialization code that may require console input (password prompts, [y/n]
-# confirmations, etc.) must go above this block; everything else may go below.
-if [[ -r "${XDG_CACHE_HOME:-$HOME/.cache}/p10k-instant-prompt-${(%):-%n}.zsh" ]]; then
-  source "${XDG_CACHE_HOME:-$HOME/.cache}/p10k-instant-prompt-${(%):-%n}.zsh"
 fi
 
 # Auto-detect setup directory by resolving the .zshrc symlink
@@ -105,9 +98,6 @@ fzf_setup() {
         fi
         # The key bindings need a terminal: without one (zsh -i -c in CI or a
         # script), restoring the zle option prints "can't change option: zle".
-        # Test the controlling terminal, not stdin: Powerlevel10k's instant
-        # prompt redirects stdin while .zshrc runs, so [[ -t 0 ]] is false
-        # even in a real terminal.
         if [[ -s "$_fzf_cache" ]] && { : >/dev/tty } 2>/dev/null; then
             source "$_fzf_cache"
         fi
@@ -193,14 +183,17 @@ load_base_env() {
     # Load each Homebrew plugin independently from the active prefix.
     local brew_share="${HOMEBREW_PREFIX:+$HOMEBREW_PREFIX/share}"
     if [[ -n "$brew_share" ]]; then
-        [[ -r "$brew_share/powerlevel10k/powerlevel10k.zsh-theme" ]] &&
-            source "$brew_share/powerlevel10k/powerlevel10k.zsh-theme"
         [[ -r "$brew_share/zsh-autosuggestions/zsh-autosuggestions.zsh" ]] &&
             source "$brew_share/zsh-autosuggestions/zsh-autosuggestions.zsh"
     fi
 
-    # To customize prompt, run `p10k configure` or edit ~/.p10k.zsh.
-    _setup_source "$HOME/.p10k.zsh"
+    # To customize the prompt, edit dotfiles/starship.toml.
+    # Only once per shell: loading it again on a reload would make its key
+    # handler call itself.
+    if (( $+commands[starship] && ! $+functions[prompt_starship_precmd] )); then
+        export STARSHIP_CONFIG="$DOTFILE_DIR/starship.toml"
+        source <(starship init zsh --print-full-init)
+    fi
 
     HISTFILE=~/.zsh_history
     HISTSIZE=50000

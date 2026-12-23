@@ -19,6 +19,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 ZSH = shutil.which("zsh")
 FZF = shutil.which("fzf")
+STARSHIP = shutil.which("starship")
 MARKER = "LOGIN-SHELL-DONE"
 
 
@@ -45,7 +46,7 @@ class LoginShellTests(unittest.TestCase):
         home = self.root / name
         if not home.exists():
             (home / ".cache").mkdir(parents=True)
-            for dotfile in (".zshrc", ".zprofile", ".p10k.zsh"):
+            for dotfile in (".zshrc", ".zprofile"):
                 (home / dotfile).symlink_to(ROOT / "dotfiles" / dotfile)
             (home / "env.zsh").write_text("\n".join(env_lines) + "\n")
             # Some CI images have group-writable completion directories, and
@@ -55,25 +56,19 @@ class LoginShellTests(unittest.TestCase):
                            check=True, env={"HOME": str(home), "PATH": os.environ["PATH"]})
         environment = {
             key: value for key, value in os.environ.items()
-            if not key.startswith(("ATUIN_", "SETUP_", "XDG_", "WORK_", "ZDOTDIR"))
+            if not key.startswith(("ATUIN_", "SETUP_", "STARSHIP_", "XDG_", "WORK_", "ZDOTDIR"))
         }
-        # Powerlevel10k keeps its gitstatusd download in the real home's cache,
-        # so each new home does not fetch it again.
-        gitstatus_cache = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "gitstatus"
         environment.update(HOME=str(home), SETUP_LOCAL_ENV_FILE=str(home / "env.zsh"),
-                           TERM="xterm-256color", JOB="",
-                           GITSTATUS_CACHE_DIR=str(gitstatus_cache))
+                           TERM="xterm-256color", JOB="")
         pid, terminal = pty.fork()
         if pid == 0:
-            # A real terminal has a size; Powerlevel10k's instant prompt is
-            # skipped without one.
+            # A real terminal has a size, which the prompt's line fills.
             fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack("HHHH", 40, 120, 0, 0))
             # The system zlogin of some distributions runs after .zshrc and
             # would hide its status, so only the user's startup files run.
             os.chdir(home)
             os.execve(ZSH, [ZSH, "-o", "no_global_rcs", "-li"], environment)
-        # Type only once the first prompt is drawn, as a person does;
-        # Powerlevel10k writes its instant prompt cache at that point.
+        # Type only once the first prompt is drawn, as a person does.
         output = self.read_quiet(terminal)
         script = f"{commands}; print -r -- {MARKER[:5]}''{MARKER[5:]}; exit\n"
         os.write(terminal, script.encode())
@@ -149,20 +144,22 @@ class LoginShellTests(unittest.TestCase):
 
     @unittest.skipUnless(FZF, "fzf required for its key bindings")
     def test_fzf_key_bindings_load_in_a_terminal(self):
-        # The first shell writes Powerlevel10k's instant prompt cache, when
-        # Powerlevel10k is installed; the second starts with it, as a real
-        # terminal does, and it redirects stdin while .zshrc runs.
-        self.login("fzf", ":")
-        cache = self.root / "fzf/.cache"
-        for _ in range(100):
-            if not os.environ.get("HOMEBREW_PREFIX") or any(cache.glob("p10k-instant-prompt-*.zsh")):
-                break
-            time.sleep(0.1)
         output = self.login("fzf", "bindkey '^T'; bindkey '^[c'; "
                             "print -r -- COMPLETION:$+functions[fzf-completion]")
         self.assertIn('"^T" fzf-file-widget', output)
         self.assertIn('"^[c" fzf-cd-widget', output)
         self.assertIn("COMPLETION:1", output)
+
+    @unittest.skipUnless(STARSHIP, "Starship required for its prompt")
+    def test_starship_prompt_survives_reloads(self):
+        # Starship reports a mistake in its config as a warning above the
+        # prompt. Its key handler would call itself after two reloads.
+        output = self.login("starship", "source ~/.zshrc; source ~/.zshrc; "
+                            "print -r -- CONFIG:$STARSHIP_CONFIG; print -r -- KEYS:$widgets[zle-keymap-select]")
+        self.assertIn("❯", output)
+        self.assertNotRegex(output, r"\[(WARN|ERROR)\]")
+        self.assertIn(f"CONFIG:{ROOT / 'dotfiles/starship.toml'}\n", output)
+        self.assertIn("KEYS:user:starship_zle-keymap-select\n", output)
 
 
 if __name__ == "__main__":
