@@ -386,26 +386,41 @@ assert_contains "$rectangle_refusal_output" "not the expected Rectangle app (bun
 assert_contains "$rectangle_refusal_output" "refusing to overwrite it"
 assert_not_contains "$rectangle_refusal_output" "install --cask --force rectangle"
 
-# An app that Apple's check accepts is marked as approved, and others are left alone.
-mkdir -p "$TMP_ROOT"/brew/Caskroom/{ghostty,obsidian,rectangle}/1.0
-for app in ghostty obsidian rectangle; do ln -s "/Applications/$app.app" "$TMP_ROOT/brew/Caskroom/$app/1.0/$app.app"; done
-approve_output="$(TEST_BREW="$TMP_ROOT/brew" HOME="$TMP_ROOT" /bin/bash -c '
+# Apps get the approval through their downloads, before Homebrew installs them.
+approve_output="$(HOME="$TMP_ROOT" /bin/bash -c '
   source "$1"
-  PLATFORM=macos
   BREW_BIN=brew_fixture
-  setup_macos_apps() { printf "%s\n" ghostty obsidian rectangle font-meslo; }
-  brew_fixture() { printf "%s\n" "$TEST_BREW"; }
-  spctl() { [[ "$*" != *obsidian* ]]; }
-  xattr() {
-    if [[ "$1" == -w ]]; then printf "marked: %s %s\n" "$3" "${4##*/}" >&3; return 0; fi
-    case "$3" in *rectangle.app) printf "03c1;6a960fd3;;ID\n" ;; *[*]*) return 1 ;; *) printf "0381;6a960fd3;;ID\n" ;; esac
+  brew_fixture() {
+    printf "brew: %s\n" "$*" >&3
+    case "$1" in fetch) return 1 ;; --cache) printf "%s\n" /cache/ghostty.dmg /cache/missing.dmg ;; esac
   }
-  pass() { :; }
-  info() { printf "info: %s\n" "$1"; }
-  approve_apps
+  xattr() {
+    if [[ "$1" == -w ]]; then printf "marked: %s %s\n" "$3" "$4" >&3; return 0; fi
+    [[ "$3" != *missing* ]] && printf "0081;6a960fd3;Homebrew;ID\n"
+  }
+  install_approved_apps ghostty missing
 ' _ "$REPAIR" 3>&1)"
-[[ "$approve_output" == $'marked: 03c1;6a960fd3;;ID ghostty.app\ninfo: macOS asks before it opens obsidian for the first time' ]] ||
-  fail_test "approving apps printed: $approve_output"
+assert_equals "$approve_output" 'brew: fetch --cask ghostty missing
+brew: --cache --cask ghostty missing
+marked: 00c1;6a960fd3;Homebrew;ID /cache/ghostty.dmg
+brew: install --cask ghostty missing'
+
+# An app that Apple hasn't checked loses the approval again.
+mkdir -p "$TMP_ROOT"/brew/Caskroom/{ghostty,obsidian}/1.0
+for app in ghostty obsidian; do ln -s "/Applications/$app.app" "$TMP_ROOT/brew/Caskroom/$app/1.0/$app.app"; done
+unapprove_output="$(TEST_BREW="$TMP_ROOT/brew" HOME="$TMP_ROOT" /bin/bash -c '
+  source "$1"
+  BREW_BIN=brew_fixture
+  brew_fixture() { printf "%s\n" "$TEST_BREW"; }
+  codesign() { [[ "$*" != *obsidian* ]]; }
+  xattr() {
+    case "$1 $3" in -w*) printf "marked: %s %s\n" "$3" "${4##*/}" ;; *[*]*) return 1 ;; *) printf "01c1;6a960fd3;Homebrew;ID\n" ;; esac
+  }
+  warn() { printf "warning: %s\n" "$1"; }
+  unapprove_unchecked_apps ghostty obsidian font-meslo
+' _ "$REPAIR")"
+assert_equals "$unapprove_output" "marked: 0181;6a960fd3;Homebrew;ID obsidian.app
+warning: Apple hasn't checked obsidian, so macOS asks before it opens"
 
 run_rectangle_configure() {
   TEST_PLATFORM="$1" TEST_RECTANGLE_RUNNING="$2" TEST_DEFAULTS_STATUS="$3" TEST_OPEN_STATUS="$4" HOME="$TMP_ROOT" /bin/bash -c '
