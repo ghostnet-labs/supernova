@@ -149,7 +149,8 @@ load_base_env() {
     local -a zcompdump_old
     zcompdump_old=("$zcompdump"(N.mh+24))
     if [[ ! -f "$zcompdump" || ${#zcompdump_old[@]} -gt 0 ]]; then
-        compinit
+        # It leaves an unchanged dump alone, which would repeat this check in every shell.
+        compinit && command touch -c -- "$zcompdump"
     else
         compinit -C
     fi
