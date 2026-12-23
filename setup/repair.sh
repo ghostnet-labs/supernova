@@ -512,12 +512,14 @@ install_package_manager() {
   fi
 
   # Homebrew's installer runs in the background, where it can't ask for the password.
+  # sudo forgets it after five minutes, and Apple's tools can take longer.
   if ! refresh_sudo; then
     fail "Homebrew needs your password"
     return 1
   fi
   if ! run_spinner "Installing Homebrew" bash -c \
-    'NONINTERACTIVE=1 /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"'; then
+    '(while kill -0 $$; do sudo -n -v; sleep 50; done) >/dev/null 2>&1 &
+    NONINTERACTIVE=1 /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"'; then
     fail "Homebrew installation failed"
     return 1
   fi

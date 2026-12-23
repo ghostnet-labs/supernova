@@ -63,6 +63,22 @@ no_password_output="$(homebrew_install 1)" && fail_test "Homebrew counted as ins
 assert_contains "$no_password_output" 'Homebrew needs your password'
 assert_not_contains "$no_password_output" 'spinner Installing Homebrew'
 
+# sudo forgets the password after five minutes, and Apple's tools can take longer, so
+# it is asked to keep it for as long as the installer runs. This one waits to see that.
+mkdir -p "$TMP_ROOT/slow"
+printf '%s\n' '#!/bin/bash' "echo \"\$*\" >>'$TMP_ROOT/slow/log'" >"$TMP_ROOT/slow/sudo"
+printf '%s\n' '#!/bin/bash' 'exec /bin/sleep 0.05' >"$TMP_ROOT/slow/sleep"
+printf '%s\n' '#!/bin/bash' "printf '%s\n' 'for _ in {1..100}; do [[ \$(grep -c -e \"-n -v\" \"$TMP_ROOT/slow/log\") -lt 3 ]] || exit 0; /bin/sleep 0.05; done; exit 1'" >"$TMP_ROOT/slow/curl"
+chmod +x "$TMP_ROOT/slow/"*
+PATH="$TMP_ROOT/slow:$PATH" /bin/bash -c '
+  source "$1"
+  DRY_RUN=false
+  PLATFORM=macos
+  tried=""
+  activate_brew() { [[ -n "$tried" ]] || { tried=1; return 1; }; }
+  install_package_manager
+' _ "$REPAIR" >"$TMP_ROOT/slow/output" 2>&1 || fail_test "the password was not kept: $(<"$TMP_ROOT/slow/output")"
+
 # With nobody there to type a password, sudo and chsh must fail, not wait.
 unattended_output="$(HOME="$TMP_ROOT" SETUP_REPAIR_UNATTENDED=true /bin/bash -c '
   source "$1"
