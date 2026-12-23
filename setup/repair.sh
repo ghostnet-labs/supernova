@@ -844,10 +844,12 @@ install_apps() {
   fi
 
   header "Installing GUI apps"
-  local apps=("${SETUP_MACOS_APPS[@]}")
+  local apps=()
   local brew_command="${BREW_BIN:-brew}"
   local rectangle_app_path="${SETUP_RECTANGLE_APP_PATH:-/Applications/Rectangle.app}"
   local plutil_command="${SETUP_PLUTIL_BIN:-/usr/bin/plutil}"
+
+  while IFS= read -r app; do apps+=("$app"); done < <(setup_macos_apps "$WORK_ENV")
 
   # Query installed casks once instead of per-app
   local installed
@@ -874,7 +876,7 @@ install_apps() {
 
   local to_install=()
   for app in "${apps[@]}"; do
-    if grep -qx "$app" <<<"$installed"; then
+    if grep -qx "$app" <<<"$installed" || setup_app_installed_by_hand "$app"; then
       info "$app already installed"
     else
       to_install+=("$app")

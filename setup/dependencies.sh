@@ -69,6 +69,9 @@ SETUP_REQUIRED_REPO_FILES=(
 SETUP_MACOS_APPS=(
   chatgpt font-symbols-only-nerd-font ghostty obsidian rectangle
 )
+# Installed on a personal Mac, and on a work Mac only after a yes in the guided
+# setup, because an employer can have rules about AI tools.
+SETUP_CLAUDE_APPS=(claude claude-code)
 # Rectangle settings as key|defaults type|value.
 SETUP_RECTANGLE_DOMAIN="com.knollsoft.Rectangle"
 SETUP_RECTANGLE_SETTINGS=(
@@ -262,6 +265,27 @@ setup_command_too_old() {
     "$command_path" init zsh --disable-up-arrow --disable-ctrl-r --disable-ai >/dev/null 2>&1 && return 1
     SETUP_COMMAND_TOO_OLD="$("$command_path" --version 2>/dev/null | head -n 1) is too old; the shell's history search needs atuin init zsh --disable-ai"
     ;;
+  *) return 1 ;;
+  esac
+}
+
+# The casks for this Mac, where $1 is true on a work machine. The answer about the
+# Claude apps is in this checkout's Git settings.
+setup_macos_apps() {
+  local wanted app apps=("${SETUP_MACOS_APPS[@]}")
+  wanted="$(git -C "$(dirname "${BASH_SOURCE[0]}")" config --local --type=bool supernova.claude 2>/dev/null)" ||
+    { [[ "$1" == true ]] && wanted=false || wanted=true; }
+  [[ "$wanted" == false ]] || apps+=("${SETUP_CLAUDE_APPS[@]}")
+  for app in "${apps[@]}"; do
+    [[ " ${SETUP_SKIP:-} " == *" $app "* ]] || printf '%s\n' "$app"
+  done
+}
+
+# Whether the Claude app $1 is there without Homebrew, which then can't add it.
+setup_app_installed_by_hand() {
+  case "$1" in
+  claude) [[ -d "${SETUP_APPLICATIONS_DIR:-/Applications}/Claude.app" ]] ;;
+  claude-code) command -v claude >/dev/null 2>&1 || [[ -x "$HOME/.local/bin/claude" ]] ;;
   *) return 1 ;;
   esac
 }

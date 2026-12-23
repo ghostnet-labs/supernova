@@ -798,14 +798,16 @@ check_macos_apps() {
     return
   fi
   setup_state_complete "installed Homebrew casks were queried"
-  for app in "${SETUP_MACOS_APPS[@]}"; do
+  while IFS= read -r app; do
     setup_state_check "Homebrew cask $app"
     if grep -Fxq "$app" <<<"$installed"; then
       setup_state_complete "Homebrew cask $app is installed"
+    elif setup_app_installed_by_hand "$app"; then
+      setup_state_complete "$app is installed without Homebrew"
     else
       setup_state_fail "Homebrew cask $app is not installed"
     fi
-  done
+  done < <(setup_macos_apps "$CONFIG_WORK_ENV")
   if grep -Fxq rectangle <<<"$installed"; then
     check_rectangle_settings
   fi
