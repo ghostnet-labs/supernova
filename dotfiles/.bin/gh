@@ -161,7 +161,7 @@ use_for_git() {
 
 printf -v git_helper '!%q auth git-credential' "$self"
 
-# For setup.sh, bootstrap.sh, supernova-update and git-identity.
+# For setup.sh, setup/guide.sh, setup/github-sign-in.sh and git-identity.
 case "${1:-}" in
   --accounts) printf '%s' "$logins"; exit ;;
   --active-account) print_active; exit ;;

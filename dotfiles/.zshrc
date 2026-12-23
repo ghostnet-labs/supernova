@@ -3,6 +3,11 @@ if [[ -z "$LANG" || "$LANG" == "C" || "$LANG" == "POSIX" ]]; then
     export LANG=en_US.UTF-8
 fi
 
+# The guided setup leaves this file, so that the first new shell shows a short tour.
+if [[ -e "${XDG_STATE_HOME:-$HOME/.local/state}/supernova/tour" ]]; then
+  "${${(%):-%x}:A:h}/.bin/supernova" tour
+fi
+
 # Auto-detect setup directory by resolving the .zshrc symlink
 if [[ -L "$HOME/.zshrc" ]]; then
     SETUP_DIR="${$(readlink "$HOME/.zshrc"):h:h}"

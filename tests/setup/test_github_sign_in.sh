@@ -1,70 +1,48 @@
 #!/usr/bin/env bash
-# setup-test: GitHub sign-in offer
-# Runs setup/github-sign-in.sh in a stand-in checkout whose gh adds account1,
-# account2 and so on.
+# setup-test: GitHub sign-in
+# When setup/github-sign-in.sh asks, and the gh it downloads. tests/setup/test_guide.py
+# covers its screens.
 set -euo pipefail
 
 root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
 source "$root/tests/lib/assert.sh"
+source "$root/setup/github-sign-in.sh"
 tmp="$(mktemp -d)"
 trap 'rm -rf -- "$tmp"' EXIT
-unset SETUP_LOCAL_ENV_FILE
 
-checkout="$tmp/supernova"
-mkdir -p "$checkout/setup" "$checkout/dotfiles/.bin"
-cp "$root/setup/github-sign-in.sh" "$checkout/setup"
-# offer ANSWERS ARG... answers the questions and prints what was shown.
-offer() { local answers="$1"; shift; "$checkout/setup/github-sign-in.sh" "$@" <<<"$answers" 2>&1; }
-personal() { mkdir -p "$checkout/.local"; printf 'WORK_ENV=false\n' >"$checkout/.local/.env.zsh"; }
-work() { mkdir -p "$checkout/.local"; printf 'export WORK_ENV=true\n' >"$checkout/.local/.env.zsh"; }
-reset() { rm -rf "$tmp/accounts" "$checkout/.local"; }
+one=account1 two=$'account1\naccount2' declined="$tmp/declined"
+printf 'WORK_ENV=false\n' >"$tmp/personal"
+printf 'export WORK_ENV=true\n' >"$tmp/work"
+# asks MACHINE ACCOUNTS
+asks() { sign_in_is_missing "$2" "$tmp/$1" "$declined"; }
 
-[[ -z "$(offer y)" ]] || fail_test "a sign-in was offered without gh"
-printf '%s\n' '#!/bin/sh' "accounts='$tmp/accounts'" 'case "$1 $2" in' \
-  '--version*) ;;' \
-  '--accounts*) cat "$accounts" 2>/dev/null ;;' \
-  '"auth login") [ -z "${FAKE_LOGIN_FAILS:-}" ] || exit 1; echo "account$(($(cat "$accounts" 2>/dev/null | wc -l) + 1))" >>"$accounts" ;;' \
-  '"auth setup-git") echo "Git uses it" ;;' \
-  '*) exit 1 ;;' \
-  'esac' >"$checkout/dotfiles/.bin/gh"
-chmod +x "$checkout/dotfiles/.bin/gh"
-
-# It is offered until the answer is no.
-output="$(offer "")" || fail_test "declining a sign-in failed"
-assert_contains "$output" 'Sign in to GitHub? [y/N]'
-assert_contains "$output" 'Skipped. To sign in later, run: gh auth login --web'
-output="$(FAKE_LOGIN_FAILS=1 offer y)" && fail_test "a failed sign-in passed"
-assert_contains "$output" 'Try again with: gh auth login --web'
-output="$(offer $'y\ny\nn')" || fail_test "two sign-ins were reported as failed"
-assert_contains "$output" 'Git uses it'
-assert_contains "$output" 'Signed in as account1. Add another account? [y/N]'
-assert_contains "$output" 'switch there before you approve'
-assert_contains "$output" 'Signed in as account1 and account2. Add another account? [y/N]'
-assert_not_contains "$output" 'Skipped'
-
-# With --if-missing, a personal machine needs one account and a work machine two.
-reset; personal
-output="$(offer $'y\nn' --if-missing)"
-assert_contains "$output" 'Sign in to GitHub? [y/N]'
-[[ -z "$(offer y --if-missing)" ]] || fail_test "a second account was offered on a personal machine"
-reset; work
-echo account1 >"$tmp/accounts"
-output="$(offer $'y\nn' --if-missing)"
-assert_contains "$output" 'Signed in as account1. Add another account? [y/N]'
-[[ -z "$(offer y --if-missing)" ]] || fail_test "a third account was offered on a work machine"
+# A personal machine needs one account and a work machine two.
+asks personal "" || fail_test "a personal machine without an account wasn't asked"
+! asks personal "$one" || fail_test "a second account was offered on a personal machine"
+asks work "$one" || fail_test "a second account wasn't offered on a work machine"
+! asks work "$two" || fail_test "a third account was offered on a work machine"
 
 # After a no it doesn't ask again until the accounts change.
-reset; work
-assert_contains "$(offer n --if-missing)" 'Sign in to GitHub? [y/N]'
-[[ -z "$(offer y --if-missing)" ]] || fail_test "it asked again after a no"
-echo account1 >"$tmp/accounts"
-assert_contains "$(offer n --if-missing)" 'Signed in as account1.'
-[[ -z "$(offer y --if-missing)" ]] || fail_test "it asked again after a second no"
-assert_contains "$(offer n)" 'Signed in as account1.'
+printf '\n' >"$declined"
+! asks work "" || fail_test "it asked again after a no"
+asks work "$one" || fail_test "it didn't ask after the accounts changed"
+printf '%s\n' "$one" >"$declined"
+! asks work "$one" || fail_test "it asked again after a second no"
 
-# With --now it signs in without asking.
-reset
-assert_equals "$(offer "" --now)" 'Git uses it'
-assert_equals "$(cat "$tmp/accounts")" account1
+# A download is used only when it is the known one.
+name="$(setup_gh_download_name)"
+folder="${name%.zip}" folder="${folder%.tar.gz}"
+mkdir -p "$tmp/$folder/bin" "$tmp/bin" "$tmp/good" "$tmp/bad"
+printf '#!/bin/sh\n' >"$tmp/$folder/bin/gh"
+tar -czf "$tmp/download" -C "$tmp" "$folder"
+# shellcheck disable=SC2016
+printf '%s\n' '#!/bin/sh' 'while [ "$1" != -o ]; do shift; done' "cp '$tmp/download' \"\$2\"" >"$tmp/bin/curl"
+chmod +x "$tmp/bin/curl"
+PATH="$tmp/bin:$PATH"
+! download_gh "$name" "$tmp/bad" || fail_test "a download with another checksum was used"
+[[ ! -e "$tmp/bad/gh" ]] || fail_test "a download with another checksum was unpacked"
+setup_gh_download_sha256() { setup_file_sha256 "$tmp/download"; }
+download_gh "$name" "$tmp/good" || fail_test "the known download was refused"
+[[ -e "$tmp/good/gh" ]] || fail_test "the known download was not unpacked"
 
 printf '[PASS] GitHub sign-in checks\n'

@@ -134,6 +134,13 @@ apps="$(WORK_ROOT="$WORK_ROOT" JOB=acme "$REPO_DIR/dotfiles/.bin/reinstall-apps"
 assert_contains "$apps" "acme-app	$WORK_DIR/bin-acme/acme-app"
 assert_contains "$apps" "awake	$REPO_DIR/dotfiles/.bin/awake"
 
+# The guided setup offers each job but the archived ones.
+mkdir -p "$WORK_ROOT/globex/bin-globex"
+jobs_in() { GUIDE_SOURCE_ONLY=true /bin/bash -c 'source "$1"; work_jobs_in "$2"' _ "$REPO_DIR/setup/guide.sh" "$1"; }
+assert_equals "$(jobs_in "$WORK_ROOT")" acme
+rm "$WORK_ROOT/.archived-jobs"
+assert_equals "$(jobs_in "$WORK_ROOT")" $'acme\nglobex'
+
 # --- Overlay off: every hook is a silent no-op ---
 write_env false
 off_output="$(sandbox_zsh -i -c "$interactive_probe" 2>"$TMP_ROOT/off.err")"
