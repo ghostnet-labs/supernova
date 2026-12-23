@@ -34,7 +34,7 @@ Examples:
 
 Environment:
   REHEARSAL_IMAGE     Tart image to download (default: Cirrus Labs'\'' macOS 27).
-  REHEARSAL_VERSIONS  File for the versions of the tools and apps that passed.'
+  REHEARSAL_VERSIONS  Absolute path for the versions of the tools and apps that passed.'
 }
 
 repo_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -202,8 +202,10 @@ mac_try_tools() {
 
 mac_update() {
   git -C supernova.git update-ref refs/heads/main candidate
-  git -C supernova.git tag "$1" candidate
-  "$updater" --now </dev/null
+  # As publish-release.sh does it: git names a commit after its newest tag like this.
+  git -C supernova.git -c user.name=rehearsal -c user.email=rehearsal@localhost tag -a -m "$1" "$1" candidate
+  # The last release does the update, and this one the run after it.
+  "$updater" --now </dev/null && "$updater" --now </dev/null
 }
 
 free_space() { df -g "$HOME" | awk 'NR == 2 { print $4 }'; }

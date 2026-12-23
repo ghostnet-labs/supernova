@@ -8,11 +8,17 @@ usage() {
 
 Description:
   Publish main as the next vX.Y.Z release, which every machine with
-  supernova-update installs at 5:00. Nothing is published unless:
-    - main has a change that reaches a machine, so not only docs, tests or CI
+  supernova-update installs at 5:00 or 17:00. The message of its tag lists the
+  versions of the tools and apps that it was tested with, which the machines
+  update to. Nothing is published unless:
+    - main has a change that reaches a machine, so not only docs, tests or CI, or
+      the last release is a week old, so that new versions of the tools go out
     - all its checks passed on GitHub
     - the last update of this Mac went well
-    - rehearse-release.sh passes with it, which takes about 11 minutes
+    - rehearse-release.sh passes with it, which takes about 20 minutes
+
+  A rehearsal that fails is done once more. One that could not start, such as for
+  lack of disk space, is only worth a notification the second time.
 
   After a release that broke this Mac, the one that fixes it is made by hand, with
   gh release create.
@@ -23,7 +29,7 @@ Description:
 Options:
   --now        Publish now, if all of that holds.
   --dry-run    Check all of that, and publish and record nothing.
-  --install    Publish by itself every night at 4:00, an hour before the update.
+  --install    Publish by itself at 4:00 and 16:00, an hour before the updates.
   --uninstall  Stop that.
   -h, --help   Show this help message and exit.
 
@@ -72,19 +78,50 @@ fetch() {
   return 1
 }
 
-# Whether only files that no machine uses changed between $1 and $2.
+# Whether only files that no machine uses changed between $1 and $2, and $1 is not
+# a week old yet.
 nothing_new() {
-  git -C "$repo_dir" diff --quiet "$1" "$2" -- . ':!.github' ':!docs' ':!infra' ':!tests' ':(exclude,glob)*.md'
+  local published
+  published="$(git -C "$repo_dir" for-each-ref --format='%(creatordate:unix)' "refs/tags/$1")"
+  (($(date +%s) - published < 7 * 86400)) && git -C "$repo_dir" diff --quiet "$1" "$2" -- . ':!.github' ':!docs' ':!infra' ':!tests' ':(exclude,glob)*.md'
+}
+
+# Rehearse release $1 of commit $2. A failure counts once it happened twice.
+rehearse() {
+  local status _
+  rm -f -- "$state_dir/versions"
+  for _ in 1 2; do
+    status=0
+    REHEARSAL_VERSIONS="$state_dir/versions" "$repo_dir/.github/scripts/rehearse-release.sh" "$1" "$2" \
+      >"$state_dir/rehearsal.log" 2>&1 || status=$?
+    ((status != 0 && status != 75)) || break
+  done
+  return "$status"
+}
+
+# Make the page of release $1, with the file that the README's download button gets.
+make_page() {
+  git -C "$repo_dir" show "$1:bootstrap.sh" >"$state_dir/supernova.sh"
+  (cd "$repo_dir" && gh release create "$1" --verify-tag --title "$1" --generate-notes "$state_dir/supernova.sh")
+}
+
+# Tag commit $2 as release $1, which is what the machines look for.
+tag() {
+  { printf 'supernova %s\n\nTested with:\n' "$1"; cat "$state_dir/versions"; } |
+    git -C "$repo_dir" tag -a "$1" "$2" -F - || return 1
+  git -C "$repo_dir" push -q origin "refs/tags/$1" || { git -C "$repo_dir" tag -d "$1"; return 1; }
 }
 
 publish() {
-  local last sha next result message runs failed url
+  local last sha next result message runs failed url status
   mkdir -p "$state_dir"
   setup_status_section "publish-release $(date '+%Y-%m-%d %H:%M')"
   fetch || { report failed "" "Not published: GitHub could not be reached"; return 1; }
   sha="$(git -C "$repo_dir" rev-parse origin/main)"
   last="$(git -C "$repo_dir" tag --list 'v[0-9]*' --merged "$sha" --sort=-v:refname | awk '!/-/ && !found++')"
   next="${last%.*}.$((${last##*.} + 1))"
+  # An earlier run can have stopped between the tag and the page.
+  [[ "$dry_run" == true ]] || (cd "$repo_dir" && gh release view "$last") >/dev/null 2>&1 || make_page "$last" || true
   if nothing_new "$last" "$sha"; then report ok "$last" "Nothing new since $last"; return; fi
 
   IFS=$'\t' read -r _ result _ _ message <"$state_dir/last" ||
@@ -94,8 +131,8 @@ publish() {
     return 1
   fi
 
-  runs="$(cd "$repo_dir" && gh run list --commit "$sha" --json workflowName,status,conclusion \
-    --jq '.[] | [.workflowName, .status, .conclusion] | @tsv')" ||
+  runs="$(cd "$repo_dir" && gh run list --commit "$sha" --limit 100 --json workflowName,status,conclusion,createdAt \
+    --jq 'group_by(.workflowName)[] | max_by(.createdAt) | [.workflowName, .status, .conclusion] | @tsv')" ||
     { report failed "$last" "Not published: GitHub did not say whether the checks passed"; return 1; }
   failed="$(awk -F '\t' '$2 == "completed" && $3 !~ /^(success|skipped|neutral)$/ && !found++ { print $1 }' <<<"$runs")"
   if [[ -n "$failed" ]]; then
@@ -106,16 +143,21 @@ publish() {
     return
   fi
 
-  if ! "$repo_dir/.github/scripts/rehearse-release.sh" "$next" "$sha" >"$state_dir/rehearsal.log" 2>&1; then
+  status=0
+  rehearse "$next" "$sha" || status=$?
+  if ((status == 75)); then
+    result=ok
+    ! grep -qF 'could not be rehearsed' "$state_dir/last-release" 2>/dev/null || result=failed
+    report "$result" "$last" "$next could not be rehearsed, and the next run tries again: $(tail -n 1 "$state_dir/rehearsal.log")"
+    return
+  elif ((status != 0)); then
     message="$(sed -n '/── Result/,$p' "$state_dir/rehearsal.log" | sed -n 's/^.*✗  *//p' | paste -s -d ';' - | sed 's/;/; /g')"
     report failed "$last" "Not published: $next failed its rehearsal: ${message:-$(tail -n 1 "$state_dir/rehearsal.log")}"
     return 1
   fi
   if [[ "$dry_run" == true ]]; then report ok "$last" "$next is ready"; return; fi
-  # The file that the README's download button gets.
-  git -C "$repo_dir" show "$sha:bootstrap.sh" >"$state_dir/supernova.sh"
-  url="$(cd "$repo_dir" && gh release create "$next" --target "$sha" --title "$next" --generate-notes "$state_dir/supernova.sh")" ||
-    { report failed "$last" "Not published: GitHub refused $next"; return 1; }
+  tag "$next" "$sha" || { report failed "$last" "Not published: GitHub refused $next"; return 1; }
+  url="$(make_page "$next")" || url="its page on GitHub follows with the next run"
   report ok "$next" "Published $next: $url"
 }
 
@@ -133,12 +175,12 @@ install() {
   for argument in /bin/bash "$main_dir/.github/scripts/publish-release.sh" --now; do
     plutil -insert "ProgramArguments.$((i++))" -string "$argument" "$agent_plist"
   done
-  plutil -insert StartCalendarInterval -json '{"Hour": 4, "Minute": 0}' "$agent_plist"
+  plutil -insert StartCalendarInterval -json '[{"Hour": 4, "Minute": 0}, {"Hour": 16, "Minute": 0}]' "$agent_plist"
   plutil -insert StandardOutPath -string "$state_dir/publish.log" "$agent_plist"
   plutil -insert StandardErrorPath -string "$state_dir/publish.log" "$agent_plist"
   unload_agent "$label"
   launchctl bootstrap "gui/$(id -u)" "$agent_plist"
-  setup_status_pass "This Mac publishes what is ready every night at 4:00"
+  setup_status_pass "This Mac publishes what is ready every day at 4:00 and 16:00"
 }
 
 uninstall() {
