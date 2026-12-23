@@ -12,6 +12,7 @@ SETUP_WORK_ROOT="${SETUP_WORK_ROOT:-}"
 source "$SETUP_STATE_DIR/dependencies.sh"
 source "$SETUP_STATE_DIR/codex_config_helpers.sh"
 source "$SETUP_STATE_DIR/claude_config_helpers.sh"
+source "$SETUP_STATE_DIR/retired.sh"
 
 SETUP_STATE_AREAS=(
   "Repository"
@@ -741,6 +742,28 @@ check_fzf_tab() {
   fi
 }
 
+check_retired() {
+  local worktree
+
+  setup_state_check "tools that Herdr replaced"
+  if ! setup_zellij_installed; then
+    setup_state_complete "Zellij is gone"
+  elif [[ "$(setup_zellij_state)" == busy ]]; then
+    setup_state_info "Zellij is in use; an update removes it once its sessions are empty"
+  else
+    setup_state_warn "Zellij is installed, but Herdr replaced it"
+  fi
+  worktree="$(setup_trial_worktree "$REPO_DIR")"
+  [[ -n "$worktree" ]] || return 0
+  if ! setup_trial_untouched "$worktree"; then
+    setup_state_info "the Herdr trial in $worktree has changes of its own, so it stays"
+  elif [[ "$(setup_trial_state)" == busy ]]; then
+    setup_state_info "the Herdr trial session is in use; an update removes it once it is empty"
+  else
+    setup_state_warn "the Herdr trial is no longer used: $worktree"
+  fi
+}
+
 check_atuin_history() {
   local history_file="$HOME/.zsh_history"
   local data_dir
@@ -885,6 +908,8 @@ setup_state_scan() {
   check_login_shell
   SETUP_STATE_ACTION="fzf"
   check_fzf_tab
+  SETUP_STATE_ACTION="retired"
+  check_retired
   SETUP_STATE_ACTION="history"
   check_atuin_history
 

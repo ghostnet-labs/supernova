@@ -13,6 +13,7 @@ source "$SETUP_DIR/setup/dependencies.sh"
 source "$SETUP_DIR/setup/symlink_helpers.sh"
 source "$SETUP_DIR/setup/codex_config_helpers.sh"
 source "$SETUP_DIR/setup/claude_config_helpers.sh"
+source "$SETUP_DIR/setup/retired.sh"
 source "$SETUP_DIR/setup/status_output.sh"
 
 detect_platform() {
@@ -1081,6 +1082,44 @@ install_fzf_tab() {
   fi
 }
 
+# Removes Zellij and the trial of Herdr, unless someone is using them. Neither is
+# worth a failed update, so what doesn't work is only a warning.
+remove_retired() {
+  local state worktree
+
+  header "Removing what Herdr replaced"
+  if setup_zellij_installed && state="$(setup_zellij_state)" && [[ "$state" != busy ]]; then
+    if [[ "$DRY_RUN" == true ]]; then
+      dry "Uninstall Zellij"
+    else
+      [[ "$state" == none ]] || zellij kill-all-sessions --yes >/dev/null 2>&1 || true
+      if run_spinner "Uninstalling Zellij" "$SETUP_BREW_BIN" uninstall --formula zellij; then
+        pass "Uninstalled Zellij"
+      else
+        warn "Zellij could not be uninstalled"
+      fi
+    fi
+  fi
+
+  worktree="$(setup_trial_worktree "$SETUP_DIR")"
+  if [[ -n "$worktree" ]] && setup_trial_untouched "$worktree" &&
+    state="$(setup_trial_state)" && [[ "$state" != busy ]]; then
+    if [[ "$DRY_RUN" == true ]]; then
+      dry "Remove the Herdr trial in $worktree"
+      return 0
+    fi
+    [[ "$state" == none ]] || herdr session stop "$SETUP_TRIAL_SESSION" >/dev/null 2>&1 || true
+    herdr session delete "$SETUP_TRIAL_SESSION" >/dev/null 2>&1 || true
+    if git -C "$SETUP_DIR" worktree remove --force "$worktree"; then
+      # Kept if it has commits that are nowhere else.
+      git -C "$SETUP_DIR" branch -d "${SETUP_TRIAL_BRANCH#refs/heads/}" >/dev/null 2>&1 || true
+      pass "Removed the Herdr trial in $worktree"
+    else
+      warn "The Herdr trial could not be removed: $worktree"
+    fi
+  fi
+}
+
 # Installs Nerd Fonts manually on Linux; macOS uses Homebrew Casks.
 install_fonts_linux() {
   [[ "$PLATFORM" == macos ]] && return 0
@@ -1568,6 +1607,7 @@ setup_repair_apply() (
   setup_repair_has_action hooks "$@" && configure_git_hooks
   setup_repair_has_action shell "$@" && configure_zsh_shell
   setup_repair_has_action fzf "$@" && install_fzf_tab
+  setup_repair_has_action retired "$@" && remove_retired
   # metadata is in the list when this scope is new here.
   if setup_repair_has_action history "$@" || setup_repair_has_action metadata "$@"; then
     import_atuin_history
