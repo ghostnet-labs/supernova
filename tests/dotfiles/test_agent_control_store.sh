@@ -11,7 +11,7 @@ tmp="$(mktemp -d "${TMPDIR:-/tmp}/agent-store-tests.XXXXXX")"
 trap 'rm -rf -- "$tmp"' EXIT
 export CLANG_MODULE_CACHE_PATH="${CLANG_MODULE_CACHE_PATH:-$tmp/clang-cache}"
 app="$repo_root/apps/lib/agents"
-swiftc -swift-version 5 -target "$(uname -m)-apple-macos14.0" -o "$tmp/check-agent-control-store" \
+swiftc -j4 -swift-version 5 -target "$(uname -m)-apple-macos14.0" -o "$tmp/check-agent-control-store" \
   "$app/Models.swift" "$app/Projects.swift" "$app/Timeline.swift" "$app/MarkdownBlocks.swift" \
   "$app/Data.swift" "$app/ClaudeData.swift" "$app/Store.swift" "$app/Providers.swift" "$app/RemoteSessions.swift" \
   "$repo_root/apps/lib/GhosttyLaunch.swift" "$repo_root/apps/lib/GitStatus.swift" "$repo_root/apps/lib/TextLine.swift" "$repo_root/tests/dotfiles/fixtures/agent_control_store.swift"

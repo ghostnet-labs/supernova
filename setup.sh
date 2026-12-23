@@ -75,7 +75,8 @@ Environment:
   SETUP_TEST_TIMEOUT    Seconds before a test check is stopped (default: 300).
   SETUP_HELP_TIMEOUT    Seconds before a Help check is stopped (default: 30).
   SETUP_TEST_JOBS       Test files run at once by --test (default: one per CPU).
-  SETUP_SWIFTC_CACHE    Directory where --test caches Swift compiles (default: none).
+  SETUP_SWIFTC_CACHE    Directory where --test caches Swift compiles; empty for none
+                        (default: ~/Library/Caches/setup-swiftc-cache on macOS).
   SETUP_SWIFTC_CACHE_MB Size limit of that cache in MB (default: 2048).'
 }
 
@@ -527,6 +528,16 @@ run_queued_test_checks() {
   local root limit
   local -i index next=0 shown=0 running total=${#QUEUED_TEST_FILES[@]}
   (( total > 0 )) || return 0
+  # Files with a "# setup-test-order: first" header start before the others.
+  local -a order=() others=()
+  for (( index = 0; index < total; index++ )); do
+    if [[ "$(test_header_value "${QUEUED_TEST_FILES[$index]}" setup-test-order)" == first ]]; then
+      order+=("$index")
+    else
+      others+=("$index")
+    fi
+  done
+  order+=(${others[@]+"${others[@]}"})
   root="$(mktemp -d "${TMPDIR:-/tmp}/setup-tests.XXXXXX")" || {
     record_check_failure "Tests" 1 'test output could not be captured'
     return
@@ -536,13 +547,14 @@ run_queued_test_checks() {
   trap 'stop_background_checks; rm -rf -- "$root"; exit 130' INT TERM
   while (( shown < total )); do
     running=0
-    for (( index = shown; index < next; index++ )); do
-      [[ -e "$root/$index/status" ]] || running+=1
+    for (( index = 0; index < next; index++ )); do
+      [[ -e "$root/${order[$index]}/status" ]] || running+=1
     done
     if (( next < total && running < limit )); then
-      mkdir "$root/$next"
-      test_command_for "${QUEUED_TEST_FILES[$next]}"
-      start_background_check "$root/$next" "${QUEUED_TEST_LABELS[$next]}" "${TEST_COMMAND[@]}"
+      index="${order[$next]}"
+      mkdir "$root/$index"
+      test_command_for "${QUEUED_TEST_FILES[$index]}"
+      start_background_check "$root/$index" "${QUEUED_TEST_LABELS[$index]}" "${TEST_COMMAND[@]}"
       next+=1
     elif [[ -e "$root/$shown/status" ]]; then
       finish_test_check "${QUEUED_TEST_LABELS[$shown]}" "$(<"$root/$shown/status")" "$root/$shown/output"
@@ -694,6 +706,9 @@ run_test_mode() {
   unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_PREFIX GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
   cd "$REPO_DIR" || return 1
   # Share Swift compiles, and the Clang module cache they build, between runs.
+  if [[ "${OSTYPE:-}" == darwin* ]]; then
+    SETUP_SWIFTC_CACHE="${SETUP_SWIFTC_CACHE-$HOME/Library/Caches/setup-swiftc-cache}"
+  fi
   if [[ -n "${SETUP_SWIFTC_CACHE:-}" ]]; then
     export SETUP_SWIFTC_CACHE CLANG_MODULE_CACHE_PATH="${CLANG_MODULE_CACHE_PATH:-$SETUP_SWIFTC_CACHE/modules}"
     PATH="$REPO_DIR/tests/lib/swiftc-cache:$PATH"
