@@ -49,6 +49,8 @@ git -C "$ORIGIN" tag v0.1.9
 echo v0.1.9 >"$HOME/pages"
 
 git clone -q "$ORIGIN" "$tmp/supernova"
+# The rehearsal that counts is the one of the release, not the one installed here.
+printf '%s\n' '#!/bin/sh' 'echo "✗  the old rehearsal"' 'exit 1' >"$tmp/supernova/.github/scripts/rehearse-release.sh"
 script="$tmp/supernova/.github/scripts/publish-release.sh"
 state="$tmp/supernova/.local/update"
 mkdir -p "$state"

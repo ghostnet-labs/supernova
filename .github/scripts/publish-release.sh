@@ -93,16 +93,21 @@ nothing_new() {
   (($(date +%s) - published < 7 * 86400)) && git -C "$repo_dir" diff --quiet "$1" "$2" -- . ':!.github' ':!docs' ':!infra' ':!tests' ':(exclude,glob)*.md'
 }
 
-# Rehearse release $1 of commit $2. A failure counts once it happened twice.
+# Rehearse release $1 of commit $2, with that commit's own rehearsal: the one installed
+# here can be what is wrong. A failure counts once it happened twice.
 rehearse() {
-  local status _
+  local status _ tree="$state_dir/worktrees/rehearsal"
   rm -f -- "$state_dir/versions"
+  # --force twice also replaces one that was cut off.
+  git -C "$repo_dir" worktree remove --force "$tree" 2>/dev/null || true
+  git -C "$repo_dir" worktree add --quiet --force --force --detach "$tree" "$2" >"$state_dir/rehearsal.log" 2>&1 || return 75
   for _ in 1 2; do
     status=0
-    REHEARSAL_VERSIONS="$state_dir/versions" "$repo_dir/.github/scripts/rehearse-release.sh" "$1" "$2" \
+    REHEARSAL_VERSIONS="$state_dir/versions" "$tree/.github/scripts/rehearse-release.sh" "$1" "$2" \
       >"$state_dir/rehearsal.log" 2>&1 || status=$?
     ((status != 0 && status != 75)) || break
   done
+  git -C "$repo_dir" worktree remove --force "$tree"
   return "$status"
 }
 
