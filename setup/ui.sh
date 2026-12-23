@@ -135,8 +135,15 @@ ui_show() {
 ui_list() { ui_choose list "$@"; }
 ui_buttons() { ui_choose buttons "$@"; }
 
+# The last line of a screen with a choice: the keys that work.
+ui_add_keys() {
+  local keys="Enter to choose, arrow keys to move"
+  [[ "$UI_BACK" == false ]] || keys+=", b to go back"
+  ui_add "" "$UI_DIM$keys$UI_END"
+}
+
 ui_choose() {
-  local kind="$1" start="$2" base="$UI_TEXT" option label text i at=0 width=12 hint
+  local kind="$1" start="$2" base="$UI_TEXT" option label text i at=0 width=12
   shift 2
   for ((i = 1; i <= $#; i++)); do
     option="${!i}"
@@ -144,8 +151,6 @@ ui_choose() {
     label="${option#*|}" label="${label%%|*}"
     ((${#label} < width)) || width=$((${#label} + 1))
   done
-  hint="Enter to choose, arrow keys to move"
-  [[ "$UI_BACK" == false ]] || hint+=", b to go back"
   while :; do
     UI_TEXT="$base"
     [[ "$kind" == list ]] || UI_TEXT+="  "
@@ -161,7 +166,7 @@ ui_choose() {
       fi
     done
     [[ "$kind" == list ]] || UI_TEXT+=$'\n'
-    ui_add "" "$UI_DIM$hint$UI_END"
+    ui_add_keys
     ui_show
     ui_key
     case "$UI_KEY" in
