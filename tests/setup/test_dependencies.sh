@@ -44,28 +44,14 @@ for toolbox_source in dotfiles/lib/toolbox.py dotfiles/lib/toolbox_catalog.py do
   assert_array_contains "$toolbox_source" "${SETUP_REQUIRED_REPO_FILES[@]}"
 done
 assert_array_contains dotfiles/.bin/codex-turn-bell "${SETUP_REQUIRED_REPO_FILES[@]}"
+assert_array_contains dotfiles/.bin/zj-radar "${SETUP_REQUIRED_REPO_FILES[@]}"
 assert_array_contains dotfiles/zellij/config.kdl "${SETUP_REQUIRED_REPO_FILES[@]}"
 assert_array_contains dotfiles/zellij/layouts/default.kdl "${SETUP_REQUIRED_REPO_FILES[@]}"
 assert_array_contains dotfiles/zellij/plugins/tab-picker.wasm "${SETUP_REQUIRED_REPO_FILES[@]}"
 assert_array_contains apps/zj-radar/keyboard-navigation.patch "${SETUP_REQUIRED_REPO_FILES[@]}"
 assert_array_contains dotfiles/zellij/plugins/zj_radar.wasm "${SETUP_REQUIRED_REPO_FILES[@]}"
-[[ "$SETUP_ZJ_RADAR_REPO" == marktoda/zj-radar ]] || fail_test "zj-radar repository mismatch"
-[[ "$SETUP_ZJ_RADAR_VERSION" == v0.4.1 ]] || fail_test "zj-radar version mismatch"
-[[ "$SETUP_ZJ_RADAR_SHA256_LINUX_X86_64" == 95ea06015a5e1c3e19cac3a093fffd986ef1ca593e58f076374700db9035aaa1 ]] ||
-  fail_test "Linux x86_64 zj-radar checksum mismatch"
-[[ "$SETUP_ZJ_RADAR_SHA256_LINUX_AARCH64" == e11001bccffed29ca2a70c2f10dbc1e37d0ba2e157efdb4bf2607fad14f71ca8 ]] ||
-  fail_test "Linux aarch64 zj-radar checksum mismatch"
-[[ "$SETUP_ZJ_RADAR_SHA256_MACOS_AARCH64" == 17654c7319b7dc92459eeb430421d45fd23a9a38c12b0245930b99a907556f8f ]] ||
-  fail_test "macOS aarch64 zj-radar checksum mismatch"
 [[ "$SETUP_ZJ_RADAR_WASM_SHA256" == 13bf8fbd6c6b5c1b15fb6f6d532b71c047062403aca6dd1e4e82ee4a50253338 ]] ||
   fail_test "zj-radar WebAssembly checksum mismatch"
-[[ "$(setup_zj_radar_archive_sha256 x86_64-unknown-linux-musl)" == "$SETUP_ZJ_RADAR_SHA256_LINUX_X86_64" ]] ||
-  fail_test "Linux x86_64 zj-radar checksum lookup failed"
-[[ "$(setup_zj_radar_archive_sha256 aarch64-unknown-linux-musl)" == "$SETUP_ZJ_RADAR_SHA256_LINUX_AARCH64" ]] ||
-  fail_test "Linux aarch64 zj-radar checksum lookup failed"
-[[ "$(setup_zj_radar_archive_sha256 aarch64-apple-darwin)" == "$SETUP_ZJ_RADAR_SHA256_MACOS_AARCH64" ]] ||
-  fail_test "macOS aarch64 zj-radar checksum lookup failed"
-! setup_zj_radar_archive_sha256 unsupported >/dev/null || fail_test "unsupported zj-radar checksum lookup passed"
 
 declare -a seen=()
 for spec in "${SETUP_DEPENDENCIES[@]}"; do

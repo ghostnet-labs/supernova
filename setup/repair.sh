@@ -34,8 +34,6 @@ ACTIVE_TASK_PID=""
 ACTIVE_OUTPUT_FILE=""
 ACTIVE_CODEX_CONFIG_TEMP=""
 ACTIVE_CLAUDE_SETTINGS_TEMP=""
-ACTIVE_ZJ_RADAR_TEMP_DIR=""
-ACTIVE_ZJ_RADAR_INSTALL_TEMP=""
 INSTALL_LOCK_DIR="${SETUP_INSTALL_LOCK_DIR:-${TMPDIR:-/tmp}/setup-install-${UID}.lock}"
 INSTALL_LOCK_HELD=false
 
@@ -80,14 +78,6 @@ cleanup() {
   if [[ -n "$ACTIVE_CODEX_CONFIG_TEMP" ]]; then
     rm -f -- "$ACTIVE_CODEX_CONFIG_TEMP"
     ACTIVE_CODEX_CONFIG_TEMP=""
-  fi
-  if [[ -n "$ACTIVE_ZJ_RADAR_INSTALL_TEMP" ]]; then
-    rm -f -- "$ACTIVE_ZJ_RADAR_INSTALL_TEMP"
-    ACTIVE_ZJ_RADAR_INSTALL_TEMP=""
-  fi
-  if [[ -n "$ACTIVE_ZJ_RADAR_TEMP_DIR" ]]; then
-    rm -rf -- "$ACTIVE_ZJ_RADAR_TEMP_DIR"
-    ACTIVE_ZJ_RADAR_TEMP_DIR=""
   fi
   if [[ -n "${SETUP_CODEX_VALIDATION_TEMP:-}" ]]; then
     rm -rf -- "$SETUP_CODEX_VALIDATION_TEMP"
@@ -1024,106 +1014,18 @@ install_fzf_tab() {
   fi
 }
 
-# Installs the pinned zj-radar CLI used by the tracked Zellij sidebar and Codex hooks.
-install_zj_radar() {
-  local install_dir="$HOME/.local/bin"
-  local binary="$install_dir/zj-radar"
-  local expected_version="${SETUP_ZJ_RADAR_VERSION#v}"
-  local current_version=""
-  local target
-  local expected_sha256
-  local actual_sha256
-  local archive
-  local candidate
-  local url
+# Removes the zj-radar program setup used to download.
+remove_old_zj_radar() {
+  local binary="$HOME/.local/bin/zj-radar"
 
-  header "Installing zj-radar"
-  if [[ -x "$binary" ]]; then
-    current_version="$("$binary" --version 2>/dev/null || true)"
-    if [[ "$current_version" == "zj-radar $expected_version" ]]; then
-      info "zj-radar is already installed at $SETUP_ZJ_RADAR_VERSION"
-      return 0
-    fi
-  fi
-
-  if ! target="$(setup_zj_radar_target "$PLATFORM")"; then
-    fail "No prebuilt zj-radar $SETUP_ZJ_RADAR_VERSION binary supports $PLATFORM/$(uname -m)"
-    return 1
-  fi
-  if ! expected_sha256="$(setup_zj_radar_archive_sha256 "$target")"; then
-    fail "No pinned zj-radar checksum is configured for $target"
-    return 1
-  fi
+  setup_has_old_zj_radar || return 0
   if [[ "$DRY_RUN" == true ]]; then
-    dry "Download, verify, and install zj-radar $SETUP_ZJ_RADAR_VERSION to $binary"
-    return 0
+    dry "Remove the unused download $binary"
+  elif rm -f -- "$binary"; then
+    pass "Removed the unused download $binary"
+  else
+    fail "Could not remove $binary"
   fi
-
-  ACTIVE_ZJ_RADAR_TEMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/setup-zj-radar.XXXXXX")" || {
-    fail "Could not create a temporary directory for zj-radar"
-    return 1
-  }
-  archive="$ACTIVE_ZJ_RADAR_TEMP_DIR/zj-radar.tar.gz"
-  url="https://github.com/$SETUP_ZJ_RADAR_REPO/releases/download/$SETUP_ZJ_RADAR_VERSION/zj-radar-$target.tar.gz"
-  if ! run_spinner "Downloading zj-radar $SETUP_ZJ_RADAR_VERSION" \
-    curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL -o "$archive" "$url"; then
-    fail "Failed to download zj-radar $SETUP_ZJ_RADAR_VERSION"
-    rm -rf -- "$ACTIVE_ZJ_RADAR_TEMP_DIR"
-    ACTIVE_ZJ_RADAR_TEMP_DIR=""
-    return 1
-  fi
-  if ! actual_sha256="$(setup_file_sha256 "$archive")"; then
-    fail "Could not calculate the zj-radar archive checksum"
-    rm -rf -- "$ACTIVE_ZJ_RADAR_TEMP_DIR"
-    ACTIVE_ZJ_RADAR_TEMP_DIR=""
-    return 1
-  fi
-  if [[ "$actual_sha256" != "$expected_sha256" ]]; then
-    fail "zj-radar archive checksum mismatch; refusing to install"
-    rm -rf -- "$ACTIVE_ZJ_RADAR_TEMP_DIR"
-    ACTIVE_ZJ_RADAR_TEMP_DIR=""
-    return 1
-  fi
-  if ! run_spinner "Extracting zj-radar $SETUP_ZJ_RADAR_VERSION" \
-    tar -xzf "$archive" -C "$ACTIVE_ZJ_RADAR_TEMP_DIR"; then
-    fail "Failed to extract zj-radar $SETUP_ZJ_RADAR_VERSION"
-    rm -rf -- "$ACTIVE_ZJ_RADAR_TEMP_DIR"
-    ACTIVE_ZJ_RADAR_TEMP_DIR=""
-    return 1
-  fi
-  if [[ ! -x "$ACTIVE_ZJ_RADAR_TEMP_DIR/zj-radar" ]] ||
-    [[ "$("$ACTIVE_ZJ_RADAR_TEMP_DIR/zj-radar" --version 2>/dev/null || true)" != "zj-radar $expected_version" ]]; then
-    fail "Downloaded zj-radar binary did not report version $expected_version"
-    rm -rf -- "$ACTIVE_ZJ_RADAR_TEMP_DIR"
-    ACTIVE_ZJ_RADAR_TEMP_DIR=""
-    return 1
-  fi
-  if ! mkdir -p "$install_dir"; then
-    fail "Could not create the zj-radar install directory: $install_dir"
-    rm -rf -- "$ACTIVE_ZJ_RADAR_TEMP_DIR"
-    ACTIVE_ZJ_RADAR_TEMP_DIR=""
-    return 1
-  fi
-  candidate="$(mktemp "$install_dir/.zj-radar.setup.XXXXXX")" || {
-    fail "Could not create a temporary zj-radar install file"
-    rm -rf -- "$ACTIVE_ZJ_RADAR_TEMP_DIR"
-    ACTIVE_ZJ_RADAR_TEMP_DIR=""
-    return 1
-  }
-  ACTIVE_ZJ_RADAR_INSTALL_TEMP="$candidate"
-  if ! install -m 0755 "$ACTIVE_ZJ_RADAR_TEMP_DIR/zj-radar" "$candidate" ||
-    ! mv -f -- "$candidate" "$binary"; then
-    fail "Could not atomically install zj-radar to $binary"
-    rm -f -- "$candidate"
-    ACTIVE_ZJ_RADAR_INSTALL_TEMP=""
-    rm -rf -- "$ACTIVE_ZJ_RADAR_TEMP_DIR"
-    ACTIVE_ZJ_RADAR_TEMP_DIR=""
-    return 1
-  fi
-  ACTIVE_ZJ_RADAR_INSTALL_TEMP=""
-  rm -rf -- "$ACTIVE_ZJ_RADAR_TEMP_DIR"
-  ACTIVE_ZJ_RADAR_TEMP_DIR=""
-  pass "zj-radar $SETUP_ZJ_RADAR_VERSION installed"
 }
 
 # Installs Nerd Fonts manually on Linux; macOS uses Homebrew Casks.
@@ -1578,13 +1480,6 @@ setup_repair_apply() (
     return 1
   fi
 
-  if setup_repair_has_action radar "$@"; then
-    install_zj_radar || repair_status=1
-  fi
-  if (( ${#FAILED_TASKS[@]} > 0 || repair_status != 0 )); then
-    return 1
-  fi
-
   if setup_repair_has_action codex "$@"; then
     prepare_codex_yq && sync_codex_config || repair_status=1
   fi
@@ -1609,6 +1504,7 @@ setup_repair_apply() (
   setup_repair_has_action hooks "$@" && configure_git_hooks
   setup_repair_has_action shell "$@" && configure_zsh_shell
   setup_repair_has_action fzf "$@" && install_fzf_tab
+  setup_repair_has_action radar "$@" && remove_old_zj_radar
   setup_repair_has_action history "$@" && import_atuin_history
   if setup_repair_has_action platform "$@"; then
     install_apps

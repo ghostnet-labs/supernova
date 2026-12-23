@@ -187,10 +187,10 @@ one is missing. A work machine has two emails:
 ## What setup manages
 
 - **Dependencies** are declared in `setup/dependencies.sh`: Homebrew formulae,
-  Linux packages, macOS apps, the pinned `fzf-tab` checkout and `zj-radar`
-  binary. A work overlay adds its own rows (packages, Python requirements that
-  go into `.local/JOB-venv`, and external commands that setup only reports as
-  manual follow-up).
+  Linux packages, macOS apps, and the pinned `fzf-tab` checkout. A work overlay
+  adds its own rows (packages, Python requirements that go into
+  `.local/JOB-venv`, and external commands that setup only reports as manual
+  follow-up).
 - **Links**: the home configs in `dotfiles/` (`.zshrc`, `.zprofile`,
   `.aliases`, `.tmux.conf`, `.p10k.zsh`, `.vimrc`, `.vim/`, and
   `.claude/CLAUDE.md`, `.claude/compact-hook.py`) are symlinked into `$HOME`, and app configs (Neovim, Ghostty, btop, Zellij, Git) into
@@ -519,11 +519,10 @@ hand:
   example to bash, run `chsh -s /bin/bash` on macOS or
   `sudo usermod -s /bin/bash "$USER"` on Linux.
 - **Installs**: Homebrew (and on Linux its apt or dnf prerequisites), the
-  packages and macOS apps in `setup/dependencies.sh`, `~/.fzf-tab`,
-  `~/.local/bin/zj-radar` (in `~/.local/bin`, which setup creates), and on
-  Linux the MesloLGS NF fonts in `~/.local/share/fonts`. Remove them with
-  `brew uninstall NAME` or `rm`; setup upgrades a package only when the
-  installed one is too old for it.
+  packages and macOS apps in `setup/dependencies.sh`, `~/.fzf-tab`, an empty
+  `~/.local/bin` if there is none, and on Linux the MesloLGS NF fonts in
+  `~/.local/share/fonts`. Remove them with `brew uninstall NAME` or `rm`; setup
+  upgrades a package only when the installed one is too old for it.
 - **Nightly updates**: `supernova-update --uninstall` stops them.
 - **This checkout**: `core.hooksPath` is set to `.githooks`
   (`git config --unset core.hooksPath`), and `.local/.env.zsh` records the

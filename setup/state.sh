@@ -733,21 +733,12 @@ check_fzf_tab() {
   fi
 }
 
-check_zj_radar() {
-  local binary="$HOME/.local/bin/zj-radar"
-  local expected_version="${SETUP_ZJ_RADAR_VERSION#v}"
-  local current_version
-
-  setup_state_check "zj-radar installation"
-  if [[ ! -x "$binary" ]]; then
-    setup_state_fail "zj-radar is missing or not executable: $binary"
-    return
-  fi
-  current_version="$("$binary" --version 2>/dev/null || true)"
-  if [[ "$current_version" == "zj-radar $expected_version" ]]; then
-    setup_state_complete "zj-radar is installed at pinned version $SETUP_ZJ_RADAR_VERSION"
+check_old_zj_radar() {
+  setup_state_check "old zj-radar download"
+  if setup_has_old_zj_radar; then
+    setup_state_warn "the downloaded zj-radar is no longer used: ~/.local/bin/zj-radar"
   else
-    setup_state_fail "zj-radar version is ${current_version:-unknown}; expected $SETUP_ZJ_RADAR_VERSION"
+    setup_state_complete "no unused zj-radar download"
   fi
 }
 
@@ -897,7 +888,7 @@ setup_state_scan() {
   SETUP_STATE_ACTION="fzf"
   check_fzf_tab
   SETUP_STATE_ACTION="radar"
-  check_zj_radar
+  check_old_zj_radar
   SETUP_STATE_ACTION="history"
   check_atuin_history
 

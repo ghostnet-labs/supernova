@@ -6,6 +6,7 @@ extend-include = [
   "dotfiles/.bin/tmux-codex-status",
   "dotfiles/.bin/tmux-fzf",
   "dotfiles/.bin/zellij-fzf",
+  "dotfiles/.bin/zj-radar",
 ]
 
 [lint]

@@ -104,7 +104,7 @@ dispatch_output="$(HOME="$TMP_ROOT" SETUP_LOCAL_ENV_FILE="$TMP_ROOT/env.zsh" /bi
   cleanup() { trap - EXIT INT TERM; }
   setup_status_start() { :; }
   verify_dependencies() { printf "verify\n"; }
-  install_zj_radar() { printf "radar\n"; }
+  remove_old_zj_radar() { printf "radar\n"; }
   prepare_codex_yq() { printf "yq\n"; }
   sync_codex_config() { printf "codex\n"; }
   create_work_dir() { printf "work\n"; }
@@ -118,10 +118,9 @@ dispatch_output="$(HOME="$TMP_ROOT" SETUP_LOCAL_ENV_FILE="$TMP_ROOT/env.zsh" /bi
   install_apps() { printf "apps\n"; }
   configure_rectangle() { printf "rectangle\n"; }
   install_fonts_linux() { printf "fonts\n"; }
-  setup_repair_apply true acme radar codex metadata links hooks work paths shell fzf platform
+  setup_repair_apply true acme codex metadata links hooks work paths shell fzf radar platform
 ' _ "$REPAIR")"
-assert_in_order "$dispatch_output" verify radar
-assert_in_order "$dispatch_output" radar yq
+assert_in_order "$dispatch_output" verify yq
 assert_in_order "$dispatch_output" yq codex
 assert_in_order "$dispatch_output" codex work
 assert_in_order "$dispatch_output" work paths
@@ -498,44 +497,32 @@ guard_output="$(HOME="$TMP_ROOT" /bin/bash -c '
 assert_contains "$guard_output" guard
 assert_not_contains "$guard_output" mutation
 
-radar_fixture="$TMP_ROOT/zj-radar-fixture"
-radar_archive="$TMP_ROOT/zj-radar-fixture.tar.gz"
-mkdir -p "$radar_fixture"
-printf '#!/bin/sh\nprintf "zj-radar 0.4.1\\n"\n' >"$radar_fixture/zj-radar"
-chmod +x "$radar_fixture/zj-radar"
-tar -czf "$radar_archive" -C "$radar_fixture" zj-radar
+# --fix removes only the zj-radar program setup used to download.
 radar_home="$TMP_ROOT/radar-home"
-TEST_ZJ_ARCHIVE="$radar_archive" HOME="$radar_home" /bin/bash -c '
-  source "$1"
-  PLATFORM=ubuntu
-  DRY_RUN=false
-  SETUP_REPAIR_COMPACT=false
-  FAILED_TASKS=()
-  setup_zj_radar_target() { printf "x86_64-unknown-linux-musl\n"; }
-  setup_zj_radar_archive_sha256() { setup_file_sha256 "$TEST_ZJ_ARCHIVE"; }
-  setup_status_start() { :; }
-  header() { :; }
-  info() { :; }
-  pass() { :; }
-  fail() { printf "failure: %s\n" "$1" >&2; }
-  run_spinner() { shift; "$@"; }
-  curl() {
-    local previous=""
-    local argument
-    for argument in "$@"; do
-      if [[ "$previous" == -o ]]; then
-        cp "$TEST_ZJ_ARCHIVE" "$argument"
-        return
-      fi
-      previous="$argument"
-    done
-    return 1
-  }
-  install_zj_radar
-' _ "$REPAIR" || fail_test "pinned zj-radar fixture installation failed"
-[[ -x "$radar_home/.local/bin/zj-radar" ]] || fail_test "zj-radar fixture was not installed"
-[[ "$("$radar_home/.local/bin/zj-radar" --version)" == "zj-radar 0.4.1" ]] ||
-  fail_test "installed zj-radar fixture reported the wrong version"
+radar_binary="$radar_home/.local/bin/zj-radar"
+mkdir -p "${radar_binary%/*}"
+run_radar_removal() {
+  HOME="$radar_home" DRY_RUN="$1" /bin/bash -c '
+    dry_run="$DRY_RUN"
+    source "$1"
+    DRY_RUN="$dry_run"
+    dry() { printf "dry: %s\n" "$1"; }
+    pass() { :; }
+    fail() { printf "failure: %s\n" "$1" >&2; }
+    remove_old_zj_radar
+  ' _ "$REPAIR"
+}
+printf '#!/bin/sh\nprintf "zj-radar 0.4.1\\n"\n' >"$radar_binary"
+chmod +x "$radar_binary"
+assert_contains "$(run_radar_removal true)" "dry: Remove the unused download $radar_binary"
+[[ -e "$radar_binary" ]] || fail_test "a dry run removed the zj-radar download"
+run_radar_removal false || fail_test "removing the zj-radar download failed"
+[[ ! -e "$radar_binary" ]] || fail_test "the zj-radar download was not removed"
+run_radar_removal false || fail_test "a missing zj-radar download counted as a failure"
+printf '#!/bin/sh\nprintf "zj-radar 0.5.0\\n"\n' >"$radar_binary"
+chmod +x "$radar_binary"
+run_radar_removal false
+[[ -e "$radar_binary" ]] || fail_test "another zj-radar program was removed"
 
 lock_dir="$TMP_ROOT/repair.lock"
 HOME="$TMP_ROOT" SETUP_INSTALL_LOCK_DIR="$lock_dir" /bin/bash -c '

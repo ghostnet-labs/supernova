@@ -1,0 +1,166 @@
+#!/usr/bin/env python3
+# setup-test: Codex status for the Zellij sidebar
+"""Tests for the zj-radar command the Codex hooks run.
+
+The expected messages were recorded from the zj-radar 0.4.1 program it replaced.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+
+SCRIPT = Path(__file__).parents[2] / "dotfiles" / ".bin" / "zj-radar"
+
+
+def tool(name: str, command: str = "", event: str = "PreToolUse") -> dict[str, object]:
+    return {"hook_event_name": event, "tool_name": name, "tool_input": {"command": command}}
+
+
+def prompt(text: str) -> dict[str, object]:
+    return {"hook_event_name": "UserPromptSubmit", "prompt": text}
+
+
+def stop(message: str) -> dict[str, object]:
+    return {"hook_event_name": "Stop", "last_assistant_message": message}
+
+
+# Each event with the status, message and task the sidebar gets for it.
+EXPECTED = (
+    (prompt("\n  fix the tests  \nand lint"), "running", "working", "fix the tests"),
+    (prompt("Yes!"), "running", "working", ""),
+    (prompt("/side what is this"), "running", "working", ""),
+    (prompt("<task-notification>done"), "running", "working", ""),
+    (tool("Bash", "cd /x && git push"), "running", "pushing", ""),
+    (tool("Bash", "cargo test --all", "PostToolUse"), "running", "running tests", ""),
+    (tool("Bash", "/usr/bin/ls latest"), "running", "running ls", ""),
+    (tool("apply_patch"), "running", "editing files", ""),
+    (tool("mcp__linear__list_issues"), "running", "using list_issues", ""),
+    (tool("update_plan"), "running", "working", ""),
+    ({"hook_event_name": "PermissionRequest"}, "pending", "approval requested", ""),
+    (
+        {"hook_event_name": "PermissionRequest", "tool_input": {"description": "Push it"}},
+        "pending",
+        "Push it",
+        "",
+    ),
+    ({"hook_event_name": "SubagentStart"}, "running", "delegating", ""),
+    ({"hook_event_name": "SubagentStop", "last_assistant_message": "Found it"}, "running", "Found it", ""),
+    (stop("All done"), "done", "All done", ""),
+    (stop("All done.\nShall I push?\n"), "pending", "Shall I push?", ""),
+    (stop("é" * 600), "done", "é" * 512, ""),
+)
+
+
+class ZjRadarTest(unittest.TestCase):
+    def setUp(self) -> None:
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name).resolve()
+        self.environment = {
+            "PATH": f"{self.root}:{os.environ['PATH']}",
+            "HOME": str(self.root),
+            "ZELLIJ": "0",
+            "ZELLIJ_PANE_ID": "7",
+        }
+
+    def notify(self, event: object, *options: str, **environment: str) -> str:
+        completed = subprocess.run(
+            [str(SCRIPT), "notify", "codex", *options],
+            input=event if isinstance(event, str) else json.dumps(event),
+            env=self.environment | environment,
+            cwd=self.root,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            check=True,
+        )
+        return completed.stdout
+
+    def message(self, event: dict[str, object], cwd: Path) -> dict[str, object]:
+        return json.loads(self.notify({"cwd": str(cwd), **event}, "--dry-run"))
+
+    def fake_zellij(self, body: str) -> None:
+        zellij = self.root / "zellij"
+        zellij.write_text(f"#!/bin/sh\n{body}\n")
+        zellij.chmod(0o755)
+
+    def test_events_become_the_recorded_messages(self) -> None:
+        for event, status, message, task in EXPECTED:
+            with self.subTest(event=event):
+                self.assertEqual(
+                    self.message(event, self.root),
+                    {
+                        "v": 1,
+                        "source": "codex",
+                        "pane": {"type": "terminal", "id": 7},
+                        "status": status,
+                        "repo": "",
+                        "branch": "",
+                        "msg": message,
+                        "task": task,
+                    },
+                )
+
+    def test_nothing_is_sent_without_a_usable_event_or_pane(self) -> None:
+        self.assertEqual(self.notify({**stop("x"), "transcript_path": None}, "--dry-run"), "")
+        for event in ("", "{", "[]", '{"hook_event_name": "SessionStart"}'):
+            self.assertEqual(self.notify(event, "--dry-run"), "", event)
+        self.assertEqual(self.notify(stop("x"), "--dry-run", ZELLIJ_PANE_ID="plugin_3"), "")
+        del self.environment["ZELLIJ"]
+        self.assertEqual(self.notify(stop("x"), "--dry-run"), "")
+
+    def test_a_linked_worktree_reports_the_main_repository(self) -> None:
+        def git(*arguments: str) -> None:
+            identity = ("-c", "user.name=Test", "-c", "user.email=test@example.com")
+            subprocess.run(
+                ["git", *identity, *arguments], cwd=self.root, env=self.environment, check=True, capture_output=True
+            )
+
+        git("init", "-b", "main", "shop")
+        git("-C", "shop", "commit", "--allow-empty", "-m", "first")
+        git("-C", "shop", "worktree", "add", "-b", "feat/cart", "../cart")
+        for directory, branch in (("shop", "main"), ("cart", "feat/cart")):
+            message = self.message(stop("x"), self.root / directory)
+            self.assertEqual((message["repo"], message["branch"]), ("shop", branch))
+
+    def test_the_message_goes_to_the_sidebar_pipe(self) -> None:
+        self.fake_zellij(f"printf '%s\\n' \"$@\" >'{self.root}/sent'")
+        self.assertEqual(self.notify({**stop("it's $HOME"), "cwd": str(self.root)}), "")
+        *arguments, payload = (self.root / "sent").read_text().splitlines()
+        self.assertEqual(arguments, ["pipe", "--name", "zj_radar.status.v1", "--"])
+        self.assertEqual(json.loads(payload)["msg"], "it's $HOME")
+
+    def test_a_stuck_send_ends_even_when_codex_kills_the_hook(self) -> None:
+        started = self.root / "started"
+        self.fake_zellij(f"echo $$ >'{started}.new'; mv '{started}.new' '{started}'; exec sleep 60")
+        hook = subprocess.Popen(
+            [str(SCRIPT), "notify", "codex"], stdin=subprocess.PIPE, env=self.environment, cwd=self.root
+        )
+        assert hook.stdin
+        hook.stdin.write(json.dumps(tool("Bash", "ls")).encode())
+        hook.stdin.close()
+        deadline = time.monotonic() + 30
+        while not started.exists() and time.monotonic() < deadline:
+            time.sleep(0.02)
+        sender = int(started.read_text())
+        hook.kill()
+        hook.wait()
+        while time.monotonic() < deadline:
+            try:
+                os.kill(sender, 0)
+            except ProcessLookupError:
+                return
+            time.sleep(0.05)
+        os.kill(sender, 9)
+        self.fail("the stuck zellij was never stopped")
+
+
+if __name__ == "__main__":
+    unittest.main()
