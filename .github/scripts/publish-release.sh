@@ -145,7 +145,10 @@ update_pins() {
   touch "$state_dir/pins"
   message="$(maintain pins)"
   setup_status_info "$message"
-  [[ "$message" != "Needs you:"* ]] || notify "supernova releases" "$message"
+  case "$message" in
+    Retry:*) rm "$state_dir/pins" ;;
+    "Needs you:"*) notify "supernova releases" "$message" ;;
+  esac
 }
 
 publish() {

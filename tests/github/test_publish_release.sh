@@ -77,6 +77,12 @@ assert_contains "$output" 'Nothing new since v0.1.9'
 assert_equals "$(cat "$CALLS")" 'maintain pins'
 publish 0
 assert_equals "$(cat "$CALLS")" ''
+echo 'Retry: main changed' >"$HOME/maintained"
+rm "$state/pins"
+publish 0
+publish 0
+assert_equals "$(cat "$CALLS")" 'maintain pins'
+echo 'Nothing newer to pin' >"$HOME/maintained"
 
 # A dry run does everything but publish.
 change apps/one

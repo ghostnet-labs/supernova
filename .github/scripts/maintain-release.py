@@ -98,8 +98,15 @@ def failed_checks(url):
     return ["checks that did not end"]
 
 
-def merge(url, commit):
-    run("gh", "pr", "merge", url, "--rebase", "--match-head-commit", commit)
+def merge(url, branch, commit):
+    try:
+        run("gh", "pr", "merge", url, "--rebase", "--match-head-commit", commit)
+    except subprocess.CalledProcessError:
+        if run("gh", "pr", "view", url, "--json", "mergeable", "--jq", ".mergeable") != "CONFLICTING":
+            raise
+        run("gh", "pr", "close", url, "--comment", "main changed while the checks ran, so this starts over from there.")
+        run("git", "push", "--quiet", "origin", "--delete", branch)
+        raise Stop("Retry: main changed while the checks ran") from None
 
 
 # =====[ What supernova pins ]==================================================
@@ -132,8 +139,11 @@ def update_pins(tree):
         text = text.replace(f'{name}="{old}"', f'{name}="{value}"')
         return old != value
 
+    # The pinned commit can be newer than the newest tag.
     version, commit = newest_tag("Aloxaf/fzf-tab")
-    if pin("SETUP_FZF_TAB_REF", commit):
+    pinned = re.search(r'^SETUP_FZF_TAB_REF="(.*)"$', text, re.MULTILINE)[1]
+    if run("gh", "api", f"repos/Aloxaf/fzf-tab/compare/{pinned}...{commit}", "--jq", ".status") == "ahead":
+        pin("SETUP_FZF_TAB_REF", commit)
         changes.append(f"fzf-tab {version}")
     version, _ = newest_tag("cli/cli")
     if pin("SETUP_GH_VERSION", version):
@@ -197,7 +207,7 @@ Homebrew's tools get their updates with each release, and these only when someon
 """)
         if failed := failed_checks(url):
             raise Stop(f"Needs you: the newest {what} did not pass {', '.join(failed)}: {url}")
-        merge(url, commit)
+        merge(url, PINS_BRANCH, commit)
         raise Stop(f"Fixed: updated {what}")
 
 
@@ -304,7 +314,7 @@ def fix(version, start, reason):
             raise Stop(f"Needs you: a fix for {version} passes, but {', '.join(found)}. Merge it if you agree: {url}")
         if failed := failed_checks(url):
             raise Stop(f"Needs you: a fix for {version} did not pass {', '.join(failed)}: {url}")
-        merge(url, commit)
+        merge(url, branch, commit)
         raise Stop(f"{said} {url}")
 
 

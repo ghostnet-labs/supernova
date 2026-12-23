@@ -37,6 +37,8 @@ if line.startswith("run list"): print((home / "runs").read_text() if (home / "ru
 elif line.startswith("run view"): print("the log of a check")
 elif line.startswith("pr list"): print((home / "open").read_text() if (home / "open").exists() else "", end="")
 elif line.startswith("pr checks"): print((home / "checks").read_text())
+elif line.startswith("pr view"): print("CONFLICTING")
+elif line.startswith("pr merge") and (home / "conflict").exists(): sys.exit(1)
 """
 
 
@@ -146,6 +148,15 @@ class MaintainTests(unittest.TestCase):
             self.write("said", "Needs you: a decision")
             self.assertEqual(self.fix(), ("Needs you: a decision", []))
             self.assertEqual((self.home / "supernova/.local/update/fixes/github.log").read_text(), "the log of a check")
+
+    def test_a_fix_that_no_longer_fits_starts_over(self):
+        self.write("fix", "echo new >tool")
+        self.write("conflict", "")
+        self.git("-C", self.home / "supernova", "config", "remote.origin.pushurl", str(self.home / "origin"))
+        self.git("-C", self.home / "origin", "branch", "fix/release-" + self.git("-C", self.home / "origin", "rev-parse", "HEAD")[:9])
+        self.assertEqual(self.fix()[0], "Retry: main changed while the checks ran")
+        self.assertIn("gh pr close https://example.com/1", (self.home / "calls").read_text())
+        self.assertNotIn("fix/", self.git("-C", self.home / "origin", "branch"))
 
     def test_an_open_fix_waits(self):
         self.write("open", "https://example.com/1")
