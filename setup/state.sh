@@ -15,13 +15,13 @@ source "$SETUP_STATE_DIR/claude_config_helpers.sh"
 
 SETUP_STATE_AREAS=(
   "Repository"
-  "Dependencies"
   "Codex"
   "Claude"
   "Files and Paths"
   "Shell and Plugins"
   "Platform Assets"
   "Work Environment"
+  "Dependencies"
 )
 # Optional callers' hooks: SETUP_STATE_ON_CHECK gets each check's label as it
 # starts, SETUP_STATE_ON_AREA_DONE each area's name once its checks are done.
@@ -844,6 +844,8 @@ setup_state_scan() {
   saved_job="$CONFIG_JOB"
   [[ -n "$SETUP_WORK_ROOT" ]] && CONFIG_WORK_ROOT="$SETUP_WORK_ROOT"
   SETUP_STATE_PLATFORM="$(setup_detect_platform)"
+  # The slowest check runs while the others do; Dependencies, the last area, reads it.
+  [[ "$SETUP_STATE_PLATFORM" != macos ]] || setup_start_brew_linkage
 
   if [[ -n "$desired_work" ]]; then
     setup_state_enter_area "Files and Paths"
@@ -865,11 +867,6 @@ setup_state_scan() {
   check_repo_sources
   SETUP_STATE_ACTION="hooks"
   check_git_hooks
-
-  setup_state_enter_area "Dependencies"
-  SETUP_STATE_ACTION="dependencies"
-  check_command brew
-  check_dependencies "$SETUP_STATE_PLATFORM"
 
   setup_state_enter_area "Codex"
   SETUP_STATE_ACTION="codex"
@@ -907,6 +904,11 @@ setup_state_scan() {
   setup_state_enter_area "Work Environment"
   SETUP_STATE_ACTION="work"
   check_work_environment
+
+  setup_state_enter_area "Dependencies"
+  SETUP_STATE_ACTION="dependencies"
+  check_command brew
+  check_dependencies "$SETUP_STATE_PLATFORM"
   setup_state_finish_areas_before ""
 
   (( FAILURES == 0 && WARNINGS == 0 ))

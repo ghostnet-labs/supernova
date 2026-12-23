@@ -187,7 +187,7 @@ HOME="$TMP_ROOT" PATH="$doctor_path" TEST_BREW_PREFIX="$brew_prefix" SETUP_LOCAL
   SETUP_STATE_ON_AREA_DONE=log_area
   setup_state_scan false "" false || true
 ' _ "$STATE" "$area_log"
-expected_areas="$(printf '%s\n' Repository Dependencies Codex Claude "Files and Paths" "Shell and Plugins" "Platform Assets" "Work Environment")"
+expected_areas="$(printf '%s\n' Repository Codex Claude "Files and Paths" "Shell and Plugins" "Platform Assets" "Work Environment" Dependencies)"
 [[ "$(<"$area_log")" == "$expected_areas" ]] || fail_test "areas did not finish once each, in order: $(<"$area_log")"
 
 external_missing="$TMP_ROOT/external-runtime-path"
