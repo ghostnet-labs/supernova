@@ -1,10 +1,11 @@
 #!/usr/bin/env -S python3 -IS
-# toolbox: internal zellij codex | Internal Codex hook that shows a session's status in the Zellij Radar sidebar.
-# toolbox-args: notify codex [--dry-run]
-"""Tell the Zellij Radar sidebar what a Codex session is doing.
+# toolbox: internal zellij codex claude | Internal Codex and Claude hook that shows a session's status in the Zellij Radar sidebar.
+# toolbox-args: notify codex|claude [--dry-run]
+"""Tell the Zellij Radar sidebar what a Codex or Claude session is doing.
 
-Replaces the zj-radar program for the hooks in dotfiles/codex/config.toml. The
-messages follow the zj_radar.status.v1 contract the sidebar plugin reads.
+Replaces the zj-radar program for the hooks in dotfiles/codex/config.toml and
+dotfiles/.claude/settings.managed.json. The messages follow the
+zj_radar.status.v1 contract the sidebar plugin reads.
 """
 
 from __future__ import annotations
@@ -34,6 +35,16 @@ COMMAND_ACTIVITY = (
     ("(build|compile)", "building"),
     ("install", "installing"),
 )
+TOOL_ACTIVITY = {
+    "apply_patch": "editing files",
+    "Edit": "editing files",
+    "Write": "editing files",
+    "NotebookEdit": "editing files",
+    "Read": "reading files",
+    "Grep": "searching",
+    "Glob": "searching",
+    "Agent": "delegating",
+}
 # Short replies that must not replace the task name.
 REPLIES = set(
     "y,yes,yep,yeah,n,no,ok,okay,k,sure,go,go ahead,proceed,continue,do it,lgtm,"
@@ -51,8 +62,8 @@ def lines(value: object) -> list[str]:
 
 def activity(tool: str, tool_input: dict) -> str:
     """Describe a tool call in a few words."""
-    if tool == "apply_patch":
-        return "editing files"
+    if tool in TOOL_ACTIVITY:
+        return TOOL_ACTIVITY[tool]
     if tool.startswith("mcp__"):
         name = tool.rsplit("__", 1)[-1]
         return f"using {name}" if name else "working"
@@ -67,15 +78,21 @@ def activity(tool: str, tool_input: dict) -> str:
 def task_name(prompt: object) -> str:
     """Name the task after the prompt's first line; empty keeps the last name."""
     first = (lines(prompt) or [""])[0]
-    # Codex sends its own notices as prompts too, wrapped in <tags>.
+    # Both send their own notices as prompts too, wrapped in <tags>.
     if first.startswith(("/", "<")) or first.lower().rstrip(".!?,").strip() in REPLIES:
         return ""
     return first
 
 
+def question(tool_input: dict) -> str:
+    """Return the first question Claude's AskUserQuestion tool asks."""
+    questions = tool_input.get("questions")
+    return text(questions[0].get("question")) if isinstance(questions, list) and questions else ""
+
+
 def status(event: dict) -> tuple[str, str] | None:
     """Return the event's status and message, or None when it changes nothing."""
-    # /side chats share the pane but have no transcript.
+    # Codex's /side chats share the pane but have no transcript.
     if event.get("transcript_path", "") is None:
         return None
     name = event.get("hook_event_name")
@@ -88,7 +105,7 @@ def status(event: dict) -> tuple[str, str] | None:
     if name in ("PreToolUse", "PostToolUse"):
         return "running", activity(text(event.get("tool_name")), tool_input)
     if name == "PermissionRequest":
-        reasons = (text(tool_input.get("description")), text(event.get("message")))
+        reasons = (text(tool_input.get("description")), text(event.get("message")), question(tool_input))
         return "pending", next((r for r in reasons if r.strip()), "approval requested")
     if name == "SubagentStart":
         return "running", "delegating"
@@ -100,6 +117,10 @@ def status(event: dict) -> tuple[str, str] | None:
         if last_line.endswith(("?", "？")):
             return "pending", last_line
         return "done", text(last_message)
+    if name == "StopFailure":
+        return "error", text(last_message) or text(event.get("error"))
+    if name == "SessionEnd":  # Also sent by /clear. Clears the row.
+        return "idle", ""
     return None
 
 
@@ -166,12 +187,12 @@ def shared_server_pane(event: dict, dry_run: bool) -> str:
     return pane
 
 
-def notify(dry_run: bool) -> None:
+def notify(agent: str, dry_run: bool) -> None:
     event = json.loads(sys.stdin.buffer.read(MAX_INPUT_BYTES))
     update = status(event)
     if update is None:
         return
-    if in_shared_server():
+    if agent == "codex" and in_shared_server():
         pane = shared_server_pane(event, dry_run)
     else:
         pane = os.environ.get("ZELLIJ_PANE_ID", "") if "ZELLIJ" in os.environ else ""
@@ -186,7 +207,7 @@ def notify(dry_run: bool) -> None:
     payload = json.dumps(
         {
             "v": 1,
-            "source": "codex",
+            "source": agent,
             "pane": {"type": "terminal", "id": int(pane)},
             "status": state,
             "repo": repo[:MAX_FIELD_CHARS],
@@ -205,18 +226,18 @@ def notify(dry_run: bool) -> None:
     os.execvp("sh", ["sh", "-c", SEND, "zj-radar", limit, PIPE_NAME, payload])
 
 
-def parse_arguments() -> bool:
-    """Return whether this is a dry run."""
+def parse_arguments() -> tuple[str, bool]:
+    """Return the agent and whether this is a dry run."""
     import argparse
 
     parser = argparse.ArgumentParser(
         prog="zj-radar",
-        usage="zj-radar notify codex [--dry-run]",
-        description="Show a Codex session's status in the Zellij Radar sidebar. Codex runs this\n"
-        "from its hooks, with the event as JSON on standard input.",
+        usage="zj-radar notify {codex,claude} [--dry-run]",
+        description="Show a Codex or Claude session's status in the Zellij Radar sidebar. The agent\n"
+        "runs this from its hooks, with the event as JSON on standard input.",
         epilog="Examples:\n"
         "  zj-radar notify codex <event.json\n"
-        "  zj-radar notify codex --dry-run <event.json\n\n"
+        "  zj-radar notify claude --dry-run <event.json\n\n"
         "Environment:\n"
         "  ZELLIJ, ZELLIJ_PANE_ID  Set by Zellij; without them nothing is sent. Hooks run by\n"
         "                          Codex's shared server look up the session's pane instead.\n"
@@ -224,18 +245,20 @@ def parse_arguments() -> bool:
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument("action", choices=("notify",), help="send one status update")
-    parser.add_argument("agent", choices=("codex",), help="the agent that is reporting")
+    parser.add_argument("agent", choices=("codex", "claude"), help="the agent that is reporting")
     parser.add_argument("--dry-run", action="store_true", help="Print the message instead of sending it.")
-    return parser.parse_args().dry_run
+    arguments = parser.parse_args()
+    return arguments.agent, arguments.dry_run
 
 
 def main() -> None:
-    # Codex runs this around every tool call, and building the parser takes 12 ms.
-    dry_run = sys.argv[1:] != ["notify", "codex"] and parse_arguments()
+    # Agents run this around every tool call, and building the parser takes 12 ms.
+    hook = sys.argv[1:] in (["notify", "codex"], ["notify", "claude"])
+    agent, dry_run = (sys.argv[2], False) if hook else parse_arguments()
     try:
-        notify(dry_run)
+        notify(agent, dry_run)
     except (AttributeError, OSError, ValueError, RecursionError):
-        pass  # A malformed event or a missing git must never fail the Codex hook.
+        pass  # A malformed event or a missing git must never fail the hook.
 
 
 if __name__ == "__main__":

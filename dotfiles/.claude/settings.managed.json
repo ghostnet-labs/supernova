@@ -4,6 +4,28 @@
     "swift-lsp@claude-plugins-official": true
   },
   "hooks": {
+    "PermissionRequest": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ -z \"$ZELLIJ\" ] || zj-radar notify claude",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ -z \"$ZELLIJ\" ] || zj-radar notify claude",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
     "PreCompact": [
       {
         "hooks": [
@@ -11,6 +33,28 @@
             "type": "command",
             "command": "\"$HOME\"/.claude/compact-hook.py snapshot",
             "timeout": 30
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ -z \"$ZELLIJ\" ] || zj-radar notify claude",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ -z \"$ZELLIJ\" ] || zj-radar notify claude",
+            "timeout": 10
           }
         ]
       }
@@ -23,6 +67,39 @@
             "type": "command",
             "command": "\"$HOME\"/.claude/compact-hook.py restore",
             "timeout": 30
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ -z \"$ZELLIJ\" ] || zj-radar notify claude",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "StopFailure": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ -z \"$ZELLIJ\" ] || zj-radar notify claude",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ -z \"$ZELLIJ\" ] || zj-radar notify claude",
+            "timeout": 10
           }
         ]
       }
