@@ -951,9 +951,10 @@ final class ActivityModel: ObservableObject {
     let repositoryRoot: String
     @Published private(set) var repos: [String] = []
     @Published private var localRepositories: [LocalRepository] = []
-    @Published private var repositoryEvents: [ActivityEvent] = []
+    @Published private var repositoryEvents: [ActivityEvent] = [] { didSet { sortEvents() } }
     @Published var repositorySelection: RepositorySelection {
         didSet {
+            sortEvents()
             let key = "repositorySelection:\(repositoryRoot)"
             if let saved = repositorySelection.saved { defaults.set(saved, forKey: key) }
             else { defaults.removeObject(forKey: key) }
@@ -1011,7 +1012,9 @@ final class ActivityModel: ObservableObject {
     }
 
     var visibleEvents: [ActivityEvent] { hideBots ? events.filter { !$0.isBot } : events }
-    var events: [ActivityEvent] { GitHubClient.latest(repositoryEvents, selection: repositorySelection) }
+    /// Kept, because sorting hundreds takes 3 ms and each redraw reads them several times.
+    private(set) var events: [ActivityEvent] = []
+    private func sortEvents() { events = GitHubClient.latest(repositoryEvents, selection: repositorySelection) }
     var selectedPulls: [ActivityEvent] { pulls.map(\.event).filter { repositorySelection.includes($0.repo) } }
     var visiblePulls: [ActivityEvent] { selectedPulls.filter { !hideBots || !$0.isBot } }
     var selectedRepoCount: Int { repos.filter(repositorySelection.includes).count }
