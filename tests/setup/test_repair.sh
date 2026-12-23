@@ -436,6 +436,9 @@ rectangle_running_output="$(run_rectangle_configure macos true 0 0)"
 assert_contains "$rectangle_running_output" "Restart Rectangle to use its new settings"
 assert_not_contains "$rectangle_running_output" "open:"
 
+rectangle_guided_output="$(SETUP_PROGRESS_FILE=/dev/null run_rectangle_configure macos false 0 0)"
+assert_not_contains "$rectangle_guided_output" "open:"
+
 rectangle_open_failure_output="$(run_rectangle_configure macos false 0 1)"
 assert_contains "$rectangle_open_failure_output" "warning: Rectangle could not be started"
 

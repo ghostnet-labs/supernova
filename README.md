@@ -223,8 +223,8 @@ does when one is missing. A work machine has two emails:
   saves the last task list and any `.swarm/` ledger state, brings them back, and
   points the session to the project's `PROGRESS.md`. It does nothing where there's nothing to save.
 - **Rectangle**: fix mode applies `SETUP_RECTANGLE_SETTINGS` from
-  `setup/dependencies.sh` and starts the app. Allow it under Accessibility when
-  macOS asks; a script can't grant that. Change a setting in that list, not in
+  `setup/dependencies.sh` and starts the app, which the guided setup does at its
+  end. Allow it under Accessibility when it asks; a script can't grant that. Change a setting in that list, not in
   the app, or `--check` reports it and `--fix` puts it back.
 - **Git**: shared settings live in `dotfiles/git/config`. Put identity,
   credentials, and machine-specific settings in `~/.gitconfig`, which overrides
