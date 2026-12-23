@@ -178,8 +178,9 @@ tip/upstream/unmerged-commit checks, and conflicting rebases are aborted.
 
 Sources live here; shared agent components are in `../lib/agents/`, and shared Git,
 PR, and diff components are in `../lib/worktrees/`. `session_stream.py` is the
-streaming core `codex-sessions` and `claude-sessions` import, and `install_support.py`
-writes the build manifest and login agent. Agent Workspace owns one persistent stream per provider and
+streaming core `codex-sessions` and `claude-sessions` import, `mac_processes.py` finds
+the running agents for them, and `install_support.py` writes the build manifest and
+login agent. Agent Workspace owns one persistent stream per provider and
 shares one Git snapshot across its menu bar, sessions, and worktree views.
 Unselected transcripts are not loaded. Provider updates do not rescan Git unless
 the discovered project inventory changes. macOS reports which folders change, and
