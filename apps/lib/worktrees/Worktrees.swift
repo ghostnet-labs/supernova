@@ -875,10 +875,11 @@ final class WorktreeModel: ObservableObject {
         pullsTask = Task {
             let result = await lookup(queries)
             guard generation == pullsGeneration else { return }
-            pulls = result.pulls
+            // Most lookups find nothing new, and each assignment redraws.
+            if pulls != result.pulls { pulls = result.pulls }
             // A pull request that dropped out of the list can't stay selected.
-            selection.formIntersection(selectableIDs)
-            pullsError = result.error
+            if !selection.isSubset(of: selectableIDs) { selection.formIntersection(selectableIDs) }
+            if pullsError != result.error { pullsError = result.error }
             loadingPulls = false
         }
     }

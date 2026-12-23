@@ -132,8 +132,8 @@ struct WorkspaceView: View {
             }
             // Keep both lists mounted through tab switches and collapse/expand transitions.
             ZStack {
-                sidebarList(.sessions) { sessionNavigation }
-                sidebarList(.repositories) { repositoryNavigation }
+                RedrawWhen(sidebarSessions) { shown in sidebarList(.sessions, shown.showing) { sessionNavigation(shown) } }.equatable()
+                RedrawWhen(sidebarRepositories) { shown in sidebarList(.repositories, shown.showing) { repositoryNavigation(shown) } }.equatable()
             }
             if !sidebarCollapsed {
                 appearanceButton(showTitle: true).padding(12)
@@ -222,35 +222,51 @@ struct WorkspaceView: View {
             .accessibilityHidden(sidebarCollapsed)
     }
 
-    private func sidebarList<Content: View>(_ mode: SidebarMode, @ViewBuilder content: () -> Content) -> some View {
+    private func sidebarList<Content: View>(_ mode: SidebarMode, _ showing: Bool, @ViewBuilder content: () -> Content) -> some View {
         List(selection: Binding<WorkspacePage?>(get: { model.page }, set: { page in
             if let page, page != model.page { selectSidebar(page) }
         })) { content() }
             .listStyle(.sidebar)
             .environment(\.defaultMinListRowHeight, 32)
             .scrollContentBackground(.hidden)
-            .opacity(sidebarMode == mode ? 1 : 0)
-            .disabled(sidebarMode != mode)
-            .allowsHitTesting(sidebarMode == mode)
-            .accessibilityHidden(sidebarMode != mode)
+            .opacity(showing ? 1 : 0)
+            .disabled(!showing)
+            .allowsHitTesting(showing)
+            .accessibilityHidden(!showing)
     }
 
-    private var sessionNavigation: some View {
+    private var sidebarSessions: SidebarSessions {
+        func rows(_ sessions: [CodexSession]) -> [SidebarSessions.Row] {
+            sessions.filter(model.matches).map { .init(session: $0, pinned: model.sessions.isPinned($0.id)) }
+        }
+        return SidebarSessions(showing: sidebarMode == .sessions, page: model.page, live: rows(model.live),
+                               recent: rows(model.recent), recentExpanded: recentExpanded)
+    }
+
+    private var sidebarRepositories: SidebarRepositories {
+        let pinned = Set(pinnedRepositories.split(separator: "\n").map(String.init))
+        return SidebarRepositories(showing: sidebarMode == .repositories, page: model.page, groups: model.groups.map { group in
+            .init(root: group.root, name: group.name, pinned: pinned.contains(group.root), expanded: model.expandedRepositories.contains(group.root),
+                  worktrees: group.records.map { .init(path: $0.path, name: $0.name, branch: $0.branch, isPrimary: $0.isPrimary, changes: $0.changes) })
+        })
+    }
+
+    private func sessionNavigation(_ shown: SidebarSessions) -> some View {
         Group {
             nav("All Sessions", "text.bubble", .init(kind: .history))
-                .workspaceSidebarSelection(.init(kind: .history), current: model.page)
+                .workspaceSidebarSelection(.init(kind: .history), current: shown.page)
             nav("Mission Control", "square.grid.2x2", .init(kind: .dashboard))
-                .workspaceSidebarSelection(.init(kind: .dashboard), current: model.page)
+                .workspaceSidebarSelection(.init(kind: .dashboard), current: shown.page)
             Section {
-                ForEach(model.live.filter(model.matches)) { session in
-                    sessionRow(session, compact: true)
-                    .workspaceSidebarSelection(.init(kind: .conversation, key: session.id), current: model.page)
+                ForEach(shown.live) { row in
+                    sessionRow(row.session, compact: true)
+                    .workspaceSidebarSelection(.init(kind: .conversation, key: row.id), current: shown.page)
                 }
             }
             DisclosureGroup(isExpanded: $recentExpanded) {
-                ForEach(model.recent.filter(model.matches)) { session in
-                    sessionRow(session, compact: true)
-                        .workspaceSidebarSelection(.init(kind: .conversation, key: session.id), current: model.page)
+                ForEach(shown.recent) { row in
+                    sessionRow(row.session, compact: true)
+                        .workspaceSidebarSelection(.init(kind: .conversation, key: row.id), current: shown.page)
                 }
             } label: {
                 Button { recentExpanded.toggle() } label: {
@@ -266,29 +282,28 @@ struct WorkspaceView: View {
         }
     }
 
-    private var repositoryNavigation: some View {
+    private func repositoryNavigation(_ shown: SidebarRepositories) -> some View {
         Section("Repositories") {
             nav("All Repositories", "square.stack.3d.up", .home)
-                .workspaceSidebarSelection(.home, current: model.page)
-            ForEach(model.groups) { group in
+                .workspaceSidebarSelection(.home, current: shown.page)
+            ForEach(shown.groups) { group in
                 let page = WorkspacePage(kind: .repository, key: group.root)
                 DisclosureGroup(isExpanded: Binding(get: { model.expandedRepositories.contains(group.root) },
                     set: { expanded in
                         if model.expandedRepositories.contains(group.root) != expanded { model.toggleExpanded(group.root) }
                         model.search = ""; model.navigate(page)
                     })) {
-                    ForEach(group.records) { record in
+                    ForEach(group.worktrees) { record in
                         nav(record.name, record.isPrimary ? "house" : "folder",
                             .init(kind: .worktree, key: record.path), subtitle: record.branch, changes: record.changes,
                             doubleClick: { WorktreeActions.openTerminal(record.path) })
-                            .workspaceSidebarSelection(.init(kind: .worktree, key: record.path), current: model.page)
+                            .workspaceSidebarSelection(.init(kind: .worktree, key: record.path), current: shown.page)
                             .help("\(record.path)\n\(record.branch)\nDouble-click to open in a new terminal")
                     }
                 } label: {
-                    nav(group.name, "folder.badge.gearshape", page,
-                        pinned: pinnedRepositories.split(separator: "\n").contains(Substring(group.root)))
+                    nav(group.name, "folder.badge.gearshape", page, pinned: group.pinned)
                 }.tag(page)
-                    .workspaceSidebarSelection(page, current: model.page)
+                    .workspaceSidebarSelection(page, current: shown.page)
             }
         }
     }
@@ -484,8 +499,9 @@ struct WorkspaceView: View {
 
     @ViewBuilder private var detail: some View {
         switch model.page.kind {
-        case .repositories: repositoryPage(title: "All Repositories")
-        case .repository: repositoryPage(root: model.page.key, title: (model.page.key as NSString).lastPathComponent)
+        // These lists watch the worktrees themselves; nothing else on them changes.
+        case .repositories: RedrawWhen(model.page) { _ in repositoryPage(title: "All Repositories") }.equatable()
+        case .repository: RedrawWhen(model.page) { repositoryPage(root: $0.key, title: ($0.key as NSString).lastPathComponent) }.equatable()
         case .worktree: repositoryPage(path: model.page.key, title: "Worktree")
         case .conversation:
             if let session = model.sessions.sessions.first(where: { $0.id == model.page.key }) {
@@ -569,6 +585,55 @@ struct WorkspaceView: View {
             }.padding(20)
         }
     }
+}
+
+/// Draws `shown`, and again only when it or the theme changes: a refresh every few seconds would otherwise redraw
+/// the whole window. The content must take everything that can change from `shown`.
+private struct RedrawWhen<Shown: Equatable, Content: View>: View, Equatable {
+    let shown: Shown
+    let theme = AppTheme.shared.palette?.id
+    let font = AppFont.shared.selection
+    let content: (Shown) -> Content
+    init(_ shown: Shown, @ViewBuilder content: @escaping (Shown) -> Content) { self.shown = shown; self.content = content }
+    static func == (old: Self, new: Self) -> Bool { old.shown == new.shown && old.theme == new.theme && old.font == new.font }
+    var body: some View { content(shown) }
+}
+
+private struct SidebarSessions: Equatable {
+    struct Row: Identifiable, Equatable {
+        let session: CodexSession
+        let pinned: Bool
+        var id: String { session.id }
+        /// Only what the row shows and its menu uses. A working session's size and token counts change all the time.
+        static func == (old: Self, new: Self) -> Bool {
+            let (a, b) = (old.session, new.session)
+            return a.id == b.id && old.pinned == new.pinned && a.title == b.title && a.lifecycle == b.lifecycle
+                && a.lifecycleStartedAt == b.lifecycleStartedAt && a.live == b.live && a.stale == b.stale && a.archived == b.archived
+                && a.clientType == b.clientType && a.cwd == b.cwd && a.path == b.path && a.lastRequest == b.lastRequest
+        }
+    }
+    let showing: Bool
+    let page: WorkspacePage
+    let live: [Row], recent: [Row]
+    let recentExpanded: Bool
+}
+
+private struct SidebarRepositories: Equatable {
+    struct Worktree: Identifiable, Equatable {
+        let path: String, name: String, branch: String
+        let isPrimary: Bool
+        let changes: GitStatus
+        var id: String { path }
+    }
+    struct Group: Identifiable, Equatable {
+        let root: String, name: String
+        let pinned: Bool, expanded: Bool
+        let worktrees: [Worktree]
+        var id: String { root }
+    }
+    let showing: Bool
+    let page: WorkspacePage
+    let groups: [Group]
 }
 
 private extension View {
