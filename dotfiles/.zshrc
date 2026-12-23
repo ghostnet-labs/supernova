@@ -82,24 +82,15 @@ path=("$DOTFILE_DIR/.bin" "$HOME/.local/bin" "${path[@]}")
 export PATH
 
 fzf_setup() {
-    # fzf (cached init for faster startup)
-    local fzf_bin="${commands[fzf]-}"
-    local _fzf_cache
+    local fzf_bin="${commands[fzf]-}" REPLY
     if [[ -n "$fzf_bin" ]]; then
-        _fzf_cache="$HOME/.cache/fzf-init.zsh"
-        if [[ ! -f "$_fzf_cache" || "$fzf_bin" -nt "$_fzf_cache" ]]; then
-            # A fresh home has no ~/.cache yet.
-            mkdir -p "${_fzf_cache:h}"
-            if ! fzf --zsh > "$_fzf_cache" 2>/dev/null; then
-                # Older fzf, such as Ubuntu's apt package, has no --zsh.
-                command rm -f -- "$_fzf_cache"
-                echo "⚠️ $fzf_bin is too old for the fzf key bindings; run ./setup.sh --fix"
-            fi
-        fi
+        if ! _setup_cached_init fzf "$fzf_bin" -- fzf --zsh; then
+            # Older fzf, such as Ubuntu's apt package, has no --zsh.
+            echo "⚠️ $fzf_bin is too old for the fzf key bindings; run ./setup.sh --fix"
         # The key bindings need a terminal: without one (zsh -i -c in CI or a
         # script), restoring the zle option prints "can't change option: zle".
-        if [[ -s "$_fzf_cache" ]] && { : >/dev/tty } 2>/dev/null; then
-            source "$_fzf_cache"
+        elif { : >/dev/tty } 2>/dev/null; then
+            eval "$REPLY"
         fi
     else
         echo "⚠️ fzf not found! Consider installing via brew install fzf"
@@ -140,6 +131,9 @@ fzf_setup() {
 }
 
 load_base_env() {
+    local REPLY
+    _setup_source "$DOTFILE_DIR/functions/cached_init.zsh"
+
     # Colorful grep
     export GREP_COLORS='1;35;40'
 
@@ -192,7 +186,7 @@ load_base_env() {
     # handler call itself.
     if (( $+commands[starship] && ! $+functions[prompt_starship_precmd] )); then
         export STARSHIP_CONFIG="$DOTFILE_DIR/starship.toml"
-        source <(starship init zsh --print-full-init)
+        _setup_cached_init starship "${commands[starship]}" -- starship init zsh --print-full-init && eval "$REPLY"
     fi
 
     HISTFILE=~/.zsh_history

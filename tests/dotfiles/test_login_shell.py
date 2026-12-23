@@ -142,6 +142,23 @@ class LoginShellTests(unittest.TestCase):
         self.assertIn("STATUS:0\n", output)
         self.assertIn("CACHE:1:1\n", output)  # fzf found, no cache file
 
+    def test_cached_init_notices_a_new_version_with_an_older_date(self):
+        # Homebrew keeps build dates, so an upgrade can look older than the cache.
+        program = self.root / "program"
+        script = (f"source {shlex.quote(str(ROOT / 'dotfiles/functions/cached_init.zsh'))}; "
+                  f"_setup_cached_init demo {shlex.quote(str(program))} -- {shlex.quote(str(program))} && eval \"$REPLY\"")
+
+        def load(version, modified):
+            program.write_text(f"#!/bin/sh\necho run >> {shlex.quote(str(self.root / 'runs'))}\necho 'print {version}'\n")
+            program.chmod(0o755)
+            os.utime(program, (modified, modified))
+            return [subprocess.run([ZSH, "-fc", script], env={"HOME": str(self.root), "PATH": "/usr/bin:/bin"},
+                                   text=True, capture_output=True, check=True).stdout for _ in range(2)]
+
+        self.assertEqual(load("one", 2_000_000), ["one\n"] * 2)
+        self.assertEqual(load("two", 1_000_000), ["two\n"] * 2)
+        self.assertEqual((self.root / "runs").read_text(), "run\n" * 2)
+
     @unittest.skipUnless(FZF, "fzf required for its key bindings")
     def test_fzf_key_bindings_load_in_a_terminal(self):
         output = self.login("fzf", "bindkey '^T'; bindkey '^[c'; "

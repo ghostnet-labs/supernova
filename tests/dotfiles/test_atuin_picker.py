@@ -33,12 +33,12 @@ class HistoryPickerTests(unittest.TestCase):
         self.terminal.setUp()
         terminal = self.terminal
         self.example = f"touch {shlex.quote(str(terminal.marker))} # ATUIN_PICKER_FIXTURE"
-        source = Path(__file__).resolve().parents[2] / "dotfiles/functions/atuin.zsh"
+        functions = shlex.quote(str(Path(__file__).resolve().parents[2] / "dotfiles/functions"))
         terminal.send(
             f"XDG_CONFIG_HOME={shlex.quote(str(terminal.directory / 'config'))}; "
             f"XDG_DATA_HOME={shlex.quote(str(terminal.directory / 'data'))}; "
             "export XDG_CONFIG_HOME XDG_DATA_HOME; "
-            f"source {shlex.quote(str(source))}; _setup_atuin_init; "
+            f"source {functions}/cached_init.zsh; source {functions}/atuin.zsh; _setup_atuin_init; "
             f"id=$(atuin history start -- {shlex.quote(self.example)}); "
             "atuin history end --exit 0 --duration=1 -- $id; print HISTORY_READY\n")
         terminal.read_until(b"HISTORY_READY\r\n")
