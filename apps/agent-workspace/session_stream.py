@@ -227,7 +227,11 @@ def read_transcript(command, sessions):
 
 
 def run_stream(provider, interval, snapshot):
-    """NDJSON on stdout; coalesce refresh requests, exit when the owner closes stdin."""
+    """NDJSON on stdout; coalesce refresh requests, exit when the owner closes stdin.
+
+    An owner that sends `changes_only` gets just the ID of each row it already has: a long history is over
+    1 MB, and most refreshes change one row or none.
+    """
     # The application can terminate this group, including a ps/lsof child in flight.
     try:
         os.setpgid(0, 0)
@@ -243,6 +247,22 @@ def run_stream(provider, interval, snapshot):
     requested = set()
     submitted = set()
     sessions = {}
+    changes_only = False
+    sent = {}
+
+    def unsent(state):
+        message = dict(state)
+        for key in ("sessions", "active_subagents", "subagents"):
+            if key in state:
+                before = sent.get(key, {})
+                # How long a state has lasted changes every time; owners count it from state_started_at.
+                rows = [
+                    {name: value for name, value in row.items() if name not in ("state_elapsed", "state_elapsed_seconds")}
+                    for row in state[key]
+                ]
+                message[key] = [row["session_id"] if before.get(row["session_id"]) == row else row for row in rows]
+                sent[key] = {row["session_id"]: row for row in rows}
+        return message
 
     def collect():
         try:
@@ -288,7 +308,7 @@ def run_stream(provider, interval, snapshot):
                     }
                 elif state.get("health") in ("error", "unavailable"):
                     sessions = {}
-                emit(state, submitted)
+                emit(unsent(state) if changes_only and state.get("health") == "ok" else state, submitted)
                 initialized = True
                 active = False
                 deadline = now + (0.05 if requested else interval)
@@ -309,6 +329,8 @@ def run_stream(provider, interval, snapshot):
                     command = json.loads(line)
                     if isinstance(command, dict) and command.get("command") == "read_transcript":
                         emit(read_transcript(command, sessions))
+                    if isinstance(command, dict) and command.get("command") == "changes_only":
+                        changes_only = True
                     if (
                         isinstance(command, dict)
                         and command.get("command") == "refresh"
