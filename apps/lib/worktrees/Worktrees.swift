@@ -257,40 +257,50 @@ enum WorktreeScanner {
         let running = suppliedProcesses ?? agentFolders()
         let repos = includeRoot ? ((try? fm.contentsOfDirectory(atPath: projectRoot)) ?? []) : []
         let paths = Set(repos.map { URL(fileURLWithPath: projectRoot).appendingPathComponent($0).path } + additionalPaths)
-        var records: [WorktreeRecord] = []
-        var branches: [String: [BranchRecord]] = [:]
         var seenRepositories: Set<String> = []
         var seenPaths: Set<String> = []
-        for repo in paths.map(canonical).sorted() {
-            let firstRecord = records.count
+        // Git runs for many repositories and worktrees at once; the steps between keep their order.
+        let folders = paths.map(canonical).sorted().filter { path in
             var isDir: ObjCBool = false
-            // Linked worktrees share their repository's common Git dir; list each repository once.
-            guard fm.fileExists(atPath: repo, isDirectory: &isDir), isDir.boolValue,
-                  let commonDir = try? GitTool.run(["-C", repo, "rev-parse", "--path-format=absolute", "--git-common-dir"]),
-                  case let common = canonical(commonDir), seenRepositories.insert(common).inserted,
-                  let porcelain = try? GitTool.run(["-C", repo, "worktree", "list", "--porcelain"]) else { continue }
+            return fm.fileExists(atPath: path, isDirectory: &isDir) && isDir.boolValue
+        }
+        let commonDirs = concurrently(folders) { try? GitTool.run(["-C", $0, "rev-parse", "--path-format=absolute", "--git-common-dir"]) }
+        // Linked worktrees share their repository's common Git dir; list each repository once.
+        let repositories = zip(folders, commonDirs).compactMap { path, commonDir -> (path: String, common: String)? in
+            guard let common = commonDir.map(canonical), seenRepositories.insert(common).inserted else { return nil }
+            return (path, common)
+        }
+        let listings = concurrently(repositories) { try? GitTool.run(["-C", $0.path, "worktree", "list", "--porcelain"]) }
+        var roots: [(repo: String, root: String)] = []
+        var worktrees: [(block: [String], path: String, root: String)] = []
+        for (repository, listing) in zip(repositories, listings) {
+            guard let listing else { continue }
             // Git always lists the main worktree first.
             var primary: String?
-            var hasStashes = false
-            for block in worktreeBlocks(porcelain) {
+            for block in worktreeBlocks(listing) {
                 guard let path = blockPath(block) else { continue }
                 // A copied repository keeps the original's worktree entries; each path belongs to the
                 // repository its `.git` file points into, and is listed once.
-                if primary != nil, !belongs(path, to: common) { continue }
+                if primary != nil, !belongs(path, to: repository.common) { continue }
                 guard seenPaths.insert(path).inserted else { continue }
                 primary = primary ?? path
-                let (record, stashes) = inspect(block, path: path, root: primary ?? path, sessions: sessions, running: running)
-                records.append(record)
-                hasStashes = hasStashes || stashes > 0
+                worktrees.append((block, path, primary ?? path))
             }
-            let root = primary ?? repo
-            let stashes = hasStashes ? stashCounts(repo) : [:]
-            let local = localBranches(repo, root: root, stashes: stashes)
-            for index in records.indices.dropFirst(firstRecord) {
-                records[index].upstream = local.upstreams[records[index].branch] ?? ""
-                records[index].stashes = stashes[records[index].branch] ?? 0
-            }
-            branches[root] = local.withoutWorktrees
+            roots.append((repository.path, primary ?? repository.path))
+        }
+        let inspected = concurrently(worktrees) { inspect($0.block, path: $0.path, root: $0.root, sessions: sessions, running: running) }
+        let stashed = Set(inspected.filter { $0.1 > 0 }.map(\.0.repositoryRoot))
+        let locals = concurrently(roots) { repo, root in
+            let stashes = stashed.contains(root) ? stashCounts(repo) : [:]
+            return (stashes: stashes, branches: localBranches(repo, root: root, stashes: stashes))
+        }
+        let byRoot = Dictionary(zip(roots.map(\.root), locals), uniquingKeysWith: { _, last in last })
+        let branches = byRoot.mapValues(\.branches.withoutWorktrees)
+        let records = inspected.map { record, _ in
+            var record = record
+            record.upstream = byRoot[record.repositoryRoot]?.branches.upstreams[record.branch] ?? ""
+            record.stashes = byRoot[record.repositoryRoot]?.stashes[record.branch] ?? 0
+            return record
         }
         // Grouped by repository: primary first, then worktrees with live agents, then by path.
         let sorted = records.sorted {
@@ -300,6 +310,15 @@ enum WorktreeScanner {
             return $0.path < $1.path
         }
         return (sorted, branches)
+    }
+
+    /// The result of each call in order, running as many at once as the Mac has cores.
+    private static func concurrently<Input, Output>(_ inputs: [Input], _ work: (Input) -> Output) -> [Output] {
+        var results = [Output?](repeating: nil, count: inputs.count)
+        results.withUnsafeMutableBufferPointer { results in
+            DispatchQueue.concurrentPerform(iterations: inputs.count) { results[$0] = work(inputs[$0]) }
+        }
+        return results.map { $0! }
     }
 
     /// `git worktree list --porcelain` output split into one block of lines per worktree.
@@ -393,11 +412,9 @@ enum WorktreeScanner {
         if let base {
             let candidates = records.indices.filter { records[$0].gone && !records[$0].merged }
             let refs = candidates.map { "refs/heads/\(records[$0].name)" }
-            var proven = [Bool](repeating: false, count: refs.count)
-            proven.withUnsafeMutableBufferPointer { results in
-                DispatchQueue.concurrentPerform(iterations: refs.count) { results[$0] = mergedByPatch(repo, base: base, ref: refs[$0]) }
+            for (index, proof) in zip(candidates, concurrently(refs) { mergedByPatch(repo, base: base, ref: $0) }) {
+                records[index].mergedByPatch = proof
             }
-            for (index, proof) in zip(candidates, proven) { records[index].mergedByPatch = proof }
         }
         return (upstreams, records.sorted { $0.lastCommit > $1.lastCommit })
     }
