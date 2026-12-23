@@ -280,7 +280,14 @@ private final class Lookups: @unchecked Sendable { var count = 0 }
         check(workspace.agentsKnown == locallyKnown, "remote outage cannot block local Git actions")
         workspace.search = "fixture-host"
         check(workspace.matches(remoteSnapshot.sessions[0]), "workspace search includes SSH host")
-        workspace.search = ""
+        for (text, found) in [(" FIXTURE-host ", true), ("Conversation LIVE", true), ("fixture-hosts", false), ("livefeature", false), ("", true)] {
+            workspace.search = text
+            check(workspace.matches(remoteSnapshot.sessions[0]) == found, "search ignores case and outer spaces, within one field: \(text)")
+        }
+        for (text, search) in [("Café crème", "É C"), ("Cafe\u{301}", "café"), ("Café", "cafe"), ("STRASSE straße", "Straße"), ("İstanbul", "istanbul"), ("naïve", "NAÏVE"), ("日本語", "本")] {
+            var entry = SessionSearchText([text, "other"])
+            check(entry.contains(SessionSearchText.fold(search)) == text.localizedCaseInsensitiveContains(search), "search \(search) in \(text) as before")
+        }
         print("PASS: remote host search and local worktree isolation")
 
         for outcome in ["found", "missing", "unavailable", "removed"] {
