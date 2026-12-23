@@ -663,14 +663,14 @@ read_progress() {
       begin)
         for i in "${!stages[@]}"; do
           if [[ "${stages[i]}" == "$one" ]]; then
-            at_stage=$i stage_started=$SECONDS want=() have=0 downloading=false now="" recent=()
+            at_stage=$i stage_started=$SECONDS want=() have=0 downloading=false size="" size_before="" now="" recent=()
           elif ((i == at_stage)); then
             times[i]="$(took $((SECONDS - stage_started)))"
           fi
         done
         ;;
       now) now="${one%%:*}" ;;
-      want) read -ra want <<<"$two"; downloading=true size="" size_before="" ;;
+      want) read -ra want <<<"$two"; downloading=true ;;
       fail) fail_names+=("$one") fail_outputs+=("$two") ;;
       problem) problems+=("$one") ;;
     esac
@@ -690,6 +690,8 @@ read_log() {
       *" Bottle Manifest "*) ;;
       ✔*" Bottle "*" ("* | ✔*" Cask "*" ("*)
         name="${line#* Bottle }" name="${name#* Cask }" name="${name%% *}"
+        # Homebrew calls python by its full name, python@3.15.
+        [[ "$wanted" == *" $name "* ]] || name="${name%%@*}"
         downloaded+="$name "
         [[ "$wanted" != *" $name "* ]] || just_done "$(app_name "$name") downloaded"
         ;;
@@ -701,17 +703,20 @@ read_log() {
         ;;
       "==> Pouring "*)
         name="${line#==> Pouring }" name="${name%%--*}"
+        [[ "$wanted" == *" $name "* ]] || name="${name%%@*}"
         [[ "$wanted" != *" $name "* ]] || downloading=false now="Installing $name"
         ;;
       */Cellar/*" files, "*)
         name="${line#*/Cellar/}" name="${name%%/*}"
+        [[ "$wanted" == *" $name "* ]] || name="${name%%@*}"
         [[ "$wanted" != *" $name "* ]] || just_done "$name installed"
         ;;
       *" was successfully installed!")
         name="${line% was successfully*}"
         just_done "$(app_name "${name##* }") installed"
         ;;
-      "==> "*" Homebrew...") name="${line#==> }" now="${name%...}" ;;
+      "==> Downloading and installing Homebrew...") downloading=true now="Downloading and installing Homebrew" ;;
+      "==> Updating Homebrew...") downloading=false now="Updating Homebrew" ;;
       "Downloading Command Line Tools"* | "Installing Command Line Tools"*) now="$line" ;;
       "✓ "*" ("*"s)")
         name="${line#✓ }" name="${name%% *}"
@@ -724,12 +729,15 @@ read_log() {
 
 # Set size to how much Homebrew downloaded in this stage, such as "612 MB".
 count_downloads() {
-  local cache="${XDG_CACHE_HOME:-$HOME/.cache}/Homebrew" now_there
+  local cache="${XDG_CACHE_HOME:-$HOME/.cache}/Homebrew" there now_there
   ! is_mac || cache="$HOME/Library/Caches/Homebrew"
-  now_there="$(du -sm "${HOMEBREW_CACHE:-$cache}/downloads" 2>/dev/null)" now_there="${now_there%%[!0-9]*}"
+  there=("${HOMEBREW_CACHE:-$cache}/downloads")
+  # Homebrew itself comes as a Git repository.
+  [[ "${stages[at_stage]}" != homebrew ]] || there=(/opt/homebrew/.git /usr/local/Homebrew/.git /home/linuxbrew/.linuxbrew/Homebrew/.git)
+  now_there="$(du -scm "${there[@]}" 2>/dev/null | tail -n 1)" now_there="${now_there%%[!0-9]*}"
   : "${size_before:=${now_there:-0}}"
   size=$((${now_there:-0} - size_before))
-  if ((size < 1)); then size=""; elif ((size < 1000)); then size+=" MB"; else size="$((size / 1000)).$((size % 1000 / 100)) GB"; fi
+  if ((size < 1)); then size=""; elif ((size < 1000)); then size+=" MB"; else printf -v size '%d.%02d GB' $((size / 1000)) $((size % 1000 / 10)); fi
 }
 
 # Set got to how many of the wanted packages are downloaded, and now to the others,
@@ -748,7 +756,6 @@ name_downloads() {
       ((${#now} > UI_WIDTH - 26)) || break
     done
   fi
-  [[ -z "$size" ]] || now+=", $size so far"
 }
 
 # Set have to how many of the wanted packages are there.
@@ -775,8 +782,9 @@ draw_progress() {
       ui_add "${UI_DIM}·  $label$UI_END"
     else
       text=""
+      [[ "$downloading" == false ]] || ((tick % 5 != 1)) || count_downloads
       if ((${#want[@]} > 0)); then
-        ((tick % 5 != 1)) || { count_have; [[ "$downloading" == false ]] || count_downloads; }
+        ((tick % 5 != 1)) || count_have
         got=${#want[@]}
         [[ "$downloading" == false ]] || name_downloads
         # Downloads take half the time of the commands, and nearly all of that of the apps.
@@ -791,7 +799,9 @@ draw_progress() {
       fi
       ui_add "$UI_PINK${frames:$((tick % 10)):1}$UI_END  $UI_BOLD$label$UI_END $text"
       if [[ "$details" == false ]]; then
-        [[ -z "$now" ]] || ui_add "     ${now:0:UI_WIDTH - 7}"
+        latest="$now"
+        [[ "$downloading" == false || -z "$size" ]] || latest+=", $size so far"
+        [[ -z "$latest" ]] || ui_add "     ${latest:0:UI_WIDTH - 7}"
         for latest in ${recent[@]+"${recent[@]}"}; do ui_add "     ${UI_DIM}✓ ${latest:0:UI_WIDTH - 9}$UI_END"; done
       fi
     fi
