@@ -206,7 +206,7 @@ for i in "${!names[@]}"; do
       record "${names[i]}" "${stamps[i]}"
       printf '%s %s (%ds)\n' "$ok" "${names[i]}" "$((SECONDS - started))"
     elif ((status == 3)) && [[ "$stale" == true ]]; then
-      printf '– %s skipped: %s\n' "${names[i]}" "$(tail -n 1 "$logs/${names[i]}")"
+      printf '– %s skipped: %s\n' "${names[i]}" "$(tail -n 1 "$logs/${names[i]}" | sed 's/^error: //')"
       exit 3
     else
       printf '%s %s (%ds)\n' "$bad" "${names[i]}" "$((SECONDS - started))"
