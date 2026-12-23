@@ -66,6 +66,8 @@ themes {
 theme "tokyo-night-dark-blue"
 pane_frame_style "full"
 mouse_hover_tips false
+// It offers to install a second copy of Zellij that Homebrew would never update.
+show_setup_screen false
 stacked_pane_list false
 stacked_resize false
 
