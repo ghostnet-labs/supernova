@@ -1690,21 +1690,35 @@ struct ActionBar: View {
     let allPinned: Bool
     let run: (BarAction) -> Void
 
-    private enum Density { case full, short, icons }
+    private enum Density: CaseIterable { case full, short, icons }
+
+    /// Each layout's size, by the titles that vary and the font. Building a layout only to see whether it fits costs as
+    /// much as showing it, so each is measured once.
+    @MainActor private static var measured: [[String]: [CGSize]] = [:]
+    @Environment(\.self) private var environment
+
+    private var sizes: [CGSize] {
+        let key = [selected.openTitle.full, allPinned ? "Unpin" : "Pin", AppFont.shared.selection]
+        if let sizes = Self.measured[key] { return sizes }
+        let any = CGSize(width: CGFloat.infinity, height: .infinity)
+        let sizes = Density.allCases.map { NSHostingController(rootView: buttons($0).environment(\.self, environment)).sizeThatFits(in: any) }
+        Self.measured[key] = sizes
+        return sizes
+    }
 
     var body: some View {
-        // The buttons pick the widest layout that fits first; the selection note takes what's left and truncates.
-        HStack(spacing: 12) {
-            ViewThatFits(in: .horizontal) {
-                buttons(.full)
-                buttons(.short)
-                buttons(.icons)
+        let sizes = sizes
+        GeometryReader { bar in
+            // The buttons pick the widest layout that fits first; the selection note takes what's left and truncates.
+            HStack(spacing: 12) {
+                buttons(zip(Density.allCases, sizes).first { $1.width + 24 <= bar.size.width }?.0 ?? .icons).layoutPriority(1)
+                Spacer(minLength: 0)
+                Text(selected.isEmpty ? "Click to select · ⌘-click to add" : "\(selected.count) selected")
+                    .font(AppFont.callout).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
             }
-            .layoutPriority(1)
-            Spacer(minLength: 0)
-            Text(selected.isEmpty ? "Click to select · ⌘-click to add" : "\(selected.count) selected")
-                .font(AppFont.callout).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
+            .frame(height: bar.size.height)
         }
+        .frame(height: sizes.map(\.height).max())
     }
 
     private func buttons(_ density: Density) -> some View {
