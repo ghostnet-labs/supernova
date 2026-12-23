@@ -121,11 +121,7 @@ rm -f "$brew_prefix/bin/yq"
 ln -s "$REAL_YQ" "$brew_prefix/bin/yq"
 rm -f "$brew_prefix/bin/jq"
 ln -s "$REAL_JQ" "$brew_prefix/bin/jq"
-{
-  printf '#!/bin/sh\n'
-  printf '%s\n' 'printf '\''{"checks":{"config.load":{"status":"ok"}}}\n'\'''
-  printf 'exit 1\n'
-} >"$command_dir/codex"
+printf '#!/bin/sh\nexit 0\n' >"$command_dir/codex"
 chmod +x "$command_dir/codex"
 for command_name in brew; do
   printf '#!/bin/sh\nexit 0\n' >"$command_dir/$command_name"
