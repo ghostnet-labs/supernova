@@ -8,7 +8,7 @@ keybinds {
         bind "Ctrl Shift Left" { MoveTab "Left"; }
         bind "Ctrl Shift Right" { MoveTab "Right"; }
         bind "Alt Left" { MoveFocus "Left"; }
-        bind "Alt Right" { MoveFocus "Right"; MessagePlugin "radar" { name "zj_radar.nav.v1"; payload "exit"; }; }
+        bind "Alt Right" { MoveFocus "Right"; }
         bind "Alt Up" { MessagePlugin "radar" { name "zj_radar.nav.v1"; payload "previous"; }; }
         bind "Alt Down" { MessagePlugin "radar" { name "zj_radar.nav.v1"; payload "next"; }; }
     }
@@ -76,6 +76,10 @@ plugins {
         density "compact"
         naming "managed"
         keyboard_navigation true
-        pane_titles false
+        all_panes true
+        sessions_by_name true
+        header_counts false
+        spinner_ease false
+        spinner_fps 10
     }
 }

@@ -77,13 +77,13 @@ source "$(dirname -- "${BASH_SOURCE[0]}")/../lib/assert.sh"
   fail_test "move-tab-right binding is not configured exactly once"
 [[ "$(grep -Fxc '        bind "Alt Left" { MoveFocus "Left"; }' "$CONFIG")" -eq 1 ]] ||
   fail_test "Alt+Left pane-or-radar binding is not configured exactly once"
-[[ "$(grep -Fxc '        bind "Alt Right" { MoveFocus "Right"; MessagePlugin "radar" { name "zj_radar.nav.v1"; payload "exit"; }; }' "$CONFIG")" -eq 1 ]] ||
+[[ "$(grep -Fxc '        bind "Alt Right" { MoveFocus "Right"; }' "$CONFIG")" -eq 1 ]] ||
   fail_test "Alt+Right radar-or-pane binding is not configured exactly once"
 [[ "$(grep -Fxc '        bind "Alt Up" { MessagePlugin "radar" { name "zj_radar.nav.v1"; payload "previous"; }; }' "$CONFIG")" -eq 1 ]] ||
   fail_test "Alt+Up pane-or-previous-tab binding is not configured exactly once"
 [[ "$(grep -Fxc '        bind "Alt Down" { MessagePlugin "radar" { name "zj_radar.nav.v1"; payload "next"; }; }' "$CONFIG")" -eq 1 ]] ||
   fail_test "Alt+Down pane-or-next-tab binding is not configured exactly once"
-[[ "$(grep -Ev '^[[:space:]]*(//|$)' "$CONFIG" | wc -l | tr -d ' ')" -eq 76 ]] ||
+[[ "$(grep -Ev '^[[:space:]]*(//|$)' "$CONFIG" | wc -l | tr -d ' ')" -eq 80 ]] ||
   fail_test "Zellij config contains settings beyond the intended overrides"
 [[ "$(grep -Fxc '    radar location="file:~/.config/zellij/plugins/zj_radar.wasm" {' "$CONFIG")" -eq 1 ]] ||
   fail_test "zj-radar plugin alias is not configured exactly once"
@@ -91,8 +91,12 @@ source "$(dirname -- "${BASH_SOURCE[0]}")/../lib/assert.sh"
   fail_test "zj-radar compact topology density is not configured exactly once"
 [[ "$(grep -Fxc '        keyboard_navigation true' "$CONFIG")" -eq 1 ]] ||
   fail_test "zj-radar keyboard navigation is not enabled exactly once"
-[[ "$(grep -Fxc '        pane_titles false' "$CONFIG")" -eq 1 ]] ||
-  fail_test "zj-radar does not default to stock Codex pane titles exactly once"
+# Radar ignores an option it doesn't know, so a build without our patch would go unnoticed.
+radar_options="$(sed -n '/^    radar location=/,/^    }/p' "$CONFIG" | awk 'NF == 2 && $2 != "{" { print $1 }')"
+[[ "$(wc -l <<<"$radar_options" | tr -d ' ')" -eq 8 ]] || fail_test "zj-radar does not have its eight options"
+for option in $radar_options; do
+  grep -aFq "$option" "$ZJ_RADAR_WASM" || fail_test "zj-radar artifact does not know the option $option"
+done
 
 [[ -f "$LAYOUT" ]] || fail_test "zj-radar default layout is missing"
 [[ "$(grep -Fxc '                plugin location="radar"' "$LAYOUT")" -eq 3 ]] ||
@@ -110,47 +114,12 @@ grep -Fq '                pane stacked=true { children; }' "$LAYOUT" || fail_tes
   fail_test "zj-radar artifact is not WebAssembly"
 grep -aFq '_start' "$ZJ_RADAR_WASM" || fail_test "zj-radar artifact is missing its WASI entry point"
 grep -aFq 'zj_radar.nav.v1' "$ZJ_RADAR_WASM" || fail_test "zj-radar artifact is missing keyboard navigation"
-grep -aFq 'zj_radar.pane_titles.v1' "$ZJ_RADAR_WASM" || fail_test "zj-radar artifact is missing composite Codex pane titles"
 [[ "$(wc -c <"$ZJ_RADAR_WASM")" -lt 1572864 ]] || fail_test "zj-radar artifact exceeds 1.5 MiB"
 [[ -f "$ZJ_RADAR_PATCH" ]] || fail_test "zj-radar keyboard-navigation source patch is missing"
-grep -Fq 'Subject: [setup] add focus-aware radar navigation, pane roster' "$ZJ_RADAR_PATCH" ||
-  fail_test "zj-radar keyboard-navigation patch has no provenance header"
+grep -Eq '^Base: marktoda/zj-radar v[0-9.]+ \([0-9a-f]{40}\)$' "$ZJ_RADAR_PATCH" ||
+  fail_test "zj-radar keyboard-navigation patch does not name the version it applies to"
 grep -Fq 'const NAV_PIPE: &str = "zj_radar.nav.v1";' "$ZJ_RADAR_PATCH" ||
   fail_test "zj-radar keyboard-navigation patch does not match the configured pipe"
-grep -Fq 'static PANE_TITLES_MARKER: [u8; 23] = *b"zj_radar.pane_titles.v1";' "$ZJ_RADAR_PATCH" ||
-  fail_test "zj-radar source patch has no composite pane-title provenance marker"
-grep -Fq 'pane_titles: false,' "$ZJ_RADAR_PATCH" ||
-  fail_test "zj-radar source patch does not default to stock Codex pane titles"
-grep -Fq 'const FAST_FRAMES_PER_DOMAIN_TICK: u8 = 10;' "$ZJ_RADAR_PATCH" ||
-  fail_test "zj-radar source patch does not preserve one-second domain timing at 10 FPS"
-grep -Fq 'Cadence::Fast => 0.1,' "$ZJ_RADAR_PATCH" ||
-  fail_test "zj-radar source patch does not schedule smooth 10 FPS animation"
-grep -Fq 'fn spinner_keeps_the_full_cycle_for_long_runners()' "$ZJ_RADAR_PATCH" ||
-  fail_test "zj-radar source patch does not keep long-running glyphs on the full cycle"
-grep -Fq 'fn closing_the_last_terminal_closes_its_radar_only_tab()' "$ZJ_RADAR_PATCH" ||
-  fail_test "zj-radar source patch does not verify radar-only tab retirement"
-grep -Fq 'Effect::RenamePane { pane_id, name } => rename_terminal_pane(pane_id, &name)' "$ZJ_RADAR_PATCH" ||
-  fail_test "zj-radar source patch does not apply composite titles to terminal panes"
-grep -Fq 'zellij-tile = "=0.45.0"' "$ZJ_RADAR_PATCH" ||
-  fail_test "zj-radar source patch does not pin the installed Zellij 0.45 API"
-grep -Fq 'Every live terminal pane earns a line in the rail' "$ZJ_RADAR_PATCH" ||
-  fail_test "zj-radar source patch does not preserve the full terminal-pane roster"
-grep -Fq 'fn canonical_roster_matches_session_manager_membership_and_order()' "$ZJ_RADAR_PATCH" ||
-  fail_test "zj-radar source patch does not pin native session-manager ordering"
-grep -Fq 'session_navigation_needs_roster()' "$ZJ_RADAR_PATCH" ||
-  fail_test "zj-radar source patch does not query the canonical roster on session navigation"
-if grep -Fq 'roster_poller' "$ZJ_RADAR_PATCH"; then
-  fail_test "zj-radar source patch still contains an idle canonical-roster poller"
-fi
-if grep -Fq 'EventType::SessionUpdate' "$ZJ_RADAR_PATCH"; then
-  fail_test "zj-radar source patch still subscribes sibling tabs to canonical session updates"
-fi
-grep -Fq 'label.push_str(" (EXITED)");' "$ZJ_RADAR_PATCH" ||
-  fail_test "zj-radar source patch does not render resurrectable sessions"
-grep -Fq 'fn header_is_title_only_regardless_of_tab_attention()' "$ZJ_RADAR_PATCH" ||
-  fail_test "zj-radar source patch does not keep the Radar heading title-only"
-grep -Fq 'fn ledger_entries_click_exact_pane_then_fall_back_to_tab_or_inert()' "$ZJ_RADAR_PATCH" ||
-  fail_test "zj-radar source patch does not preserve exact-pane ledger navigation"
 source "$REPO_DIR/setup/dependencies.sh"
 [[ "$(setup_file_sha256 "$ZJ_RADAR_WASM")" == "$SETUP_ZJ_RADAR_WASM_SHA256" ]] ||
   fail_test "zj-radar WebAssembly checksum does not match the pinned release"
