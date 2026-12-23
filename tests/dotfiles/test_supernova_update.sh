@@ -115,7 +115,7 @@ output="$(/bin/bash "$supernova")"
 assert_contains "$output" '1 of the checks found something to repair. To repair it: supernova fix'
 rm "$HOME/failures"
 
-# --undo goes back one release. The nightly run stays there until a newer one.
+# --undo goes back one release. The scheduled run stays there until a newer one.
 status=0
 output="$(/bin/bash "$updater" --undo </dev/null 2>&1)" || status=$?
 assert_equals "$status" 0
@@ -316,7 +316,7 @@ rm -rf "$hub/ssh/me/machines.git"
 connect https://github.com/me/supernova.git
 assert_equals "$remote" none
 assert_contains "$output" "can't write to me/machines"
-assert_contains "$output" 'updates every night at 5:00'
+assert_contains "$output" 'updates every day at 5:00 and 17:00'
 # With a GitHub sign-in, Git gets in.
 git init -q --bare "$hub/signed-in/me/machines.git"
 printf '[url "%s/signed-in/"]\n\tpushInsteadOf = https://github.com/\n' "$hub" >>"$tmp/gitconfig"
@@ -330,21 +330,31 @@ assert_contains "$output" 'me/machines is public'
 export GIT_CONFIG_GLOBAL=/dev/null
 git -C "$machine" config remote.origin.url "$origin"
 
-# Installing schedules the nightly run; uninstalling removes it.
+# Installing schedules the runs; uninstalling removes them.
 : >"$CALLS"
 /bin/bash "$updater" --install >/dev/null
-assert_contains "$(/bin/bash "$updater")" 'updates every night at 5:00'
+assert_contains "$(/bin/bash "$updater")" 'updates every day at 5:00 and 17:00'
 if [[ "$macos" == true ]]; then
   job="$HOME/Library/LaunchAgents/local.supernova-update.plist"
   assert_equals "$(plutil -extract ProgramArguments json -o - "$job")" "[\"${updater//\//\\/}\",\"--now\"]"
-  assert_equals "$(plutil -extract StartCalendarInterval.Hour raw "$job")" 5
+  assert_equals "$(plutil -extract StartCalendarInterval.0.Hour raw "$job")" 5
+  assert_equals "$(plutil -extract StartCalendarInterval.1.Hour raw "$job")" 17
   assert_contains "$(cat "$CALLS")" "launchctl bootstrap gui/$(id -u) $job"
 else
   job="$HOME/.config/systemd/user/supernova-update.timer"
   assert_contains "$(cat "${job%.timer}.service")" "ExecStart=\"$updater\" --now"
   assert_contains "$(cat "$CALLS")" 'systemctl --user enable --now supernova-update.timer'
 fi
+# A schedule from an older release is replaced once the run is over, and only then.
+cp "$job" "$tmp/schedule"
+run_update 0
+assert_not_contains "$(cat "$CALLS")" 'launchctl bootstrap'
+assert_not_contains "$(cat "$CALLS")" 'systemctl'
+echo old >>"$job"
+run_update 0
+for _ in {1..100}; do ! cmp -s "$job" "$tmp/schedule" || break; /bin/sleep 0.1; done
+cmp "$job" "$tmp/schedule" || fail_test 'an old schedule stayed'
 /bin/bash "$updater" --uninstall >/dev/null
-[[ ! -e "$job" ]] || fail_test '--uninstall left the nightly job'
+[[ ! -e "$job" ]] || fail_test '--uninstall left the job'
 
 printf 'PASS: Update from releases\n'
