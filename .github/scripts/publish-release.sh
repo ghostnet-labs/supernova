@@ -112,7 +112,9 @@ publish() {
     return 1
   fi
   if [[ "$dry_run" == true ]]; then report ok "$last" "$next is ready"; return; fi
-  url="$(cd "$repo_dir" && gh release create "$next" --target "$sha" --title "$next" --generate-notes)" ||
+  # The file that the README's download button gets.
+  git -C "$repo_dir" show "$sha:bootstrap.sh" >"$state_dir/supernova.sh"
+  url="$(cd "$repo_dir" && gh release create "$next" --target "$sha" --title "$next" --generate-notes "$state_dir/supernova.sh")" ||
     { report failed "$last" "Not published: GitHub refused $next"; return 1; }
   report ok "$next" "Published $next: $url"
 }
