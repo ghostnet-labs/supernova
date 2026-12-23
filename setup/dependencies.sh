@@ -54,6 +54,7 @@ SETUP_REQUIRED_REPO_FILES=(
   "$SETUP_CODEX_CONFIG_SOURCE"
   "$SETUP_CLAUDE_SETTINGS_SOURCE"
   setup/repair.sh
+  setup/retired.sh
   setup/state.sh
   setup/dependencies.sh
   setup/guide.sh
