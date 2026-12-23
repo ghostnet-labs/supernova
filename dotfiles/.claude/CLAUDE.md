@@ -2,6 +2,11 @@
 
 These apply in every project. A repository's own `CLAUDE.md` or `AGENTS.md`, and an agent's own instructions, win where they differ.
 
+## This computer
+
+- supernova set up this computer, and keeps everything it manages up to date: the shell, the Homebrew tools and apps in its `setup/dependencies.sh`, Neovim's plugins, and the dotfiles, this file included. `supernova-update` does that every day at 5:00 and 17:00, with versions that were tested together, so none of it needs an upgrade by hand. `supernova-update --status` shows the last result.
+- These files are links into its checkout, `$SETUP_DIR`. Change them in a Git worktree of it and open a pull request: a checkout that has changes, or is on another branch, stops updating.
+
 ## Replies
 
 - Keep replies short and pointed, with no filler. Lead with the answer and ask one question at most.
