@@ -401,7 +401,7 @@ collect_what() {
 app_name() {
   case "$1" in
     chatgpt) printf ChatGPT ;; ghostty) printf Ghostty ;; obsidian) printf Obsidian ;; rectangle) printf Rectangle ;;
-    claude) printf Claude ;; claude-code) printf 'Claude Code' ;; font-*) printf 'The terminal font' ;; *) printf '%s' "$1" ;;
+    claude) printf Claude ;; claude-code) printf 'Claude Code' ;; font-meslo*) printf 'Terminal font' ;; font-symbols*) printf 'Icon font' ;; *) printf '%s' "$1" ;;
   esac
 }
 
@@ -534,6 +534,7 @@ do_tools() {
 
 # softwareupdate lists the tools only while the marker file exists.
 install_apple_tools() {
+  setup_progress now "Asking Apple which version this Mac needs"
   # shellcheck disable=SC2016
   sudo -n /bin/bash -c '
     marker=/tmp/.com.apple.dt.CommandLineTools.installondemand.in-progress
@@ -557,6 +558,7 @@ install_git() {
 get_supernova() {
   local ref
   [[ ! -e "$destination/.git" ]] || return 0
+  setup_progress now "Downloading supernova"
   mkdir -p "$(dirname "$destination")" &&
     git clone "https://github.com/$owner/$repository.git" "$destination" || return 1
   [[ -n "${BOOTSTRAP_REF:-}" ]] || return 0
@@ -575,6 +577,7 @@ work_root() {
 get_work_tools() {
   local root
   root="$(work_root)"
+  setup_progress now "Downloading your work tools"
   if [[ -z "$a_work" ]]; then mkdir -p "$root"; elif [[ ! -d "$root" ]]; then git clone "$a_work" "$root"; fi
 }
 
@@ -599,6 +602,7 @@ add_homebrew_to_path() {
 do_apps() {
   is_mac || return 0
   setup_progress begin own
+  setup_progress now "Building them on this Mac, all at the same time"
   add_homebrew_to_path
   if is_work; then export JOB="$a_job" WORK_ROOT; WORK_ROOT="$(work_root)"; fi
   "$destination/dotfiles/.bin/reinstall-apps" --stale || failed "supernova's apps"
@@ -607,6 +611,7 @@ do_apps() {
 do_finish() {
   local updater="$destination/dotfiles/.bin/supernova-update" line
   setup_progress begin finish
+  setup_progress now "Applying your answers"
   add_homebrew_to_path
   # What a repair compares with, so that it doesn't ask for the sign-in again.
   printf '%s\n' "$(github_accounts)" >"$destination/.local/github-sign-in-declined"
@@ -622,6 +627,7 @@ do_finish() {
   elif updates_are_on; then
     "$updater" --uninstall || { failed "Nightly updates"; return 1; }
   fi
+  setup_progress now "Checking that everything works"
   while IFS= read -r line; do setup_progress problem "$line"; done < <(
     "$destination/setup.sh" --check 2>&1 | tee -a "$log" | awk '/^✗/ { bad = 1; next } /^[^ ]/ { bad = 0 } bad && /^   / { print substr($0, 4) }')
 }
@@ -657,17 +663,92 @@ read_progress() {
       begin)
         for i in "${!stages[@]}"; do
           if [[ "${stages[i]}" == "$one" ]]; then
-            at_stage=$i stage_started=$SECONDS want=()
+            at_stage=$i stage_started=$SECONDS want=() have=0 downloading=false now="" recent=()
           elif ((i == at_stage)); then
             times[i]="$(took $((SECONDS - stage_started)))"
           fi
         done
         ;;
-      want) read -ra want <<<"$two" ;;
+      now) now="${one%%:*}" ;;
+      want) read -ra want <<<"$two"; downloading=true size="" size_before="" ;;
       fail) fail_names+=("$one") fail_outputs+=("$two") ;;
       problem) problems+=("$one") ;;
     esac
   done
+}
+
+just_done() { recent=("$1" ${recent[@]+"${recent[@]:0:2}"}); }
+
+# Read what is new in the log, open as 4, into now and recent, in plain words.
+read_log() {
+  local line name wanted=""
+  ((${#want[@]} == 0)) || wanted=" ${want[*]} "
+  # A line that isn't finished yet waits in log_rest.
+  while IFS= read -r -u 4 line || { log_rest+="$line"; false; }; do
+    line="$log_rest$line" log_rest=""
+    case "$line" in
+      *" Bottle Manifest "*) ;;
+      ✔*" Bottle "*" ("* | ✔*" Cask "*" ("*)
+        name="${line#* Bottle }" name="${name#* Cask }" name="${name%% *}"
+        downloaded+="$name "
+        [[ "$wanted" != *" $name "* ]] || just_done "$(app_name "$name") downloaded"
+        ;;
+      "==> Fetching downloads for: "*) downloading=true ;;
+      "==> Installing Cask "*) downloading=false now="Installing $(app_name "${line##* }")" ;;
+      "==> Installing "*" dependency: "*)
+        name="${line#*dependency: }" line="${line#==> Installing }"
+        downloading=false now="Installing ${name%% *}, which ${line%% *} needs"
+        ;;
+      "==> Pouring "*)
+        name="${line#==> Pouring }" name="${name%%--*}"
+        [[ "$wanted" != *" $name "* ]] || downloading=false now="Installing $name"
+        ;;
+      */Cellar/*" files, "*)
+        name="${line#*/Cellar/}" name="${name%%/*}"
+        [[ "$wanted" != *" $name "* ]] || just_done "$name installed"
+        ;;
+      *" was successfully installed!")
+        name="${line% was successfully*}"
+        just_done "$(app_name "${name##* }") installed"
+        ;;
+      "==> "*" Homebrew...") name="${line#==> }" now="${name%...}" ;;
+      "Downloading Command Line Tools"* | "Installing Command Line Tools"*) now="$line" ;;
+      "✓ "*" ("*"s)")
+        name="${line#✓ }" name="${name%% *}"
+        just_done "$(plutil -extract CFBundleName raw "$guide_dir/apps/$name/Info.plist" 2>/dev/null || printf '%s' "$name") installed"
+        ;;
+      "✓  "*) [[ "${stages[at_stage]}" != finish ]] || just_done "${line#✓  }" ;;
+    esac
+  done
+}
+
+# Set size to how much Homebrew downloaded in this stage, such as "612 MB".
+count_downloads() {
+  local cache="${XDG_CACHE_HOME:-$HOME/.cache}/Homebrew" now_there
+  ! is_mac || cache="$HOME/Library/Caches/Homebrew"
+  now_there="$(du -sm "${HOMEBREW_CACHE:-$cache}/downloads" 2>/dev/null)" now_there="${now_there%%[!0-9]*}"
+  : "${size_before:=${now_there:-0}}"
+  size=$((${now_there:-0} - size_before))
+  if ((size < 1)); then size=""; elif ((size < 1000)); then size+=" MB"; else size="$((size / 1000)).$((size % 1000 / 100)) GB"; fi
+}
+
+# Set got to how many of the wanted packages are downloaded, and now to the others,
+# as many by name as fit.
+name_downloads() {
+  local names=() name count
+  for name in "${want[@]}"; do
+    [[ "$downloaded" != *" $name "* ]] || continue
+    # Only the first three are shown.
+    if ((${#names[@]} < 3)); then names+=("$(app_name "$name")"); else names+=("$name"); fi
+  done
+  got=$((${#want[@]} - ${#names[@]}))
+  if ((got == ${#want[@]})); then now="Downloading what they need"; else
+    for count in 3 2 1; do
+      now="Downloading $(some_of "$count" "${names[@]}")"
+      ((${#now} > UI_WIDTH - 26)) || break
+    done
+  fi
+  [[ -z "$size" ]] || now+=", $size so far"
 }
 
 # Set have to how many of the wanted packages are there.
@@ -680,11 +761,11 @@ count_have() {
 }
 
 draw_progress() {
-  local i left=0 frames='⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏' bar text now label latest
+  local i left=0 frames='⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏' bar text spent label latest got share
   tick=$((tick + 1))
   for i in "${!stages[@]}"; do ((i < at_stage)) || left=$((left + $(stage_seconds "${stages[i]}"))); done
-  now=$((SECONDS - stage_started)) i=$(stage_seconds "${stages[at_stage]}")
-  left=$((left - (now < i ? now : i)))
+  spent=$((SECONDS - stage_started)) i=$(stage_seconds "${stages[at_stage]}")
+  left=$((left - (spent < i ? spent : i)))
   ui_screen "Setting up this $noun" "$(took $((SECONDS - started))) so far, about $((left / 60 + 1)) min left"
   for i in "${!stages[@]}"; do
     label="$(ui_pad "$(stage_label "${stages[i]}")" 26)"
@@ -695,20 +776,33 @@ draw_progress() {
     else
       text=""
       if ((${#want[@]} > 0)); then
-        ((tick % 5 != 1)) || count_have
-        bar=$((have * 20 / ${#want[@]}))
-        text="$UI_PINK$(printf '%*s' "$bar" '' | sed 's/ /━/g')$UI_END$UI_DIM$(printf '%*s' $((20 - bar)) '' | sed 's/ /━/g')$UI_END  $have of ${#want[@]}"
+        ((tick % 5 != 1)) || { count_have; [[ "$downloading" == false ]] || count_downloads; }
+        got=${#want[@]}
+        [[ "$downloading" == false ]] || name_downloads
+        # Downloads take half the time of the commands, and nearly all of that of the apps.
+        if [[ "${stages[at_stage]}" == apps ]]; then share=9; else share=5; fi
+        bar=$((2 * (got * share + have * (10 - share)) / ${#want[@]}))
+        text="$UI_PINK$(printf '%*s' "$bar" '' | sed 's/ /━/g')$UI_END$UI_DIM$(printf '%*s' $((20 - bar)) '' | sed 's/ /━/g')$UI_END  "
+        if [[ "$downloading" == true ]]; then
+          text+="$got of ${#want[@]} downloaded"
+        else
+          text+="$have of ${#want[@]} installed"
+        fi
       fi
       ui_add "$UI_PINK${frames:$((tick % 10)):1}$UI_END  $UI_BOLD$label$UI_END $text"
+      if [[ "$details" == false ]]; then
+        [[ -z "$now" ]] || ui_add "     ${now:0:UI_WIDTH - 7}"
+        for latest in ${recent[@]+"${recent[@]}"}; do ui_add "     ${UI_DIM}✓ ${latest:0:UI_WIDTH - 9}$UI_END"; done
+      fi
     fi
   done
   ui_add "" "Nothing needs you now. $(is_mac && printf "You'll get a notification when it's done.")" ""
   if [[ "$details" == true ]]; then
-    ui_add "${UI_DIM}d hides details$UI_END" ""
+    ui_add "${UI_DIM}d hides the full output$UI_END" ""
     while IFS= read -r latest; do ui_add "$UI_DIM${latest:0:UI_WIDTH}$UI_END"; done < <(
       tail -c 3000 "$log" | LC_ALL=C tr '\r' '\n' | LC_ALL=C sed -e $'s/\033\\[[0-9;?]*[A-Za-z]//g' -e '/^[[:space:]]*$/d' | tail -n 6)
   else
-    ui_add "${UI_DIM}d shows details$UI_END"
+    ui_add "${UI_DIM}d shows the full output$UI_END"
   fi
   ui_show
 }
@@ -716,6 +810,7 @@ draw_progress() {
 # Run the steps from $1 on and show how they go. Fails with what failed in fail_names.
 install_from() {
   local at_step="$1" at_stage=0 stage_started=$SECONDS tick=0 have=0 status=0 want=() i
+  local now="" recent=() downloaded=" " downloading=false size="" size_before=""
   fail_names=() fail_outputs=() problems=()
   : >"$progress"
   exec 3<"$progress"
@@ -725,6 +820,7 @@ install_from() {
   # Stages before this step were done earlier.
   case "$1" in setup) at_stage=1 ;; apps) at_stage=$((${#stages[@]} - 2)) ;; finish) at_stage=$((${#stages[@]} - 1)) ;; esac
   while kill -0 "$worker" 2>/dev/null; do
+    read_log
     read_progress
     draw_progress
     ui_key poll
@@ -835,11 +931,12 @@ failure_screen() {
 }
 
 install_everything() {
-  local next_step=tools details=false password_missing=false times=() stages failed_step failed_stage
+  local next_step=tools details=false password_missing=false times=() stages failed_step failed_stage log_rest=""
   stages=(tools homebrew commands settings apps own finish)
   is_mac || stages=(tools homebrew commands settings apps finish)
   mkdir -p "$state_dir"
   : >"$log"
+  exec 4<"$log"
   save_answers
   started=$SECONDS
   # A Mac that falls asleep stops installing.
