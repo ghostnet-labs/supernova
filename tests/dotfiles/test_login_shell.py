@@ -46,7 +46,7 @@ class LoginShellTests(unittest.TestCase):
         home = self.root / name
         if not home.exists():
             (home / ".cache").mkdir(parents=True)
-            for dotfile in (".zshrc", ".zprofile"):
+            for dotfile in (".zshenv", ".zshrc", ".zprofile"):
                 (home / dotfile).symlink_to(ROOT / "dotfiles" / dotfile)
             (home / "env.zsh").write_text("\n".join(env_lines) + "\n")
             # Some CI images have group-writable completion directories, and

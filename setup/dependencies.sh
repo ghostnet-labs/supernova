@@ -13,7 +13,7 @@
 # row there names its requirements file by absolute path, usually under
 # $WORK_DIR.
 
-SETUP_HOME_LINKS=(.vim .vimrc .zshrc .zprofile .aliases .tmux.conf .claude/CLAUDE.md .claude/compact-hook.py)
+SETUP_HOME_LINKS=(.vim .vimrc .zshenv .zshrc .zprofile .aliases .tmux.conf .claude/CLAUDE.md .claude/compact-hook.py)
 SETUP_CONFIG_LINKS=(nvim ghostty btop zellij git)
 SETUP_USER_BIN_DIRS=(.local/bin)
 SETUP_CODEX_CONFIG_SOURCE="dotfiles/codex/config.toml"

@@ -192,8 +192,8 @@ one is missing. A work machine has two emails:
   adds its own rows (packages, Python requirements that go into
   `.local/JOB-venv`, and external commands that setup only reports as manual
   follow-up).
-- **Links**: the home configs in `dotfiles/` (`.zshrc`, `.zprofile`,
-  `.aliases`, `.tmux.conf`, `.vimrc`, `.vim/`, `.claude/CLAUDE.md`, and
+- **Links**: the home configs in `dotfiles/` (`.zshenv`, `.zshrc`,
+  `.zprofile`, `.aliases`, `.tmux.conf`, `.vimrc`, `.vim/`, `.claude/CLAUDE.md`, and
   `.claude/compact-hook.py`) are symlinked into `$HOME`, and app configs (Neovim, Ghostty, btop, Zellij, Git) into
   `~/.config`. Anything they replace is backed up first.
 - **Claude Code**: `dotfiles/.claude/settings.managed.json` is merged into
@@ -496,8 +496,8 @@ To pin a machine to one, run `git checkout v0.1.0` in the checkout before
 other change is a new file, link, directory, or install that you can remove by
 hand:
 
-- **Home links**: `~/.zshrc`, `~/.zprofile`, `~/.aliases`, `~/.tmux.conf`,
-  `~/.vimrc`, `~/.vim`, `~/.claude/CLAUDE.md`, and
+- **Home links**: `~/.zshenv`, `~/.zshrc`, `~/.zprofile`, `~/.aliases`,
+  `~/.tmux.conf`, `~/.vimrc`, `~/.vim`, `~/.claude/CLAUDE.md`, and
   `~/.claude/compact-hook.py` become symlinks into `dotfiles/`. A file or directory that was there before is moved to
   `~/.dotfiles-backup/NAME.TIMESTAMP`. To restore one, remove the link and move
   the backup back, for example
