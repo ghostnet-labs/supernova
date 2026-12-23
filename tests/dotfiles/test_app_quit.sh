@@ -80,6 +80,9 @@ exit 1' >"$tmp/bin/swiftc"
   rm -rf -- "$tmp/apps/Setup Doctor.app"
   install_doctor 1
   [[ -s "$QUIT_LOG" ]] || fail_test 'a new app was not opened'
+  rm -rf -- "$tmp/apps/Setup Doctor.app"
+  SETUP_PROGRESS_FILE=/dev/null install_doctor 1
+  [[ ! -s "$QUIT_LOG" ]] || fail_test 'a new window came up over the guided setup'
   # So is one that launchd starts, which starts it again whenever it is loaded.
   printf '#!/usr/bin/env bash\nexit "$QUIT_PGREP_STATUS"\n' >"$tmp/bin/pgrep"
   printf '#!/usr/bin/env bash\n[[ "$1" != print ]] || exit 1\necho opened >>"$QUIT_LOG"\n' >"$tmp/bin/launchctl"
