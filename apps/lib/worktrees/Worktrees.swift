@@ -751,6 +751,8 @@ final class WorktreeModel: ObservableObject {
     var continueWork: ((WorktreeRecord) -> Void)?
     var onScan: (() -> Void)?
     var pullRefreshInterval: TimeInterval = 0
+    /// Nobody is looking, so pull requests wait, apart from the first lookup and a refresh someone asks for.
+    var pausesPulls = false
     private var lastPullRefresh = Date.distantPast
     private var lastPullQueries: [PullRequestQuery] = []
 
@@ -865,6 +867,7 @@ final class WorktreeModel: ObservableObject {
     /// Looks up pull requests for the last scan. Earlier results stay on screen until this one finishes,
     /// and a lookup that a newer scan superseded is dropped.
     private func lookUpPulls() {
+        if pausesPulls && lastPullRefresh != .distantPast { return }
         if pullQueries == lastPullQueries && Date().timeIntervalSince(lastPullRefresh) < pullRefreshInterval { return }
         lastPullQueries = pullQueries
         lastPullRefresh = Date()

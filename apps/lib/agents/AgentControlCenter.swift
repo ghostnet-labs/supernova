@@ -162,6 +162,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var statusItem: NSStatusItem!
     private var popover: NSPopover!
     private var mainWindow: NSWindow?
+    /// The closed window's content, kept with its state. Left in the window, SwiftUI would go on drawing every change.
+    private var closedContent: NSViewController?
     private var settingsWindow: NSWindow?
     private var openWindows: Set<ObjectIdentifier> = []
     private var observation: AnyCancellable?
@@ -207,7 +209,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
         guard let closing = notification.object as? NSWindow else { return }
         openWindows.remove(ObjectIdentifier(closing))
-        if closing === mainWindow { setVisible(false) }
+        if closing === mainWindow {
+            setVisible(false)
+            DispatchQueue.main.async { self.detachClosedContent() }
+        }
         updateActivationPolicy()
     }
 
@@ -244,8 +249,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
+    private func detachClosedContent() {
+        guard let mainWindow, !openWindows.contains(ObjectIdentifier(mainWindow)), let content = mainWindow.contentViewController else { return }
+        closedContent = content
+        mainWindow.contentView = NSView()
+    }
+
     @objc func showBrowser() {
         popover?.performClose(nil)
+        if let mainWindow, let content = closedContent {
+            let frame = mainWindow.frame
+            mainWindow.contentViewController = content
+            mainWindow.setFrame(frame, display: false)
+            closedContent = nil
+        }
         if mainWindow == nil {
             mainWindow = makeWindow(NSHostingController(rootView: rootView()), title: title, size: windowSize)
             configureBrowserWindow?(mainWindow!)
