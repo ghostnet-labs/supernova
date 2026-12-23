@@ -4,6 +4,17 @@
     "swift-lsp@claude-plugins-official": true
   },
   "hooks": {
+    "Interrupt": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ -z \"$ZELLIJ\" ] || zj-radar notify claude",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
     "PermissionRequest": [
       {
         "hooks": [

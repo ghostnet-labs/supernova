@@ -83,6 +83,8 @@ CLAUDE_EXPECTED = (
     (stop("All done"), "done", "All done", ""),
     ({"hook_event_name": "StopFailure", "error": "rate_limit"}, "error", "rate_limit", ""),
     ({"hook_event_name": "SessionEnd", "reason": "clear"}, "idle", "", ""),
+    # Esc on a question, from 2.1.335 on. Nothing else follows it.
+    ({"hook_event_name": "Interrupt", "reason": "permission_denied"}, "idle", "", ""),
 )
 
 
@@ -156,7 +158,16 @@ class ZjRadarTest(unittest.TestCase):
         # Claude sends SubagentStop after Stop too, which would undo "done".
         self.assertEqual(
             events,
-            {"PermissionRequest", "PostToolUse", "PreToolUse", "SessionEnd", "Stop", "StopFailure", "UserPromptSubmit"},
+            {
+                "Interrupt",
+                "PermissionRequest",
+                "PostToolUse",
+                "PreToolUse",
+                "SessionEnd",
+                "Stop",
+                "StopFailure",
+                "UserPromptSubmit",
+            },
         )
         # Sessions outside Zellij must not pay for Python on every tool call.
         outside = subprocess.run(["sh", "-c", command], env={"PATH": "/nonexistent"}, executable="/bin/sh")
