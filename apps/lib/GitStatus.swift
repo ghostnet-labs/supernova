@@ -1,5 +1,28 @@
 import Foundation
 
+/// The git to run: the first one on PATH. Apple's /usr/bin/git only looks up the git of the chosen developer tools and
+/// starts it, which takes longer than most commands here, so that lookup is done once.
+enum GitProgram {
+    private static let found: String = {
+        let folders = (ProcessInfo.processInfo.environment["PATH"] ?? "").split(separator: ":")
+        let first = folders.map { "\($0)/git" }.first { FileManager.default.isExecutableFile(atPath: $0) } ?? apple
+        guard first == apple else { return first }
+        let process = Process(), output = Pipe()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/xcrun")
+        process.arguments = ["--find", "git"]
+        process.standardOutput = output
+        process.standardError = FileHandle.nullDevice
+        guard (try? process.run()) != nil else { return apple }
+        let data = output.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        return String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+    }()
+    private static let apple = "/usr/bin/git"
+
+    /// Goes back to Apple's when the git found is gone, such as after Xcode was moved.
+    static var path: String { FileManager.default.isExecutableFile(atPath: found) ? found : apple }
+}
+
 /// The shell-prompt-style summary of one checkout: branch, ahead/behind, stashes, and file counts.
 struct GitStatus: Equatable {
     var repository = ""
@@ -40,8 +63,8 @@ struct GitStatus: Equatable {
     /// Runs one status per checkout. `--no-optional-locks` never takes the index lock an agent may need.
     static func load(repository: String) -> GitStatus? {
         let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-        process.arguments = ["git", "--no-optional-locks", "-C", repository, "status", "--porcelain=v2", "--branch", "--show-stash"]
+        process.executableURL = URL(fileURLWithPath: GitProgram.path)
+        process.arguments = ["--no-optional-locks", "-C", repository, "status", "--porcelain=v2", "--branch", "--show-stash"]
         let output = Pipe()
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice

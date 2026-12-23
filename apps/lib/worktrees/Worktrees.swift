@@ -152,7 +152,7 @@ struct WorktreeError: LocalizedError {
 enum GitTool {
     /// `timeout` stops the command and throws once it has run that many seconds.
     static func run(_ args: [String], cwd: String? = nil, allowFailure: Bool = false,
-                    executable: String = "/usr/bin/git", timeout: TimeInterval? = nil) throws -> String {
+                    executable: String = GitProgram.path, timeout: TimeInterval? = nil) throws -> String {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: executable)
         process.arguments = args
