@@ -965,7 +965,7 @@ finish() {
   : >"$state_dir/tour"
   ring "This $noun is ready"
   if is_mac; then
-    todo+=("Let Rectangle move your windows|opens the right setting") pages+=("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
+    todo+=("Let Rectangle move your windows|opens it") pages+=(/Applications/Rectangle.app)
     todo+=("Sign in to ChatGPT|opens it") pages+=(/Applications/ChatGPT.app)
     if [[ " ${what_apps[*]} " == *" Claude "* ]]; then todo+=("Sign in to Claude|opens it"); pages+=(/Applications/Claude.app); fi
   fi

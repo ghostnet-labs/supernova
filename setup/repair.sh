@@ -952,6 +952,7 @@ start_rectangle() { open /Applications/Rectangle.app 2>/dev/null || open -a Rect
 
 # Writes the managed settings, then starts Rectangle so it registers its login
 # item and asks for Accessibility. A running copy reads them at its next launch.
+# The guided setup starts it at its end, when the user is there to answer.
 configure_rectangle() {
   [[ "$PLATFORM" == macos ]] || return 0
 
@@ -963,6 +964,8 @@ configure_rectangle() {
 
   if pgrep -x Rectangle >/dev/null; then
     info "Restart Rectangle to use its new settings"
+  elif [[ -n "${SETUP_PROGRESS_FILE:-}" ]]; then
+    info "The guided setup starts Rectangle at its end"
   elif run_spinner "Starting Rectangle" start_rectangle; then
     pass "Rectangle started; allow it under Accessibility if macOS asks"
   else

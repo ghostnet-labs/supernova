@@ -81,6 +81,7 @@ SETUP_RECTANGLE_SETTINGS=(
   "alternateDefaultShortcuts|bool|true"
   "launchOnLogin|bool|true"
   "subsequentExecutionMode|int|1"
+  "wasWelcomeDisplayed|bool|true"
   "windowSnapping|int|2"
 )
 SETUP_FZF_TAB_REPO="https://github.com/Aloxaf/fzf-tab"
