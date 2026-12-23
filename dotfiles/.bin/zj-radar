@@ -185,7 +185,7 @@ def shared_server_pane(event: dict, dry_run: bool) -> str:
     """Find the pane showing the event's session, and direct Zellij to that pane's session.
 
     The server's own variables name whichever pane started it. The search takes
-    0.3 s, so each turn searches once, in the background, and keeps the answer
+    0.1 s, so each turn searches once, in the background, and keeps the answer
     until the turn stops.
     """
     session_id = os.path.basename(text(event.get("session_id")))

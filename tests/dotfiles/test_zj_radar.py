@@ -238,7 +238,7 @@ class ZjRadarTest(unittest.TestCase):
             while not condition() and time.monotonic() < deadline:
                 time.sleep(0.02)
 
-        # The search takes 0.3 s, so Codex gets its hook back before it is done.
+        # The search takes 0.1 s, so Codex gets its hook back before it is done.
         self.assertEqual(notify_from_server("shown", prompt("fix it")), [])
         (self.root / "finish-search").touch()
         wait_for(lambda: sent.read_text().count("\n") == 2)
