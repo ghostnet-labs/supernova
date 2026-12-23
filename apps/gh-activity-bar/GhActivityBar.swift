@@ -249,10 +249,13 @@ struct MergeActor {
 
     static func verified(fromPR data: Data, eventDate: Date) -> Self? {
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              json["merged"] as? Bool == true,
-              let date = (json["merged_at"] as? String).flatMap({ try? Date($0, strategy: .iso8601) }),
-              abs(date.timeIntervalSince(eventDate)) < 2,
-              let actor = json["merged_by"] as? [String: Any] else { return nil }
+              json["merged"] as? Bool == true else { return nil }
+        return merged(at: json["merged_at"], by: json["merged_by"], eventDate: eventDate)
+    }
+
+    static func merged(at date: Any?, by actor: Any?, eventDate: Date) -> Self? {
+        guard let date = (date as? String).flatMap({ try? Date($0, strategy: .iso8601) }),
+              abs(date.timeIntervalSince(eventDate)) < 2, let actor = actor as? [String: Any] else { return nil }
         return Self(json: actor)
     }
 }
@@ -531,6 +534,7 @@ final class GitHubRedirects: NSObject, URLSessionTaskDelegate {
 @MainActor
 final class GitHubClient {
     static let pageSize = 100
+    static let pullLimit = 1_000
     nonisolated static let eventLimit = 50
     private var cache: [String: (etag: String, events: [ActivityEvent])] = [:]
     private var mergers: [String: MergeActor] = [:]
@@ -547,12 +551,13 @@ final class GitHubClient {
         self.token = token
     }
 
-    // Core and search quotas are separate, as are anonymous and login quotas.
+    // Core, search, and GraphQL quotas are separate, as are anonymous and login quotas.
     // Check every request so page fetches and optional lookups share backoff.
     private func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         let authorization = request.value(forHTTPHeaderField: "Authorization")
         let authenticated = authorization != nil
-        let resource = request.url!.path.hasPrefix("/search/") ? "search" : "core"
+        let path = request.url!.path
+        let resource = path.hasPrefix("/search/") ? "search" : path == "/graphql" ? path : "core"
         let key = "\(authorization.map { String($0.hashValue) } ?? "anonymous") \(resource)"
         for scope in ["secondary", key] {
             if let until = retryAfter[scope], until > now() {
@@ -611,23 +616,26 @@ final class GitHubClient {
         return request
     }
 
-    // Four repositories or result pages at a time, with results in the given order.
+    // Eight repositories or result pages at a time, with results in the given order.
     private func batched<Item: Sendable, Value: Sendable>(
         _ items: [Item], _ work: @escaping @MainActor (Item) async throws -> Value
     ) async -> [(Item, Result<Value, Error>)] {
-        var results: [(Item, Result<Value, Error>)] = []
-        for start in stride(from: 0, to: items.count, by: 4) {
-            // Keep explicit task handles alive until every request in this batch
-            // finishes. Task-group completion crashes in the optimized build.
-            let tasks = items[start..<min(start + 4, items.count)].map { item in
-                Task { @MainActor () -> (Item, Result<Value, Error>) in
-                    do { return (item, .success(try await work(item))) }
-                    catch { return (item, .failure(error)) }
+        var results: [(Item, Result<Value, Error>)?] = Array(repeating: nil, count: items.count)
+        var next = 0
+        // Keep explicit task handles alive until every request finishes.
+        // Task-group completion crashes in the optimized build.
+        let workers = (0..<min(8, items.count)).map { _ in
+            Task { @MainActor in
+                while next < items.count {
+                    let index = next
+                    next += 1
+                    do { results[index] = (items[index], .success(try await work(items[index]))) }
+                    catch { results[index] = (items[index], .failure(error)) }
                 }
             }
-            for task in tasks { results.append(await task.value) }
         }
-        return results
+        for worker in workers { await worker.value }
+        return results.compactMap { $0 }
     }
 
     // GitHub events can credit the PR author for an automated
@@ -643,8 +651,6 @@ final class GitHubClient {
             let (id, actor) = await task.value
             if let actor { mergers[id] = actor }
         }
-        let ids = Set(events.map(\.id))
-        mergers = mergers.filter { ids.contains($0.key) }
         return mergers
     }
 
@@ -727,15 +733,14 @@ final class GitHubClient {
         return FetchError("GitHub returned HTTP \(http.statusCode)" + (message.map { ": \($0)" } ?? ""))
     }
 
-    // One repo qualifier per search keeps every tab within the discovered set,
-    // includes private PRs, and avoids GitHub's query-length limit.
-    func openPulls(repos: [String]) async throws -> PullSearchResult {
+    // `firstPage` gets each repository's newest PRs as they arrive; hundreds more can take several seconds.
+    func openPulls(repos: [String], firstPage: @escaping ([OpenPullRequest]) -> Void = { _ in }) async throws -> PullSearchResult {
         var pulls: [OpenPullRequest] = []
         var total = 0
         var incomplete = false
         var failures: [String] = []
         let repos = canonicalRepositories(repos)
-        for (repo, result) in await batched(repos, { try await self.openPulls(repo: $0) }) {
+        for (repo, result) in await batched(repos, { try await self.openPulls(repo: $0, firstPage: firstPage) }) {
             switch result {
             case .success(let found):
                 pulls += found.pulls
@@ -749,10 +754,11 @@ final class GitHubClient {
         return PullSearchResult(pulls: sorted, total: total, incomplete: incomplete, warnings: failures)
     }
 
-    private func openPulls(repo: String) async throws -> PullSearchResult {
+    private func openPulls(repo: String, firstPage: ([OpenPullRequest]) -> Void) async throws -> PullSearchResult {
+        if let found = try await listOpenPulls(repo: repo, firstPage: firstPage) { return found }
         // The first page says how many there are; GitHub serves at most 1,000 results.
         var pages = [try await openPulls(repo: repo, page: 1)]
-        let last = (min(pages[0].total, 1_000) + Self.pageSize - 1) / Self.pageSize
+        let last = (min(pages[0].total, Self.pullLimit) + Self.pageSize - 1) / Self.pageSize
         for (_, page) in await batched(Array(stride(from: 2, through: last, by: 1)), { try await self.openPulls(repo: repo, page: $0) }) {
             pages.append(try page.get())
         }
@@ -764,6 +770,8 @@ final class GitHubClient {
         return PullSearchResult(pulls: pulls, total: total, incomplete: incomplete || pulls.count < total)
     }
 
+    // One repo qualifier per search keeps every tab within the discovered set,
+    // includes private PRs, and avoids GitHub's query-length limit.
     private func openPulls(repo: String, page: Int) async throws -> PullSearchResult {
         let url = URL(string: "https://api.github.com/search/issues?q=repo:\(repo)+is:pr+is:open&sort=updated&order=desc&per_page=\(Self.pageSize)&page=\(page)")!
         let (data, http) = try await data(for: await request(url: url, repo: repo))
@@ -784,6 +792,107 @@ final class GitHubClient {
             if let found = try? result.get() { titles.merge(found) { _, new in new } }
         }
         return titles
+    }
+
+    // MARK: GraphQL
+    //
+    // GitHub answers these only for a login, so without one the searches above stand in. A search counts
+    // against 30 a minute, which a dozen busy repositories use up; these count against 5,000 points an hour.
+
+    private static let actorFields = "{ __typename login html_url: url avatar_url: avatarUrl(size: 48) }"
+
+    // The fields asked for, renamed to match the REST API's JSON; nil without a login.
+    private func query(_ selection: String, repo: String, after cursor: String? = nil) async throws -> [String: Any]? {
+        var request = await request(url: URL(string: "https://api.github.com/graphql")!, repo: repo)
+        guard request.value(forHTTPHeaderField: "Authorization") != nil else { return nil }
+        let name = repo.split(separator: "/", maxSplits: 1).map(String.init)
+        request.httpMethod = "POST"
+        request.httpBody = try JSONSerialization.data(withJSONObject: [
+            "query": "query($owner: String!, $name: String!\(cursor == nil ? "" : ", $after: String")) { repository(owner: $owner, name: $name) { \(selection) } }",
+            "variables": ["owner": name[0], "name": name[1], "after": cursor].compactMapValues { $0 }
+        ])
+        let (data, http) = try await data(for: request)
+        guard http.statusCode == 200, let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw responseError(data, http)
+        }
+        guard let repository = (json["data"] as? [String: Any])?["repository"] as? [String: Any] else {
+            let error = (json["errors"] as? [[String: Any]])?.first
+            throw FetchError(error?["type"] as? String == "NOT_FOUND" ? "Not found or inaccessible with the saved gh login"
+                : "GitHub: \(error?["message"] as? String ?? "unexpected response")")
+        }
+        return repository
+    }
+
+    // The REST API marks an app by its login's ending.
+    private static func actor(_ value: Any?) -> [String: Any]? {
+        guard var actor = value as? [String: Any], let login = actor["login"] as? String else { return nil }
+        if actor["__typename"] as? String == "Bot" { actor["login"] = login + "[bot]" }
+        return actor
+    }
+
+    private func listOpenPulls(repo: String, firstPage: ([OpenPullRequest]) -> Void) async throws -> PullSearchResult? {
+        var pulls: [OpenPullRequest] = []
+        var seen = Set<String>()
+        var cursor: String?
+        while true {
+            guard let answer = try await query("""
+                pullRequests(states: OPEN, first: \(Self.pageSize)\(cursor == nil ? "" : ", after: $after"), orderBy: {field: UPDATED_AT, direction: DESC}) {
+                  totalCount pageInfo { hasNextPage endCursor }
+                  nodes { number title draft: isDraft html_url: url updated_at: updatedAt user: author \(Self.actorFields) }
+                }
+                """, repo: repo, after: cursor) else { return nil }
+            guard let page = answer["pullRequests"] as? [String: Any], let nodes = page["nodes"] as? [[String: Any]],
+                  let total = page["totalCount"] as? Int, let next = page["pageInfo"] as? [String: Any]
+            else { throw FetchError("GitHub sent an unexpected PR list") }
+            pulls += nodes.compactMap { node in
+                var node = node
+                node["user"] = Self.actor(node["user"])
+                node["state"] = "open"
+                node["pull_request"] = [String: Any]()
+                node["repository_url"] = "https://api.github.com/repos/\(repo)"
+                return OpenPullRequest(json: node)
+            }.filter { seen.insert($0.id).inserted }
+            if cursor == nil { firstPage(pulls) }
+            cursor = next["endCursor"] as? String
+            guard next["hasNextPage"] as? Bool == true, cursor != nil, pulls.count < Self.pullLimit else {
+                return PullSearchResult(pulls: pulls, total: total, incomplete: total > Self.pullLimit)
+            }
+        }
+    }
+
+    // What events leave out of the PRs they name: titles by pullKey, and who merged them by event ID.
+    func pullDetails(for events: [ActivityEvent]) async -> (titles: [String: String], mergers: [String: MergeActor]) {
+        let ids = Set(events.map(\.id))
+        mergers = mergers.filter { ids.contains($0.key) }
+        let wanted = Dictionary(grouping: events.filter {
+            $0.pullNumber != nil && ($0.title == nil || ($0.needsMergeActor && mergers[$0.id] == nil))
+        }, by: \.repo)
+        var titles: [String: String] = [:]
+        var anonymous: Set<String> = []
+        let answers = await batched(wanted.keys.sorted()) { repo in
+            try await self.query(Set(wanted[repo]!.compactMap(\.pullNumber)).sorted().map {
+                "p\($0): pullRequest(number: \($0)) { title merged_at: mergedAt merged_by: mergedBy \(Self.actorFields) }"
+            }.joined(separator: " "), repo: repo)
+        }
+        for (repo, result) in answers {
+            guard case .success(let answer) = result else { continue }
+            guard let answer else { anonymous.insert(repo); continue }
+            for event in wanted[repo]! {
+                guard let key = event.pullKey, let pull = answer["p\(event.pullNumber!)"] as? [String: Any] else { continue }
+                titles[key] = (pull["title"] as? String).map(clean)
+                if event.needsMergeActor, let actor = MergeActor.merged(at: pull["merged_at"], by: Self.actor(pull["merged_by"]),
+                                                                        eventDate: event.createdAt) {
+                    mergers[event.id] = actor
+                }
+            }
+        }
+        if !anonymous.isEmpty {
+            let rest = events.filter { anonymous.contains($0.repo) }
+            async let searched = pullTitles(repos: Set(rest.filter { $0.pullKey != nil && $0.title == nil }.map(\.repo)).sorted())
+            _ = await verifiedMergers(for: Self.latest(rest))
+            titles.merge(await searched) { $1 }
+        }
+        return (titles, mergers)
     }
 
     // Keys match ActivityEvent.pullKey: "owner/repo#12" in lower case.
@@ -915,13 +1024,18 @@ final class ActivityModel: ObservableObject {
         let requested = repos
         Task {
             do {
-                let result = try await client.openPulls(repos: requested)
+                let result = try await client.openPulls(repos: requested) { newest in
+                    // Later refreshes keep showing the full list until the next one is complete.
+                    guard self.pullsFetchedAt == nil, requested == self.repos else { return }
+                    let shown = Set(self.pulls.map(\.id))
+                    self.pulls = (self.pulls + newest.filter { !shown.contains($0.id) }).sorted { $0.event.createdAt > $1.event.createdAt }
+                }
                 if requested == repos {
                     pulls = result.pulls
                     pullsFetchedAt = Date()
                     pullsError = result.warnings.isEmpty ? nil : result.warnings.joined(separator: "\n")
                     pullsNotice = result.incomplete
-                        ? "Showing \(result.pulls.count) of \(result.total) PRs; GitHub search results are incomplete."
+                        ? "Showing \(result.pulls.count) of \(result.total) PRs."
                         : nil
                 }
             } catch {
@@ -973,14 +1087,12 @@ final class ActivityModel: ObservableObject {
                 errorMessage = result.failures.isEmpty ? nil : result.failures.sorted { $0.key < $1.key }
                     .map { "\($0.key): \($0.value)" }.joined(separator: "\n")
                 if lastSeen == nil { markSeen() }
-                let titleRepos = Set(repositoryEvents.filter { $0.pullKey != nil && $0.title == nil }.map(\.repo)).sorted()
-                async let searched = client.pullTitles(repos: titleRepos)
-                let mergers = await client.verifiedMergers(for: events)
+                let details = await client.pullDetails(for: repositoryEvents)
                 let keys = Set(repositoryEvents.compactMap(\.pullKey))
-                titles = titles.merging(await searched) { $1 }.filter { keys.contains($0.key) }
+                titles = titles.merging(details.titles) { $1 }.filter { keys.contains($0.key) }
                 repositoryEvents = Self.filled(repositoryEvents, titles: titles).map { event in
                     var event = event
-                    if event.needsMergeActor, let merger = mergers[event.id] { event.apply(merger: merger) }
+                    if event.needsMergeActor, let merger = details.mergers[event.id] { event.apply(merger: merger) }
                     return event
                 }
             } catch {
