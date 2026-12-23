@@ -1786,15 +1786,27 @@ struct ActionBar: View {
 struct SoftSelection: NSViewRepresentable {
     let selectionCount: Int
 
-    func makeNSView(context: Context) -> NSView { NSView() }
+    func makeNSView(context: Context) -> StylingView { StylingView() }
 
-    func updateNSView(_ view: NSView, context: Context) {
-        DispatchQueue.main.async {
-            guard let root = view.window?.contentView else { return }
+    func updateNSView(_ view: StylingView, context: Context) {
+        DispatchQueue.main.async { view.configure() }
+    }
+
+    final class StylingView: NSView {
+        /// Runs before the list lays out its first rows. Styling it any later makes it build every row again.
+        override func layout() {
+            super.layout()
+            configure()
+        }
+
+        func configure() {
+            guard let root = window?.contentView else { return }
             var stack = [root]
             while let next = stack.popLast() {
                 if let table = next as? NSTableView, table.allowsMultipleSelection, table.selectionHighlightStyle != .none {
                     table.selectionHighlightStyle = .none
+                    // About a worktree row's height. The list guesses with it how many rows to build, then sizes each to fit.
+                    table.rowHeight = 44
                 }
                 stack += next.subviews
             }
