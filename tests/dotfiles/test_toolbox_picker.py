@@ -251,9 +251,10 @@ class PickerTests(unittest.TestCase):
 
     def test_command_inserts_at_next_prompt(self):
         self.send("toolbox --pick picker_fixture\n")
-        self.read_until(b"toolbox>")
+        # The prompt shows before the list does, and Enter on an empty list picks nothing.
+        self.read_until(b"1/1")
         self.send(b"\r")
-        time.sleep(0.15)
+        self.read_until(b"READY> ")
         self.assertIn(f"CAPTURE:{self.example}:CURSOR:{len(self.example)}:END".encode(), self.capture())
         self.assertFalse(self.marker.exists())
 
@@ -291,9 +292,10 @@ class PickerTests(unittest.TestCase):
 
     def test_catalog_command_inserts_exact_text_at_next_prompt(self):
         self.send("toolbox --catalog --pick multilinefixture\n")
-        self.read_until(b"toolbox>")
+        # The prompt shows before the list does, and Enter on an empty list picks nothing.
+        self.read_until(b"1/1")
         self.send(b"\r")
-        time.sleep(0.15)
+        self.read_until(b"READY> ")
         output = self.capture().replace(b"\r\n", b"\n")
         self.assertIn(f"CAPTURE:{self.catalog_example}:CURSOR:{len(self.catalog_example)}:END".encode(), output)
         self.assertFalse((self.directory / "NEVER").exists())
@@ -305,9 +307,10 @@ class PickerTests(unittest.TestCase):
 
     def test_history_command_inserts_exact_text_at_next_prompt(self):
         self.send("toolbox --history --pick localhistorysample\n")
-        self.read_until(b"toolbox>")
+        # The prompt shows before the list does, and Enter on an empty list picks nothing.
+        self.read_until(b"1/1")
         self.send(b"\r")
-        time.sleep(0.15)
+        self.read_until(b"READY> ")
         output = self.capture().replace(b"\r\n", b"\n")
         self.assertIn(f"CAPTURE:{self.history_example}:CURSOR:{len(self.history_example)}:END".encode(), output)
         self.assertFalse((self.directory / "NEVER").exists())
