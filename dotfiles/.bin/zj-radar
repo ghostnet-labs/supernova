@@ -118,7 +118,7 @@ def status(event: dict) -> tuple[str, str] | None:
         return "done", text(last_message)
     if name == "StopFailure":
         return "error", text(last_message) or text(event.get("error"))
-    if name == "SessionEnd":  # Also sent by /clear. Clears the row.
+    if name in ("Interrupt", "SessionEnd"):  # Esc, /clear and exit. Clears the row.
         return "idle", ""
     return None
 
