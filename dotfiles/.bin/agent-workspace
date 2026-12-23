@@ -91,7 +91,7 @@ build_app() {
   cp "$source_dir/../lib/octicons/LICENSE" "$bundle/Contents/Resources/Octicons-LICENSE"
   cp -R "$source_dir/fonts" "$bundle/Contents/Resources/Fonts"
   python3 "$source_dir/install_support.py" manifest "$source_dir" "$bundle"
-  swiftc -O -parse-as-library -swift-version 5 \
+  swiftc -O -wmo -num-threads 4 -parse-as-library -swift-version 5 \
     -target "$(uname -m)-apple-macos14.0" \
     -o "$bundle/Contents/MacOS/$executable" \
     "$source_dir"/*.swift "$source_dir/../lib/agents"/*.swift "$source_dir/../lib/worktrees"/*.swift "$source_dir/../lib/octicons/Octicons.swift" "$source_dir/../lib/BranchRef.swift" \
