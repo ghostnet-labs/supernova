@@ -57,9 +57,6 @@ def bash(script):
     return subprocess.run(["bash", "-c", command], text=True, capture_output=True, check=True).stdout.split("\n")[:-1]
 
 
-APPS = set(bash('printf "%s\n" "${SETUP_MACOS_APPS[@]}" "${SETUP_CLAUDE_APPS[@]}"'))
-
-
 APPS = set(bash('printf "%s\\n" "${SETUP_MACOS_APPS[@]}" "${SETUP_CLAUDE_APPS[@]}"'))
 
 
