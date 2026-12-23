@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # toolbox: setup update | Keep this machine on the newest supernova release.
-# toolbox-args: [--status|--now|--undo|--install [--report URL]|--uninstall]
+# toolbox-args: [--status|--now|--undo|--install [--report URL]|--uninstall|--tools on|off]
 # toolbox-example: supernova-update
 # toolbox-example: supernova-update --now
 # Move this checkout to the newest release, apply it, and go back if it breaks.
@@ -18,6 +18,11 @@ Description:
   version; otherwise it rebuilds the macOS apps whose source changed and
   installs those this Mac does not have yet. A work overlay is updated the same
   way.
+
+  Then it brings the Homebrew tools and apps that supernova manages, and the
+  plugins of Neovim, to the versions that the release was tested with. An app
+  that is open, and tmux or Zellij with a session, waits until it is closed.
+  Leave one alone on this machine with: brew pin NAME
 
   It never moves a checkout backwards, and leaves one alone that has uncommitted
   changes, is on another branch, or has commits of its own. That counts as a
@@ -41,6 +46,8 @@ Options:
                 as a machines/NAME branch. Use a private one: results name the
                 machine and what failed.
   --uninstall   Stop updating by itself.
+  --tools off   Leave Homebrew'\''s tools and apps on this machine alone; --tools on
+                updates them again.
   -h, --help    Show this help message and exit.
 
 Examples:
@@ -80,6 +87,8 @@ readonly machine
 dirs=() targets=()
 # What went wrong, and which work in progress kept a checkout from a newer version.
 problems=() waiting=()
+# The tools that were updated, and those that wait until they are closed.
+tools=() open=()
 rebuild_apps=false
 reported=false
 
@@ -107,7 +116,11 @@ newest_version() {
 }
 
 # Whether --undo went back from version $1, so that the scheduled run leaves it out.
-is_undone() { [[ -e "$undone" && "$1" == "$(<"$undone")" ]]; }
+# A later release can have the same commit, with only newer tools.
+is_undone() {
+  [[ -e "$undone" ]] &&
+    [[ "$(git -C "$repo_dir" rev-parse "$1^{commit}")" == "$(git -C "$repo_dir" rev-parse "$(<"$undone")^{commit}")" ]]
+}
 
 # Queue a checkout that has a newer version, or note in waiting that work in
 # progress holds it up. Fails for one whose files aren't a clean main.
@@ -148,15 +161,6 @@ go_back() {
   rm -f -- "$pending"
 }
 
-# Save what --check prints and print its number of failures. A check that can't
-# finish counts as more than any other.
-count_failures() {
-  local count
-  "$repo_dir/setup.sh" --check >"$1" 2>&1 </dev/null || true
-  count="$(sed -n 's/^\[SUMMARY\] \([0-9]*\) failure(s).*/\1/p' "$1")"
-  printf '%s\n' "${count:-999}"
-}
-
 # Print the settings repairs to skip: a release that leaves the tracked file as
 # it was has nothing to add, and the repair would only undo changes made in the app.
 unchanged_settings() {
@@ -178,13 +182,30 @@ report() {
   ! remote="$(report_remote)" || send_result "$reports" "$remote" "$machine" "$line"
 }
 
+# The tools follow the release. A problem with one is no reason to go back.
+update_tools() {
+  local what name version
+  [[ -x "$repo_dir/setup/update-tools.sh" ]] || return 0
+  [[ "$(git -C "$repo_dir" config --local --default true --get supernova.updateTools)" == true ]] || return 0
+  while IFS=$'\t' read -r what name version; do
+    case "$what" in
+      updated) tools+=("$name${version:+ $version}") ;;
+      open) open+=("$name") ;;
+      problem) problems+=("$name") ;;
+    esac
+  done < <("$repo_dir/setup/update-tools.sh" || printf 'problem\tthe tools could not be updated\n')
+  ((${#tools[@]} == 0)) || printf '%s\t%s\n' "$(date '+%Y-%m-%d %H:%M')" "$(join "${tools[@]}")" >"$state_dir/tools"
+}
+
 # Rebuild apps last, so an update that goes back never touched them. A failed
 # build leaves the old copy running, and the next run tries again.
 finish() {
   local message="$1" result=ok days
+  update_tools
   if [[ "$rebuild_apps" == true ]] && is_macos; then
     "$repo_dir/dotfiles/.bin/reinstall-apps" --stale || problems+=("an app did not rebuild (reinstall-apps --stale)")
   fi
+  ((${#tools[@]} == 0)) || message+=", with $(join "${tools[@]}")"
   if ((${#problems[@]} > 0)); then
     result=failed
     message+=", but $(join "${problems[@]}")"
@@ -198,6 +219,7 @@ finish() {
   else
     rm -f -- "$waiting_since"
   fi
+  ((${#open[@]} == 0)) || message+=". Updated once you close it: $(join "${open[@]}")"
   report "$result" "$message"
   [[ "$result" == ok ]]
 }
@@ -238,15 +260,14 @@ update() {
   fi
   after="$(count_failures "$state_dir/check-after")"
   if ((after > before)); then
-    # grep finds nothing when the check printed nothing.
-    reason="$(grep -Fvxf "$state_dir/check-before" "$state_dir/check-after" | sed -n 's/^   //p' | head -n 1)" || true
+    reason="$(new_failure "$state_dir/check-before" "$state_dir/check-after")"
     retry="To retry, run"
     # The first is setup's own wording, the others what sudo says to an installer.
     ! grep -qiE 'needs your password|a password is required|a terminal is required' "$state_dir/fix" ||
       retry="A repair needs your password: run"
     go_back
     SETUP_FIX_SKIP="$skip" "$repo_dir/setup.sh" --fix --unattended || true
-    report failed "Went back from $(join "${versions[@]}"): ${reason:-setup.sh --check failed}. $retry supernova-update --now in a terminal"
+    report failed "Went back from $(join "${versions[@]}"): $reason. $retry supernova-update --now in a terminal"
     return 1
   fi
   rm -f -- "$pending" "$undone"
@@ -327,11 +348,15 @@ show_status() {
     elif [[ "$seen" == *"days ago" ]] && ((${seen%% *} > 2)); then setup_status_warning "$row"
     else setup_status_pass "$row"; fi
     case "$result:$message" in
-      *"Waiting for"*) setup_status_detail "$message" ;;
+      *"Waiting for"* | *", with "* | *"once you close"*) setup_status_detail "$message" ;;
       ok:"Nothing newer" | ok:"Updated to"*) ;;
       *) setup_status_detail "$message" ;;
     esac
   done <<<"$lines"
+  if [[ -r "$state_dir/tools" ]]; then
+    IFS=$'\t' read -r when message <"$state_dir/tools"
+    setup_status_info "Tools last updated here $(days_ago "$when"): $message"
+  fi
   if [[ -f "$agent_plist" || -f "$units_dir/supernova-update.timer" ]]; then
     setup_status_info "This computer updates every day at 5:00 and 17:00"
   else
@@ -485,11 +510,23 @@ uninstall() {
   setup_status_pass "This machine no longer updates by itself"
 }
 
+set_tools() {
+  git -C "$repo_dir" config --local supernova.updateTools "$1"
+  if [[ "$1" == true ]]; then setup_status_pass "Updates bring this machine's tools and apps to the versions that the release was tested with"
+  else setup_status_pass "Updates leave this machine's tools and apps alone"; fi
+}
+
 # One function, read whole before it runs: an update replaces this file.
 main() {
   local action="${1:---status}" report_url=""
   if [[ "$action" == --install && $# -eq 3 && "$2" == --report && -n "$3" ]]; then
     report_url="$3"
+  elif [[ "$action" == --tools && $# -eq 2 && "$2" == on ]]; then
+    set_tools true
+    return
+  elif [[ "$action" == --tools && $# -eq 2 && "$2" == off ]]; then
+    set_tools false
+    return
   elif (($# > 1)); then
     usage >&2
     return 2

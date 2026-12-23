@@ -357,4 +357,37 @@ cmp "$job" "$tmp/schedule" || fail_test 'an old schedule stayed'
 /bin/bash "$updater" --uninstall >/dev/null
 [[ ! -e "$job" ]] || fail_test '--uninstall left the job'
 
+# The tools come after the release. A problem with one shows, and the release stays.
+printf '%s\n' '#!/bin/sh' 'echo "update-tools at $(git -C "${0%/*}" describe --tags)" >>"$CALLS"' 'cat "$HOME/tools"' \
+  >"$origin/setup/update-tools.sh"
+chmod +x "$origin/setup/update-tools.sh"
+printf 'updated\tfzf\t0.75.0\nupdated\tthe plugins\t\nopen\ttmux\n' >"$HOME/tools"
+release "$origin" v1.0.0
+run_update 0
+assert_contains "$output" 'Updated to supernova v1.0.0, with fzf 0.75.0; the plugins. Updated once you close it: tmux'
+assert_contains "$(cat "$CALLS")" 'update-tools at v1.0.0'
+assert_contains "$(/bin/bash "$updater")" 'Updated once you close it: tmux'
+printf 'problem\tfzf could not be updated to 0.76.0\n' >"$HOME/tools"
+run_update 1
+assert_contains "$output" 'Nothing newer, but fzf could not be updated to 0.76.0'
+assert_equals "$(version "$machine")" v1.0.0
+assert_contains "$(/bin/bash "$updater")" ': fzf 0.75.0; the plugins'
+/bin/bash "$updater" --tools off >/dev/null
+run_update 0
+assert_not_contains "$(cat "$CALLS")" 'update-tools'
+/bin/bash "$updater" --tools on >/dev/null
+: >"$HOME/tools"
+run_update 0
+assert_contains "$(cat "$CALLS")" 'update-tools at v1.0.0'
+
+# A release with newer tools and nothing else is left out after --undo too.
+status=0
+/bin/bash "$updater" --undo </dev/null >/dev/null 2>&1 || status=$?
+assert_equals "$status" 0
+git -C "$origin" tag -a -m 'formula fzf 0.76.0' v1.0.1 v1.0.0
+undone_at="$(version "$machine")"
+run_update 0
+assert_contains "$output" 'which was undone here'
+assert_equals "$(version "$machine")" "$undone_at"
+
 printf 'PASS: Update from releases\n'
