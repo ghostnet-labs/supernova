@@ -13,7 +13,6 @@ from __future__ import annotations
 import json
 import os
 import re
-import subprocess
 import sys
 
 PIPE_NAME = "zj_radar.status.v1"
@@ -124,20 +123,55 @@ def status(event: dict) -> tuple[str, str] | None:
     return None
 
 
-def repo_and_branch(cwd: str) -> tuple[str, str]:
-    """Name the main repository, also from a linked worktree, and the branch."""
+def read_git_folder(folder: str) -> tuple[str, str] | None:
+    """Read the shared Git folder and the branch from the files that git would, in a fraction of its 15 ms."""
+    while not os.path.exists(os.path.join(folder, ".git")):
+        folder, below = os.path.dirname(folder), folder
+        if folder == below:
+            return None
+
+    def read(*path: str) -> str:
+        with open(os.path.join(*path), encoding="utf-8") as file:
+            return file.read().strip()
+
+    try:
+        git_dir = os.path.join(folder, ".git")
+        if os.path.isfile(git_dir):  # A linked worktree or a submodule.
+            git_dir = os.path.join(folder, read(git_dir).removeprefix("gitdir: "))
+        head = read(git_dir, "HEAD")
+        if os.path.exists(os.path.join(git_dir, "commondir")):
+            git_dir = os.path.join(git_dir, read(git_dir, "commondir"))
+    except (OSError, ValueError):
+        return None
+    branch = head.removeprefix("ref: refs/heads/")
+    if branch == ".invalid":  # The branch is in a format that only git reads.
+        return None
+    return os.path.normpath(git_dir), "" if branch == head else branch
+
+
+def ask_git(cwd: str) -> tuple[str, str]:
+    import subprocess
+
     queries = (["rev-parse", "--path-format=absolute", "--git-common-dir"], ["branch", "--show-current"])
     running = [
         subprocess.Popen(["git", "-C", cwd, *query], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
         for query in queries
     ]
     git_dir, branch = (process.communicate()[0].decode(errors="replace").strip() for process in running)
+    return git_dir, branch
+
+
+def repo_and_branch(cwd: str) -> tuple[str, str]:
+    """Name the main repository, also from a linked worktree, and the branch."""
+    git_dir, branch = read_git_folder(os.path.realpath(cwd)) or ask_git(cwd)
     parent, name = os.path.split(git_dir.rstrip("/"))
     return os.path.basename(parent) if name == ".git" else name.removesuffix(".git"), branch
 
 
 def in_shared_server() -> bool:
     """Tell whether Codex's shared server, not a Codex in a terminal, runs this hook."""
+    import subprocess
+
     pid = str(os.getppid())
     for _ in range(2):  # Codex starts hooks through a shell, which may still be there.
         process = subprocess.run(["ps", "-o", "ppid=,command=", "-p", pid], capture_output=True)
