@@ -743,16 +743,20 @@ check_fzf_tab() {
 }
 
 check_retired() {
-  local worktree
+  local rows row kind name blocker worktree
 
-  setup_state_check "tools that Herdr replaced"
-  if ! setup_zellij_installed; then
-    setup_state_complete "Zellij is gone"
-  elif [[ "$(setup_zellij_state)" == busy ]]; then
-    setup_state_info "Zellij is in use; an update removes it once its sessions are empty"
-  else
-    setup_state_warn "Zellij is installed, but Herdr replaced it"
-  fi
+  setup_state_check "retired tools and apps"
+  rows="$(setup_retired_installed)"
+  [[ -n "$rows" ]] || setup_state_complete "no retired tools or apps are installed"
+  for row in $rows; do
+    IFS='|' read -r kind name <<<"$row"
+    blocker="$(setup_retired_blocker "$kind" "$name")"
+    if [[ -n "$blocker" ]]; then
+      setup_state_info "$name is retired but $blocker; an update removes it later"
+    else
+      setup_state_warn "$name is installed, but supernova no longer uses it"
+    fi
+  done
   worktree="$(setup_trial_worktree "$REPO_DIR")"
   [[ -n "$worktree" ]] || return 0
   if ! setup_trial_untouched "$worktree"; then

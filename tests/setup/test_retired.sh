@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # setup-test: Retired tools
-# Zellij and the Herdr trial go away by themselves, but never while they are in use.
+# What supernova no longer uses goes away by itself, but never while it is in use.
 set -euo pipefail
 
 REPO_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -13,9 +13,9 @@ export FAKE="$TMP_ROOT/fake"
 bin="$TMP_ROOT/homebrew/bin"
 mkdir -p "$FAKE" "$bin"
 printf '#!/bin/sh\ncat "$FAKE/processes"\n' >"$bin/ps"
-for name in zellij brew; do
-  printf '#!/bin/sh\necho "%s $*" >>"$FAKE/calls"\n' "$name" >"$bin/$name"
-done
+printf '#!/bin/sh\necho "zellij $*" >>"$FAKE/calls"\n' >"$bin/zellij"
+: >"$FAKE/uses"
+: >"$FAKE/running"
 # The trial's session runs while $FAKE/trial exists, which holds what its only pane shows.
 # shellcheck disable=SC2016 # Expanded by the fake herdr.
 printf '%s\n' '#!/bin/sh' 'case "$*" in
@@ -23,8 +23,13 @@ printf '%s\n' '#!/bin/sh' 'case "$*" in
   *process-info*) echo "{\"result\":{\"process_info\":{\"shell_pid\":7,\"foreground_process_group_id\":$(cat "$FAKE/trial")}}}" ;;
   *) echo "herdr $*" >>"$FAKE/calls" ;;
 esac' >"$bin/herdr"
+# It only writes down what it is told to uninstall.
 # shellcheck disable=SC2016 # Expanded by the fake brew.
-printf '%s\n' '[ "$1" != uninstall ] || rmdir "$(dirname "$(dirname "$0")")/Cellar/zellij"' >>"$bin/brew"
+printf '%s\n' '#!/bin/sh' 'case "$1" in
+  uses) cat "$FAKE/uses" ;;
+  info) echo "{\"casks\":[{\"artifacts\":[{\"uninstall\":[]},{\"app\":[\"Old App.app\"]}]}]}" ;;
+  *) echo "brew $*" >>"$FAKE/calls" ;;
+esac' >"$bin/brew"
 chmod +x "$bin"/*
 
 processes() { printf '%s\n' "$@" >"$FAKE/processes"; }
@@ -71,6 +76,8 @@ run_repair() {
     source "$1/setup/repair.sh"
     SETUP_DIR="$2" DRY_RUN="$SETUP_RETIRED_DRY_RUN" SETUP_BREW_BIN="$3"
     setup_resolve_brew() { :; }
+    [[ -z "${RETIRED:-}" ]] || read -ra SETUP_RETIRED <<<"$RETIRED"
+    setup_running_files() { cat "$FAKE/running"; }
     run_spinner() { shift; "$@"; }
     header() { :; }
     remove_retired
@@ -86,7 +93,7 @@ run_repair >/dev/null
 processes "$server" '11 10 -zsh'
 echo 7 >"$FAKE/trial"
 dry_output="$(run_repair true)"
-assert_contains "$dry_output" "Uninstall Zellij"
+assert_contains "$dry_output" "Uninstall zellij"
 assert_contains "$dry_output" "Remove the Herdr trial in $worktree"
 [[ -d "$worktree" && ! -s "$FAKE/calls" ]] || fail_test "a dry run removed something"
 
@@ -103,7 +110,46 @@ assert_contains "$(cat "$FAKE/calls")" $'herdr session stop supernova\nherdr ses
 [[ -z "$(git -C "$checkout" branch --list feat/tw-herdr)" ]] || fail_test "the trial's branch was not removed"
 
 : >"$FAKE/calls"
-run_repair >/dev/null
+RETIRED='formula|never-installed' run_repair >/dev/null
 [[ ! -s "$FAKE/calls" ]] || fail_test "a finished cleanup did something again"
+
+# Any tool or app: one that is open, in use or needed stays, and the others go.
+prefix="$TMP_ROOT/homebrew"
+mkdir -p "$prefix/Cellar/old-tool" "$prefix/Caskroom/old-app"
+retire() {
+  : >"$FAKE/calls"
+  RETIRED='formula|old-tool cask|old-app formula|never-installed' run_repair >/dev/null
+  cat "$FAKE/calls"
+}
+echo "$prefix/Cellar/old-tool/1.0/bin/old-tool" >"$FAKE/running"
+assert_equals "$(retire)" "brew uninstall --cask old-app" "a tool that runs stays"
+echo "/Applications/Old App.app/Contents/MacOS/old" >"$FAKE/running"
+assert_equals "$(retire)" "brew uninstall --formula old-tool" "an app that is open stays"
+: >"$FAKE/running"
+echo other-tool >"$FAKE/uses"
+assert_equals "$(retire)" "brew uninstall --cask old-app" "a tool that another one needs stays"
+: >"$FAKE/uses"
+assert_equals "$(retire)" $'brew uninstall --formula old-tool\nbrew uninstall --cask old-app' "the rest goes"
+
+# Nothing is both installed and dropped, and nothing is dropped without a decision.
+installs() { # Everything that the dependencies.sh at $1 installs, as rows of SETUP_RETIRED.
+  /bin/bash -c 'source "$1"
+    for row in "${SETUP_DEPENDENCIES[@]}"; do
+      IFS="|" read -r _ _ provider package _ <<<"$row"
+      [[ "$provider" != brew ]] || echo "formula|$package"
+    done
+    printf "cask|%s\n" "${SETUP_MACOS_APPS[@]}" "${SETUP_CLAUDE_APPS[@]}"' _ "$1" | sort -u
+}
+installs "$REPO_DIR/setup/dependencies.sh" >"$TMP_ROOT/now"
+/bin/bash -c 'source "$1"; printf "%s\n" "${SETUP_RETIRED[@]}" "${SETUP_LEFT_INSTALLED[@]}"' _ "$REPO_DIR/setup/dependencies.sh" | sort -u >"$TMP_ROOT/dropped"
+assert_equals "$(comm -12 "$TMP_ROOT/now" "$TMP_ROOT/dropped")" "" "installed and dropped at once"
+# CI's checkout has no releases to compare with, but the rehearsal before a release does.
+release="$(git -C "$REPO_DIR" tag --list 'v[0-9]*' --merged HEAD --sort=-v:refname | sed -n 1p)"
+if [[ -n "$release" ]]; then
+  git -C "$REPO_DIR" show "$release:setup/dependencies.sh" >"$TMP_ROOT/dependencies.sh"
+  installs "$TMP_ROOT/dependencies.sh" | comm -23 - "$TMP_ROOT/now" | comm -23 - "$TMP_ROOT/dropped" >"$TMP_ROOT/forgotten"
+  [[ ! -s "$TMP_ROOT/forgotten" ]] ||
+    fail_test "add to SETUP_RETIRED or SETUP_LEFT_INSTALLED what was dropped since $release: $(tr '\n' ' ' <"$TMP_ROOT/forgotten")"
+fi
 
 printf 'PASS: retired tools\n'
