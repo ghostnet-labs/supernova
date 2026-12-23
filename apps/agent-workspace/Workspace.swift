@@ -261,8 +261,9 @@ final class WorkspaceModel: ObservableObject {
         worktrees.selection = selections[next] ?? []
         worktrees.search = queries[next] ?? ""
         defaults.set(try? JSONEncoder().encode(next), forKey: "Workspace.page")
-        sessions.setBrowserVisible(visible && next.kind == .conversation)
+        // Chosen first, so that showing the conversation doesn't start reading the last one.
         if next.kind == .conversation, sessions.selection != next.key { sessions.choose(next.key) }
+        sessions.setBrowserVisible(visible && next.kind == .conversation)
         if next.kind != .dashboard { sessions.showDashboard = false }
     }
     func setVisible(_ value: Bool) {
