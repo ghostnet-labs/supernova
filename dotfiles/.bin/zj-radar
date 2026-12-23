@@ -1,7 +1,7 @@
 #!/usr/bin/env -S python3 -IS
 # toolbox: internal zellij codex | Internal Codex hook that shows a session's status in the Zellij Radar sidebar.
 # toolbox-args: notify codex [--dry-run]
-"""Tell the Zellij Radar sidebar what the Codex session in this pane is doing.
+"""Tell the Zellij Radar sidebar what a Codex session is doing.
 
 Replaces the zj-radar program for the hooks in dotfiles/codex/config.toml. The
 messages follow the zj_radar.status.v1 contract the sidebar plugin reads.
@@ -115,15 +115,62 @@ def repo_and_branch(cwd: str) -> tuple[str, str]:
     return os.path.basename(parent) if name == ".git" else name.removesuffix(".git"), branch
 
 
+def in_shared_server() -> bool:
+    """Tell whether Codex's shared server, not a Codex in a terminal, runs this hook."""
+    pid = str(os.getppid())
+    for _ in range(2):  # Codex starts hooks through a shell, which may still be there.
+        process = subprocess.run(["ps", "-o", "ppid=,command=", "-p", pid], capture_output=True)
+        pid, program, *arguments = process.stdout.decode(errors="replace").split() or ["", ""]
+        if os.path.basename(program) == "codex":
+            return arguments[:1] == ["app-server"]
+    return False
+
+
+def shared_server_pane(event: dict) -> str:
+    """Find the pane showing the event's session, and direct Zellij to that pane's session.
+
+    The server's own variables name whichever pane started it. The search takes
+    0.4 s, so each turn searches once and keeps the answer until the turn stops.
+    """
+    session_id = os.path.basename(text(event.get("session_id")))
+    if not session_id:
+        return ""
+    folder = os.path.expanduser("~/.cache/zj-radar")
+    saved = os.path.join(folder, session_id)
+    found = ""
+    if event["hook_event_name"] != "UserPromptSubmit" and os.path.exists(saved):
+        with open(saved, encoding="utf-8") as file:
+            found = file.read()
+    if not found:
+        import runpy
+
+        sessions = runpy.run_path(os.path.join(os.path.dirname(os.path.realpath(__file__)), "codex-sessions"))
+        codex_home = os.environ.get("CODEX_HOME") or os.path.expanduser("~/.codex")
+        rollouts = sessions["live_rollouts"](sessions["Path"](codex_home, "sessions"))
+        shown = [pane for path, pane in rollouts.items() if path.stem.endswith(session_id)]
+        found = f"{shown[0].zellij_pane_id} {shown[0].zellij_session}" if shown else " "
+        os.makedirs(folder, exist_ok=True)
+        with open(saved, "w", encoding="utf-8") as file:
+            file.write(found)
+    if event["hook_event_name"] == "Stop":
+        os.remove(saved)
+    pane, _, os.environ["ZELLIJ_SESSION_NAME"] = found.partition(" ")
+    return pane
+
+
 def notify(dry_run: bool) -> None:
-    pane = os.environ.get("ZELLIJ_PANE_ID", "").removeprefix("terminal_")
-    if "ZELLIJ" not in os.environ or not pane.isdecimal():
-        if dry_run:
-            print("zj-radar: not inside Zellij, so nothing would be sent", file=sys.stderr)
-        return
     event = json.loads(sys.stdin.buffer.read(MAX_INPUT_BYTES))
     update = status(event)
     if update is None:
+        return
+    if in_shared_server():
+        pane = shared_server_pane(event)
+    else:
+        pane = os.environ.get("ZELLIJ_PANE_ID", "") if "ZELLIJ" in os.environ else ""
+    pane = pane.removeprefix("terminal_")
+    if not pane.isdecimal():
+        if dry_run:
+            print("zj-radar: not inside Zellij, so nothing would be sent", file=sys.stderr)
         return
     state, message = update
     repo, branch = repo_and_branch(text(event.get("cwd")) or os.environ.get("PWD") or ".")
@@ -163,7 +210,9 @@ def parse_arguments() -> bool:
         "  zj-radar notify codex <event.json\n"
         "  zj-radar notify codex --dry-run <event.json\n\n"
         "Environment:\n"
-        "  ZELLIJ, ZELLIJ_PANE_ID  Set by Zellij; without them nothing is sent.",
+        "  ZELLIJ, ZELLIJ_PANE_ID  Set by Zellij; without them nothing is sent. Hooks run by\n"
+        "                          Codex's shared server look up the session's pane instead.\n"
+        "  CODEX_HOME              Override Codex home (default: ~/.codex)",
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument("action", choices=("notify",), help="send one status update")
