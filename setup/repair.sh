@@ -260,22 +260,27 @@ run_spinner() {
   return "$status"
 }
 
-# Refresh sudo in the foreground so background tasks never wait on a prompt.
+# Ask for the password in the foreground, so background tasks never wait on a prompt.
+refresh_sudo() {
+  local sudo_command=(sudo)
+
+  [[ "${SETUP_REPAIR_UNATTENDED:-false}" == true ]] && sudo_command=(sudo -n)
+  # An active spinner would redraw over the sudo password prompt.
+  setup_status_clear
+  "${sudo_command[@]}" -v && return 0
+  LAST_SPINNER_FAILURE_OUTPUT="sudo authentication failed"
+  [[ "${SETUP_REPAIR_UNATTENDED:-false}" != true ]] ||
+    LAST_SPINNER_FAILURE_OUTPUT="sudo needs your password; run ./setup.sh --fix in a terminal"
+  return 1
+}
+
 run_sudo_spinner() {
   local msg="$1"
   local sudo_command=(sudo)
   shift
 
   [[ "${SETUP_REPAIR_UNATTENDED:-false}" == true ]] && sudo_command=(sudo -n)
-
-  # An active spinner would redraw over the sudo password prompt.
-  [[ "$DRY_RUN" == true ]] || setup_status_clear
-  if [[ "$DRY_RUN" != true ]] && ! "${sudo_command[@]}" -v; then
-    LAST_SPINNER_FAILURE_OUTPUT="sudo authentication failed"
-    [[ "${SETUP_REPAIR_UNATTENDED:-false}" != true ]] ||
-      LAST_SPINNER_FAILURE_OUTPUT="sudo needs your password; run ./setup.sh --fix in a terminal"
-    return 1
-  fi
+  [[ "$DRY_RUN" == true ]] || refresh_sudo || return 1
   run_spinner "$msg" "${sudo_command[@]}" "$@"
 }
 
@@ -506,6 +511,11 @@ install_package_manager() {
     fi
   fi
 
+  # Homebrew's installer runs in the background, where it can't ask for the password.
+  if ! refresh_sudo; then
+    fail "Homebrew needs your password"
+    return 1
+  fi
   if ! run_spinner "Installing Homebrew" bash -c \
     'NONINTERACTIVE=1 /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"'; then
     fail "Homebrew installation failed"
