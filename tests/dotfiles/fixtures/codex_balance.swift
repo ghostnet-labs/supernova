@@ -164,6 +164,14 @@ import Foundation
         func idleDay(_ url: URL) -> Int? { ClaudeUsageLog(root: projects, historyURL: url, statsURL: stats).scan()?.recentDays.dropLast(3).last?.tokens }
         check(idleDay(history) == 0, "a transcript older than the saved days is not read again")
         check(idleDay(scratch.appendingPathComponent("support/none.json")) == 100, "with no saved days, every transcript is read")
+        // Reading the first line again after a restart would count its new number too.
+        let restarted = scratch.appendingPathComponent("restart/claude-daily-tokens.json")
+        func today() -> Int? { ClaudeUsageLog(root: projects, historyURL: restarted, statsURL: stats).scan()?.recentDays.last?.tokens }
+        check(today() == 1000, "a new installation counts every transcript")
+        let whole = try String(contentsOf: growing, encoding: .utf8)
+        try (whole.replacingOccurrences(of: response("new0", 40), with: response("new0", 90)) + "\n" + response("d", 40) + "\n")
+            .write(to: growing, atomically: true, encoding: .utf8)
+        check(today() == 1100, "a restarted app reads only what was added to a transcript")
         try FileManager.default.removeItem(at: projects)
         let saved = ClaudeUsageLog(root: projects, historyURL: history, statsURL: stats).scan()
         check(saved?.recentDays.last?.tokens == 1000 && saved?.monthTokens == month + 835,

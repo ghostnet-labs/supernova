@@ -394,9 +394,12 @@ struct ClaudeUsage {
 
 // Only one scan runs at a time (BalanceModel.isRefreshingClaude).
 final class ClaudeUsageLog: @unchecked Sendable {
-    typealias Response = (day: String, tokens: Int)
+    struct Response: Codable {
+        let day: String
+        let tokens: Int
+    }
 
-    private struct FileTotals {
+    private struct FileTotals: Codable {
         let modified: Date
         let size: Int
         var responses: [String: Response] = [:]
@@ -408,7 +411,10 @@ final class ClaudeUsageLog: @unchecked Sendable {
     private let root: URL
     private let historyURL: URL
     private let statsURL: URL
-    private var cache: [URL: FileTotals] = [:]
+    // Saved after each scan that read something, so a restart reads only what was added since.
+    private lazy var cache = (try? Data(contentsOf: cacheURL))
+        .flatMap { try? PropertyListDecoder().decode([String: FileTotals].self, from: $0) } ?? [:]
+    private var cacheURL: URL { historyURL.deletingLastPathComponent().appending(path: "claude-transcripts.plist") }
     private let days: DateFormatter = {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
@@ -468,18 +474,23 @@ final class ClaudeUsageLog: @unchecked Sendable {
     private func transcriptTokensByDay(since start: Date) -> [String: Int] {
         let keys: Set<URLResourceKey> = [.contentModificationDateKey, .fileSizeKey, .isRegularFileKey]
         guard let files = FileManager.default.enumerator(at: root, includingPropertiesForKeys: Array(keys)) else { return [:] }
-        var scanned: [URL: FileTotals] = [:]
+        var scanned: [String: FileTotals] = [:]
+        var changed = false
         var responses: [String: Response] = [:]
         for case let url as URL in files where url.pathExtension == "jsonl" {
             guard let values = try? url.resourceValues(forKeys: keys), values.isRegularFile == true,
                   let modified = values.contentModificationDate, modified >= start else { continue }
             let size = values.fileSize ?? 0
-            let totals = cache[url].flatMap { $0.modified == modified && $0.size == size ? $0 : nil }
-                ?? read(url, modified: modified, size: size, previous: cache[url])
-            scanned[url] = totals
-            responses.merge(totals.responses) { kept, _ in kept }
+            var totals = cache[url.path]
+            if totals?.modified != modified || totals?.size != size {
+                totals = read(url, modified: modified, size: size, previous: totals)
+                changed = true
+            }
+            scanned[url.path] = totals
+            responses.merge(totals?.responses ?? [:]) { kept, _ in kept }
         }
         cache = scanned
+        if changed { save(cache) }
         var tokensByDay: [String: Int] = [:]
         for response in responses.values {
             tokensByDay[response.day, default: 0] += response.tokens
@@ -509,7 +520,7 @@ final class ClaudeUsageLog: @unchecked Sendable {
             let tokens = ["input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens"]
                 .reduce(0) { $0 + Int(number(usage[$1]) ?? 0) }
             let key = "\(message["id"] as? String ?? stamp)|\(entry["requestId"] as? String ?? "")"
-            totals.responses[key] = (days.string(from: time), tokens)
+            totals.responses[key] = Response(day: days.string(from: time), tokens: tokens)
         }
         if let newline = data[totals.end...].lastIndex(of: 0x0A) { totals.end = newline + 1 }
         // Copied, so the cache does not keep the whole file mapped.
@@ -521,6 +532,13 @@ final class ClaudeUsageLog: @unchecked Sendable {
         guard let data = try? Data(contentsOf: historyURL),
               let saved = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return [:] }
         return saved.compactMapValues { number($0).map { Int($0) } }
+    }
+
+    private func save(_ cache: [String: FileTotals]) {
+        let encoder = PropertyListEncoder()
+        encoder.outputFormat = .binary
+        try? FileManager.default.createDirectory(at: cacheURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? encoder.encode(cache).write(to: cacheURL, options: .atomic)
     }
 
     private func save(_ history: [String: Int]) {
