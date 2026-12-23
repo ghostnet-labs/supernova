@@ -279,6 +279,34 @@ class ClaudeSessionsTests(unittest.TestCase):
             self.assertTrue(rows[ROOT_ID]["archived"])
             self.assertFalse(rows[OTHER_ID]["archived"])
 
+    def test_subagent_copied_into_a_resumed_session_is_listed_once(self) -> None:
+        # Agent Workspace rejects a whole snapshot that repeats an ID.
+        with tempfile.TemporaryDirectory() as temporary:
+            claude = ClaudeHome(Path(temporary))
+            for root in (ROOT_ID, OTHER_ID):
+                directory = claude.project / root / "subagents"
+                directory.mkdir(parents=True)
+                (directory / "agent-worker.jsonl").write_text(line({"type": "assistant", "message": {"stop_reason": "end_turn"}}))
+            with mock.patch.dict(SCRIPT_GLOBALS, {"process_contexts": lambda *a, **k: {}}):
+                rows = COLLECT_ROWS(claude.home, False, True, None, SCRIPT_GLOBALS["JsonlCache"](), include_finished=True)
+        # The newest session keeps it.
+        self.assertEqual([(row["session_id"], row["root_session_id"]) for row in rows],
+                         [(ROOT_ID, ROOT_ID), ("worker", ROOT_ID), (OTHER_ID, OTHER_ID)])
+
+    def test_archive_flags_reread_only_changed_desktop_files(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary) / "claude-code-sessions" / "project" / "window"
+            directory.mkdir(parents=True)
+            for name in ("a", "b"):
+                (directory / f"{name}.json").write_text(json.dumps({"cliSessionId": name, "isArchived": False}))
+            flags, cache = SCRIPT_GLOBALS["desktop_archive_flags"], SCRIPT_GLOBALS["JsonlCache"](Path(temporary))
+            self.assertEqual(flags(Path(temporary), cache), {"a": False, "b": False})
+            (directory / "a.json").write_text(json.dumps({"cliSessionId": "a", "isArchived": True}))
+            (directory / "b.json").chmod(0)  # Unreadable, so only its remembered answer can be right.
+            self.assertEqual(flags(Path(temporary), cache), {"a": True, "b": False})
+            (directory / "b.json").unlink()
+            self.assertEqual(flags(Path(temporary), cache), {"a": True})
+
     def test_jump_resumes_closed_session_only_in_the_first_ghostty_window(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             claude = ClaudeHome(Path(temporary))

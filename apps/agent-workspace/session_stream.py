@@ -116,15 +116,18 @@ class JsonlCache:
         disk = self.disk_path(path)
         if disk is None:
             return
+        payload = {
+            "version": self.version,
+            "stamp": stamp,
+            "offset": offset,
+            "anchor": anchor,
+            "state": state if isinstance(state, dict) else vars(state),
+        }
+        self.write(disk, payload)
+
+    def write(self, disk, payload):
         temporary = None
         try:
-            payload = {
-                "version": self.version,
-                "stamp": stamp,
-                "offset": offset,
-                "anchor": anchor,
-                "state": state if isinstance(state, dict) else vars(state),
-            }
             with tempfile.NamedTemporaryFile(
                 mode="w", dir=self.directory, delete=False
             ) as stream:
