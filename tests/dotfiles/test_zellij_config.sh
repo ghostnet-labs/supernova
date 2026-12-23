@@ -31,6 +31,8 @@ source "$(dirname -- "${BASH_SOURCE[0]}")/../lib/assert.sh"
   fail_test "classic pane frame style is not configured exactly once"
 [[ "$(grep -Fxc 'mouse_hover_tips false' "$CONFIG")" -eq 1 ]] ||
   fail_test "mouse hover help text is not disabled exactly once"
+[[ "$(grep -Fxc 'show_setup_screen false' "$CONFIG")" -eq 1 ]] ||
+  fail_test "Zellij's setup screen is not turned off exactly once"
 [[ "$(grep -Fxc 'stacked_pane_list false' "$CONFIG")" -eq 1 ]] ||
   fail_test "classic stacked pane list is not configured exactly once"
 [[ "$(grep -Fxc 'stacked_resize false' "$CONFIG")" -eq 1 ]] ||
@@ -81,7 +83,7 @@ source "$(dirname -- "${BASH_SOURCE[0]}")/../lib/assert.sh"
   fail_test "Alt+Up pane-or-previous-tab binding is not configured exactly once"
 [[ "$(grep -Fxc '        bind "Alt Down" { MessagePlugin "radar" { name "zj_radar.nav.v1"; payload "next"; }; }' "$CONFIG")" -eq 1 ]] ||
   fail_test "Alt+Down pane-or-next-tab binding is not configured exactly once"
-[[ "$(grep -Ev '^[[:space:]]*(//|$)' "$CONFIG" | wc -l | tr -d ' ')" -eq 75 ]] ||
+[[ "$(grep -Ev '^[[:space:]]*(//|$)' "$CONFIG" | wc -l | tr -d ' ')" -eq 76 ]] ||
   fail_test "Zellij config contains settings beyond the intended overrides"
 [[ "$(grep -Fxc '    radar location="file:~/.config/zellij/plugins/zj_radar.wasm" {' "$CONFIG")" -eq 1 ]] ||
   fail_test "zj-radar plugin alias is not configured exactly once"
