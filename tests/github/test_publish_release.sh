@@ -19,7 +19,9 @@ mkdir -p "$HOME/.local/bin" "$ORIGIN/.github/scripts" "$ORIGIN/setup" "$ORIGIN/a
 # The script puts ~/.local/bin ahead of the system's commands.
 printf '%s\n' '#!/usr/bin/env bash' 'case "$1 $2" in' \
   '"run list") cat "$HOME/runs" ;;' \
-  '"release create") echo "gh $*" >>"$CALLS"; git -C "$ORIGIN" tag "$3" "$5"; echo "https://example.com/$3" ;;' \
+  '"release view") grep -qx "$3" "$HOME/pages" ;;' \
+  '"release create") [ ! -e "$HOME/no-pages" ] || exit 1' \
+  '  echo "gh $*" >>"$CALLS"; echo "$3" >>"$HOME/pages"; echo "https://example.com/$3" ;;' \
   'esac' >"$HOME/.local/bin/gh"
 for stub in osascript launchctl sleep; do
   printf '#!/bin/sh\necho "%s $*" >>"$CALLS"\n[ "$1" != print ]\n' "$stub" >"$HOME/.local/bin/$stub"
@@ -31,7 +33,8 @@ passed
 git init -q -b main "$ORIGIN"
 cp "$root/.github/scripts/publish-release.sh" "$ORIGIN/.github/scripts/"
 cp "$root/setup/status_output.sh" "$root/setup/nightly_job.sh" "$ORIGIN/setup/"
-printf '%s\n' '#!/bin/sh' 'echo "rehearse $*" >>"$CALLS"' '[ -e "$HOME/bad-release" ] || exit 0' \
+printf '%s\n' '#!/bin/sh' 'echo "rehearse $*" >>"$CALLS"' '[ ! -e "$HOME/no-space" ] || { echo "✗  Needs 25 GB"; exit 75; }' \
+  '[ -e "$HOME/bad-release" ] || { echo "formula fzf 0.75.0" >"$REHEARSAL_VERSIONS"; exit 0; }' \
   'echo "✗  32 failures from before"' 'echo "── Result"' 'echo "✗  Awake was closed and is open now"' 'exit 1' \
   >"$ORIGIN/.github/scripts/rehearse-release.sh"
 chmod +x "$ORIGIN/.github/scripts/"*
@@ -41,6 +44,7 @@ echo "the released bootstrap" >"$ORIGIN/bootstrap.sh"
 change() { echo more >>"$ORIGIN/$1"; git -C "$ORIGIN" add -A; git -C "$ORIGIN" commit -q -m "change $1"; }
 change apps/one
 git -C "$ORIGIN" tag v0.1.9
+echo v0.1.9 >"$HOME/pages"
 
 git clone -q "$ORIGIN" "$tmp/supernova"
 script="$tmp/supernova/.github/scripts/publish-release.sh"
@@ -103,24 +107,51 @@ touch "$HOME/bad-release"
 publish 1
 assert_contains "$output" 'Not published: v0.1.10 failed its rehearsal: Awake was closed and is open now'
 assert_not_contains "$(cat "$state/last-release")" '32 failures'
+assert_equals "$(grep -c rehearse "$CALLS")" 2
 assert_unpublished
 [[ "$(uname -s)" != Darwin ]] || assert_contains "$(cat "$CALLS")" 'osascript'
 rm "$HOME/bad-release"
+
+# One that could not start is tried again by the next run, and tells only then.
+touch "$HOME/no-space"
+publish 0
+assert_contains "$output" 'v0.1.10 could not be rehearsed, and the next run tries again: ✗  Needs 25 GB'
+assert_equals "$(grep -c rehearse "$CALLS")" 1
+assert_not_contains "$(cat "$CALLS")" 'osascript'
+publish 0
+[[ "$(uname -s)" != Darwin ]] || assert_contains "$(cat "$CALLS")" 'osascript'
+assert_unpublished
+rm "$HOME/no-space"
 
 # Otherwise it publishes exactly the commit it rehearsed, and says so everywhere.
 git init -q --bare "$tmp/reports"
 git -C "$tmp/supernova" config supernova.reportRemote "$tmp/reports"
 publish 0
 assert_contains "$output" 'Published v0.1.10: https://example.com/v0.1.10'
-assert_contains "$(cat "$CALLS")" "gh release create v0.1.10 --target $sha --title v0.1.10 --generate-notes $state/supernova.sh"
+assert_contains "$(cat "$CALLS")" "gh release create v0.1.10 --verify-tag --title v0.1.10 --generate-notes $state/supernova.sh"
+assert_equals "$(git -C "$ORIGIN" rev-parse 'v0.1.10^{commit}')" "$sha"
+assert_contains "$(git -C "$ORIGIN" tag -l --format='%(contents)' v0.1.10)" 'formula fzf 0.75.0'
 assert_equals "$(cat "$state/supernova.sh")" "the released bootstrap"
 assert_equals "$(git -C "$tmp/reports" log -1 --format=%s machines/releases | cut -f 1-3)" $'releases\tok\tv0.1.10'
 [[ "$(uname -s)" != Darwin ]] || assert_contains "$(cat "$CALLS")" 'osascript'
 
 # The next one doesn't wait until this machine has installed the last one.
 change apps/one
+touch "$HOME/no-pages"
 publish 0
-assert_contains "$output" 'Published v0.1.11'
+assert_contains "$output" 'Published v0.1.11: its page on GitHub follows'
+rm "$HOME/no-pages"
+publish 0
+assert_contains "$output" 'Nothing new since v0.1.11'
+assert_contains "$(cat "$CALLS")" 'gh release create v0.1.11'
+
+# A week later the tools have new versions, so there is a release with nothing else.
+git -C "$tmp/supernova" tag -d v0.1.11 >/dev/null
+git -C "$ORIGIN" tag -d v0.1.11 >/dev/null
+GIT_COMMITTER_DATE="$(($(date +%s) - 8 * 86400)) +0000" git -C "$ORIGIN" tag -a -m old v0.1.11 main
+publish 0
+assert_contains "$output" 'Published v0.1.12'
+assert_equals "$(git -C "$ORIGIN" rev-parse 'v0.1.12^{commit}')" "$(git -C "$ORIGIN" rev-parse main)"
 
 if [[ "$(uname -s)" == Darwin ]]; then
   # From a linked worktree, it schedules the main checkout's script.
@@ -128,7 +159,8 @@ if [[ "$(uname -s)" == Darwin ]]; then
   plist="$HOME/Library/LaunchAgents/local.supernova-publish.plist"
   "$tmp/linked/.github/scripts/publish-release.sh" --install >/dev/null
   assert_equals "$(plutil -extract ProgramArguments json -o - "$plist")" "[\"\\/bin\\/bash\",\"${script//\//\\/}\",\"--now\"]"
-  assert_equals "$(plutil -extract StartCalendarInterval.Hour raw "$plist")" 4
+  assert_equals "$(plutil -extract StartCalendarInterval.0.Hour raw "$plist")" 4
+  assert_equals "$(plutil -extract StartCalendarInterval.1.Hour raw "$plist")" 16
   "$script" --uninstall >/dev/null
   [[ ! -e "$plist" ]] || fail_test '--uninstall left the nightly job'
 fi
