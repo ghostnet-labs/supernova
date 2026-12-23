@@ -49,14 +49,14 @@ class ShellFixture:
                 time.sleep(0.05)
 
     def shell(self, script, interactive=True, terminal=False):
-        source = shlex.quote(str(ROOT / "dotfiles/functions/atuin.zsh"))
+        functions = shlex.quote(str(ROOT / "dotfiles/functions"))
         # .zshrc loads fzf's key bindings only with a controlling terminal,
         # which CI does not have, so tests that check them get a
         # pseudo-terminal as stdin and controlling terminal.
         primary, secondary = os.openpty() if terminal else (None, None)
         try:
             result = subprocess.run(
-                [ZSH, "-dfi" if interactive else "-df", "-c", f"source {source}; {script}"],
+                [ZSH, "-dfi" if interactive else "-df", "-c", f"source {functions}/cached_init.zsh; source {functions}/atuin.zsh; {script}"],
                 env=self.environment, text=True, capture_output=True, timeout=15,
                 stdin=secondary, start_new_session=terminal,
                 preexec_fn=take_terminal if terminal else None,

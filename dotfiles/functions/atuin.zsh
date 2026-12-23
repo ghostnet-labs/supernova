@@ -36,7 +36,8 @@ _setup_atuin_init() {
   local data_dir="${XDG_DATA_HOME:-$HOME/.local/share}/atuin/scopes/$scope"
   local template="${functions_source[_setup_atuin_init]:A:h:h}/atuin/config.toml"
   [[ -r "$template" ]] || return 0
-  (umask 077; command mkdir -p -- "$config_dir" "$data_dir") || return 0
+  [[ -d "$config_dir" && -d "$data_dir" ]] ||
+    (umask 077; command mkdir -p -- "$config_dir" "$data_dir") || return 0
   local marker
   if [[ -e "$config_dir/config.toml" ]]; then
     IFS= read -r marker < "$config_dir/config.toml"
@@ -45,7 +46,7 @@ _setup_atuin_init() {
       return 0
     fi
   fi
-  if ! command cmp -s -- "$template" "$config_dir/config.toml"; then
+  if [[ ! -e "$config_dir/config.toml" || "$(<"$template")" != "$(<"$config_dir/config.toml")" ]]; then
     (umask 077; command cp -- "$template" "$config_dir/.config.$$.tmp" &&
       command mv -f -- "$config_dir/.config.$$.tmp" "$config_dir/config.toml") || return 0
   fi
@@ -62,7 +63,7 @@ _setup_atuin_init() {
   fi
   typeset -g _SETUP_ATUIN_SCOPE="$config_dir"
 
-  local keymap binding init
+  local keymap binding REPLY
   local -a old_strategy=("${ZSH_AUTOSUGGEST_STRATEGY[@]}")
   local strategy_was_set=${+ZSH_AUTOSUGGEST_STRATEGY}
   for keymap in emacs viins vicmd; do
@@ -71,8 +72,9 @@ _setup_atuin_init() {
   done
   # Let Atuin own its hooks and widgets, but choose only Ctrl+R ourselves. This
   # preserves Up, vi-command '/', fzf file search, and existing autosuggestions.
-  init="$(command atuin init zsh --disable-up-arrow --disable-ctrl-r --disable-ai 2>/dev/null)" || return 0
-  eval "$init"
+  _setup_cached_init atuin "${commands[atuin]}" "$config_dir/config.toml" -- \
+    atuin init zsh --disable-up-arrow --disable-ctrl-r --disable-ai || return 0
+  eval "$REPLY"
   if (( strategy_was_set )); then
     ZSH_AUTOSUGGEST_STRATEGY=("${old_strategy[@]}")
   else

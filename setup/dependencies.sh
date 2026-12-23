@@ -45,6 +45,7 @@ SETUP_REQUIRED_REPO_FILES=(
   dotfiles/starship.toml
   dotfiles/atuin/config.toml
   dotfiles/functions/atuin.zsh
+  dotfiles/functions/cached_init.zsh
   dotfiles/lib/toolbox.py
   dotfiles/lib/toolbox_catalog.py
   dotfiles/lib/toolbox_history.py

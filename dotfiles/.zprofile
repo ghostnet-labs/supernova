@@ -13,13 +13,15 @@ if [[ -z "$COLORTERM" && "$TERM" != "dumb" && "${TERM_PROGRAM:-}" != "Apple_Term
 fi
 
 # Initialize Homebrew from the supported macOS or Linux locations.
+source "${${(%):-%x}:A:h}/functions/cached_init.zsh"
 for brew_command in /opt/homebrew/bin/brew /usr/local/bin/brew /home/linuxbrew/.linuxbrew/bin/brew; do
     if [[ -x "$brew_command" ]]; then
-        eval "$("$brew_command" shellenv)"
+        _setup_cached_init brew "${brew_command:A:h:h}/Library/Homebrew/cmd/shellenv.sh" -- "$brew_command" shellenv &&
+            eval "$REPLY"
         break
     fi
 done
-unset brew_command
+unset brew_command REPLY
 
 # Codex starts its hooks with "zsh -lc", which skips .zshrc, so they need this to
 # find our scripts. Last on PATH, so it changes no other command; .zshrc puts them
