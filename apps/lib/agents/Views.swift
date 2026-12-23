@@ -412,7 +412,10 @@ struct SessionRow: View {
                         .font(AppFont.caption2.bold())
                         .foregroundStyle(.secondary)
                     Spacer()
-                    Text(session.updatedAt, style: .relative)
+                    // A relative date counts seconds, and laying out each one moves the whole page.
+                    TimelineView(.periodic(from: session.updatedAt, by: 5)) { context in
+                        Text(StatusPill.elapsed(since: session.updatedAt, until: context.date))
+                    }
                         .font(AppFont.caption)
                         .foregroundStyle(.tertiary)
                 }
