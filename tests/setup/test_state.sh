@@ -176,6 +176,10 @@ assert_contains "$output" "✓  command eza is available"
 assert_contains "$output" $'\n\n[SUMMARY]'
 assert_static_status_output "$output"
 
+# What the user chose to do without in the guided setup is not a failure there.
+skip_output="$(HOME="$TMP_ROOT" PATH="$doctor_path" TEST_BREW_PREFIX="$brew_prefix" SETUP_LOCAL_ENV_FILE="$doctor_env_file" SETUP_SKIP=" eza" run_state)"
+assert_not_contains "$skip_output" "command eza"
+
 # A caller can print each area as soon as it finishes: areas finish once each,
 # in SETUP_STATE_AREAS order, even the one a fix scan visits early for its
 # saved-scope check.

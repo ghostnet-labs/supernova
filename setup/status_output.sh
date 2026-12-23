@@ -14,6 +14,13 @@ SETUP_STATUS_COLOR_RED=$'\033[31m'
 SETUP_STATUS_COLOR_BLUE=$'\033[34m'
 SETUP_STATUS_COLOR_BOLD=$'\033[1m'
 
+# Tell setup/guide.sh, which shows the progress, what happens here: an event and
+# its values, one line each.
+setup_progress() {
+  local IFS=$'\t'
+  [[ -z "${SETUP_PROGRESS_FILE:-}" ]] || printf '%s\n' "$*" >>"$SETUP_PROGRESS_FILE"
+}
+
 setup_status_is_interactive() {
   [[ "${TERM:-}" != dumb ]] &&
     [[ "${SETUP_STATUS_FORCE_TTY:-false}" == true || -t 1 ]]
