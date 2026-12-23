@@ -1042,6 +1042,8 @@ run_fix_mode() {
   local -a final_issue_ids=()
 
   resolve_fix_scope || return $?
+  # A shell from before the last repair doesn't know the programs that installed.
+  refresh_runtime_environment
   SETUP_STATE_ON_CHECK=show_check_progress
   setup_state_scan "$FIX_WORK_ENV" "$FIX_JOB" "$FIX_WORK_ENV" "$FIX_WORK_ROOT" || initial_status=$?
   render_fix_health
