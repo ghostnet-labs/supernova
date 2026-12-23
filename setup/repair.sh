@@ -857,7 +857,8 @@ install_approved_apps() {
 }
 
 # With the approval, macOS stops an app that was tampered with, but not one that
-# Apple never checked. Take it back from an app like that.
+# Apple never checked. Take it back from an app like that. Some apps don't carry
+# Apple's answer with them, and right after an install asking for it can fail.
 unapprove_unchecked_apps() {
   local app bundle mark prefix
 
@@ -865,11 +866,14 @@ unapprove_unchecked_apps() {
   for app in "$@"; do
     for bundle in "$prefix/Caskroom/$app"/*/*.app; do
       mark="$(xattr -p com.apple.quarantine "$bundle" 2>/dev/null)" || continue
-      ! codesign --verify --check-notarization -R=notarized "$bundle" 2>/dev/null || continue
+      for _ in {1..6}; do
+        ! codesign --verify --check-notarization -R=notarized "$bundle" 2>/dev/null || continue 2
+        sleep 5
+      done
       if xattr -w com.apple.quarantine "$(printf '%04x' $((16#${mark%%;*} & ~0x40)));${mark#*;}" "$bundle" 2>/dev/null; then
-        warn "Apple hasn't checked $app, so macOS asks before it opens"
+        warn "Apple didn't confirm that it checked $app, so macOS asks before it opens"
       else
-        fail "Apple hasn't checked $app, and macOS won't ask before it opens"
+        fail "Apple didn't confirm that it checked $app, and macOS won't ask before it opens"
       fi
     done
   done
