@@ -405,14 +405,17 @@ brew: --cache --cask ghostty missing
 marked: 00c1;6a960fd3;Homebrew;ID /cache/ghostty.dmg
 brew: install --cask ghostty missing'
 
-# An app that Apple hasn't checked loses the approval again.
+# An app that Apple hasn't checked loses the approval again, but not one whose
+# answer from Apple comes late.
 mkdir -p "$TMP_ROOT"/brew/Caskroom/{ghostty,obsidian}/1.0
 for app in ghostty obsidian; do ln -s "/Applications/$app.app" "$TMP_ROOT/brew/Caskroom/$app/1.0/$app.app"; done
 unapprove_output="$(TEST_BREW="$TMP_ROOT/brew" HOME="$TMP_ROOT" /bin/bash -c '
   source "$1"
   BREW_BIN=brew_fixture
   brew_fixture() { printf "%s\n" "$TEST_BREW"; }
-  codesign() { [[ "$*" != *obsidian* ]]; }
+  asked=0
+  codesign() { [[ "$*" != *obsidian* ]] && ((++asked > 1)); }
+  sleep() { :; }
   xattr() {
     case "$1 $3" in -w*) printf "marked: %s %s\n" "$3" "${4##*/}" ;; *[*]*) return 1 ;; *) printf "01c1;6a960fd3;Homebrew;ID\n" ;; esac
   }
@@ -420,7 +423,7 @@ unapprove_output="$(TEST_BREW="$TMP_ROOT/brew" HOME="$TMP_ROOT" /bin/bash -c '
   unapprove_unchecked_apps ghostty obsidian font-meslo
 ' _ "$REPAIR")"
 assert_equals "$unapprove_output" "marked: 0181;6a960fd3;Homebrew;ID obsidian.app
-warning: Apple hasn't checked obsidian, so macOS asks before it opens"
+warning: Apple didn't confirm that it checked obsidian, so macOS asks before it opens"
 
 run_rectangle_configure() {
   TEST_PLATFORM="$1" TEST_RECTANGLE_RUNNING="$2" TEST_DEFAULTS_STATUS="$3" TEST_OPEN_STATUS="$4" HOME="$TMP_ROOT" /bin/bash -c '
