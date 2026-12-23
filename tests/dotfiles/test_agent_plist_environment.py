@@ -59,6 +59,13 @@ class AgentPlistEnvironmentTest(unittest.TestCase):
         )
         self.assertEqual(environment["AGENT_WORKSPACE_SESSIONS_BIN"], "/elsewhere/dotfiles/.bin/codex-sessions")
 
+    def test_a_claude_sessions_own_folders_are_left_out_of_path(self):
+        guard = f"{Path.home()}/.claude/rm-guard/0123"
+        path = os.environ["PATH"]
+        clean = ":".join(folder for folder in path.split(":") if not folder.startswith(f"{Path.home()}/.claude/"))
+        environment = write_plist("agent-workspace", {"PATH": f"{guard}:/usr/bin"}, {"PATH": f"{guard}:{path}"})
+        self.assertEqual(environment["PATH"], clean)
+
 
 if __name__ == "__main__":
     unittest.main()

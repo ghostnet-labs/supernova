@@ -89,6 +89,11 @@ def main():
             value = os.environ.get(key) or previous.get(key)
             if value:
                 environment[key] = value
+        # Claude Code puts a folder with its own rm on PATH for one session; the app must not keep it.
+        session_folders = f"{Path.home()}/.claude/"
+        environment["PATH"] = ":".join(
+            folder for folder in environment["PATH"].split(":") if not folder.startswith(session_folders)
+        )
         data = {
             "Label": "local.agent-workspace",
             "ProgramArguments": [str(bundle / "Contents/MacOS" / "AgentWorkspace")],
