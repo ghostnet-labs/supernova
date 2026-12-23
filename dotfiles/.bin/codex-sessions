@@ -479,7 +479,8 @@ def darwin_live_rollouts(sessions_dir: Path) -> Optional[dict[Path, LiveRollout]
         command_head = command.split(None, 1)[0] if command else ""
         if Path(command_head).name != "codex":
             continue
-        environment = dict(re.findall(r"(?:^|\s)([A-Z_][A-Z0-9_]*)=(\S+)", command))
+        # As on Linux, the app-server daemon's multiplexer variables name no pane of its own.
+        environment = dict(re.findall(r"(?:^|\s)([A-Z_][A-Z0-9_]*)=(\S+)", command)) if tty not in {"??", "-"} else {}
         tmux_value = environment.get("TMUX", "")
         process_contexts[pid] = LiveRollout(
             pid=int(pid),
