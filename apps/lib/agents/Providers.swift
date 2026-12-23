@@ -12,15 +12,31 @@ struct ProviderSnapshot {
     var host = ""
     var endpoint: SessionEndpoint { SessionEndpoint(source: source, host: host) }
 
-    static func decode(_ data: Data, source: SessionSource, registered: [SessionProject] = [], host: String = "", cache: URL? = nil, object supplied: [String: Any]? = nil) throws -> ProviderSnapshot {
+    /// A row that is only an ID is a session unchanged since `previous`, the last good snapshot from the same helper.
+    static func decode(_ data: Data, source: SessionSource, registered: [SessionProject] = [], host: String = "", cache: URL? = nil,
+                       object supplied: [String: Any]? = nil, previous: ProviderSnapshot? = nil) throws -> ProviderSnapshot {
         guard let object = try supplied ?? (JSONSerialization.jsonObject(with: data) as? [String: Any]),
               object["version"] as? Int == 1, object["provider"] as? String == source.executable,
               let healthName = object["health"] as? String, let health = ProviderHealth(rawValue: healthName),
-              let rows = object["sessions"] as? [[String: Any]],
-              let children = object["active_subagents"] as? [[String: Any]] else {
+              let rows = object["sessions"] as? [Any],
+              let children = object["active_subagents"] as? [Any] else {
             throw ProviderError("Invalid \(source.rawValue) snapshot")
         }
         var resolver = ProjectResolver(registered: registered)
+        func identity(_ value: String) -> String {
+            guard !value.isEmpty else { return "" }
+            return host.isEmpty ? (source == .claude ? "claude:" + value : value) : "ssh:\(host):\(source.executable):\(value)"
+        }
+        func sessions(_ rows: [Any], known: [CodexSession]) throws -> [CodexSession] {
+            let known = Dictionary(known.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            return try rows.map { row in
+                if let row = row as? [String: Any] { return try session(row) }
+                guard let id = row as? String, var unchanged = known[identity(id)] else { throw ProviderError("Snapshot names an unknown session") }
+                // Its folder can still become a repository, or go away.
+                if host.isEmpty { unchanged.project = resolver.resolve(unchanged.cwd) }
+                return unchanged
+            }
+        }
         func session(_ row: [String: Any]) throws -> CodexSession {
             func string(_ key: String, _ fallback: String = "") -> String {
                 guard var text = row[key] as? String, !text.isEmpty, text != "-" else { return fallback }
@@ -30,10 +46,6 @@ struct ProviderSnapshot {
             }
             func number(_ key: String) -> Int? { (row[key] as? NSNumber)?.intValue }
             func date(_ key: String) -> Date { Date(timeIntervalSince1970: (row[key] as? NSNumber)?.doubleValue ?? 0) }
-            func identity(_ value: String) -> String {
-                guard !value.isEmpty else { return "" }
-                return host.isEmpty ? (source == .claude ? "claude:" + value : value) : "ssh:\(host):\(source.executable):\(value)"
-            }
             let nativeID = string("session_id"), path = string("transcript_path")
             guard !nativeID.isEmpty, !path.isEmpty else { throw ProviderError("Snapshot is missing session identity or transcript path") }
             let id = identity(nativeID), cwd = string("cwd", "-")
@@ -89,10 +101,10 @@ struct ProviderSnapshot {
             }
             return result
         }
-        let history = object["subagents"] as? [[String: Any]]
+        let history = object["subagents"] as? [Any]
         guard object["subagents"] == nil || history != nil else { throw ProviderError("Invalid subagent history") }
-        let subagents = try (history ?? children).map(session)
-        var sessions = try rows.map(session)
+        let subagents = try sessions(history ?? children, known: previous?.subagents ?? [])
+        var sessions = try sessions(rows, known: previous?.sessions ?? [])
         guard Set(sessions.map(\.id)).count == sessions.count,
               Set(subagents.map(\.id)).count == subagents.count else { throw ProviderError("Duplicate session identity") }
         for index in sessions.indices {
@@ -148,6 +160,7 @@ final class ProviderClient: @unchecked Sendable {
     private var generation = 0
     private var retry: TimeInterval = 1
     private var baseline = true
+    private var previous: ProviderSnapshot?
     private var receivedAt = Date()
     private var registered: [SessionProject] = []
     var onSnapshot: ((ProviderSnapshot, Bool) -> Void)?
@@ -198,6 +211,7 @@ final class ProviderClient: @unchecked Sendable {
         generation += 1
         let token = generation
         baseline = true
+        previous = nil
         receivedAt = Date()
         let child = Process(), output = Pipe(), stdin = Pipe()
         do {
@@ -261,6 +275,7 @@ final class ProviderClient: @unchecked Sendable {
             }
             watch(token: token)
             if let bootstrap { write(bootstrap) }
+            write(Data(#"{"command":"changes_only"}"#.utf8) + [10])
         } catch { failed(error.localizedDescription) }
     }
 
@@ -272,7 +287,8 @@ final class ProviderClient: @unchecked Sendable {
                 receiveTranscript(reply)
                 return
             }
-            let snapshot = try ProviderSnapshot.decode(data, source: source, registered: registered, host: host, cache: cache, object: object)
+            let snapshot = try ProviderSnapshot.decode(data, source: source, registered: registered, host: host, cache: cache, object: object, previous: previous)
+            if snapshot.health == .ok { previous = snapshot }
             receivedAt = Date()
             let isBaseline = baseline
             baseline = snapshot.health != .ok

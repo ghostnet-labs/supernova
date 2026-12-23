@@ -107,7 +107,7 @@ struct CodexSession: Identifiable, Hashable {
     let id: String
     let path: URL
     let cwd: String
-    let project: SessionProject
+    var project: SessionProject
     let title: String
     let updatedAt: Date
     let startedAt: Date

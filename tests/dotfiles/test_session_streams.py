@@ -708,6 +708,55 @@ class ProtocolTests(unittest.TestCase):
         self.assertEqual(frames[0]["health"], "error")
         self.assertEqual(calls, 2)
 
+    def test_changes_only_names_the_rows_that_stayed_the_same(self):
+        def row(name, **values):
+            return {"session_id": name, "title": name, "state_elapsed_seconds": next(clock), "state_elapsed": "1s", **values}
+
+        clock = iter(range(1000))
+        long = "x" * 1000
+        states = [
+            # Queued before the first snapshot, the request applies to it, and that one is still whole.
+            {"health": "ok", "sessions": [row("a", text=long), row("b")], "active_subagents": [row("c")], "subagents": [row("c"), row("d")]},
+            {"health": "ok", "sessions": [row("b"), row("a", text=long)], "active_subagents": [], "subagents": [row("c"), row("d", title="new")]},
+            {"health": "error", "sessions": [], "active_subagents": []},
+            {"health": "ok", "sessions": [row("a", text=long), row("e")], "active_subagents": [row("c")], "subagents": [row("c")]},
+        ]
+        module = CODEX["run_stream"].__globals__
+        for asked in (True, False):
+            read_fd, write_fd = os.pipe()
+            if asked:
+                os.write(write_fd, line({"command": "changes_only"}))
+            remaining = iter(states)
+
+            def snapshot():
+                module["time"].sleep(0.15)  # The request is read while the first one is collected.
+                state = next(remaining, None)
+                if state is None:
+                    os.close(write_fd)
+                return state or states[2]
+
+            with (
+                os.fdopen(read_fd) as stdin,
+                mock.patch.dict(module, {"sys": mock.Mock(stdin=stdin, stderr=io.StringIO())}),
+                mock.patch("builtins.print") as output,
+                mock.patch("os.setpgid"),
+            ):
+                CODEX["run_stream"]("codex", 0.01, snapshot)
+            frames = [json.loads(call.args[0]) for call in output.call_args_list]
+            shape = [
+                [[item if isinstance(item, str) else (item["session_id"], item["title"]) for item in frame.get(key, [])]
+                 for key in ("sessions", "active_subagents", "subagents")]
+                for frame in frames
+            ]
+            if not asked:
+                self.assertTrue(all(isinstance(item, dict) for frame in frames for item in frame["sessions"]))
+                continue
+            self.assertEqual(shape[0], [[("a", "a"), ("b", "b")], [("c", "c")], [("c", "c"), ("d", "d")]])
+            self.assertEqual(shape[1], [["b", "a"], [], ["c", ("d", "new")]])
+            self.assertEqual(shape[2], [[], [], []])
+            # An error in between forgets nothing; a row missing from the last list goes out whole again.
+            self.assertEqual(shape[3], [["a", ("e", "e")], [("c", "c")], ["c"]])
+
 
 if __name__ == "__main__":
     unittest.main()

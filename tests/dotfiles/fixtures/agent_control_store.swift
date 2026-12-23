@@ -4,6 +4,7 @@ import Foundation
 
 @main struct StoreChecks {
     @MainActor static func main() throws {
+        let scratchDirectory = URL(fileURLWithPath: CommandLine.arguments[1])
         signal(SIGPIPE, SIG_IGN)
         func check(_ condition: @autoclosure () -> Bool, _ message: String) {
             if !condition() { print("FAIL: \(message)"); exit(1) }
@@ -107,9 +108,29 @@ import Foundation
         for bad in ["garbage", "{\"version\":2}", "{\"version\":1,\"provider\":\"wrong\"}"] {
             do { _ = try ProviderSnapshot.decode(Data(bad.utf8), source: .codex); check(false, "reject malformed protocol") } catch {}
         }
+        // Rows the provider sends as only an ID are the sessions of the last good snapshot.
+        func feed(_ sessions: [Any], _ subagents: [Any], after previous: ProviderSnapshot? = nil) throws -> ProviderSnapshot {
+            try ProviderSnapshot.decode(JSONSerialization.data(withJSONObject: ["version": 1, "provider": "claude", "health": "ok",
+                "sessions": sessions, "active_subagents": [], "subagents": subagents]), source: .claude, previous: previous)
+        }
+        let moving = scratchDirectory.appendingPathComponent("moving")
+        try FileManager.default.createDirectory(at: moving, withIntermediateDirectories: true)
+        func row(_ id: String, _ title: String, root: String = "") -> [String: Any] {
+            ["session_id": id, "transcript_path": "/tmp/absent-agent-fixture.jsonl", "cwd": moving.path, "title": title, "last_user_request": "ask " + id,
+             "root_session_id": root.isEmpty ? id : root, "thread_source": root.isEmpty ? "user" : "subagent"]
+        }
+        let first = try feed([row("a", "A"), row("b", "B")], [row("c", "C", root: "a")])
+        let whole = try feed([row("b", "New"), row("a", "A")], [row("c", "C", root: "a"), row("d", "D", root: "a")], after: first)
+        let changes = try feed([row("b", "New"), "a"], ["c", row("d", "D", root: "a")], after: first)
+        check(changes.sessions == whole.sessions && changes.subagents == whole.subagents && changes.sessions[1].agents.count == 2,
+              "unchanged rows sent as IDs give the same sessions, with current subagents")
+        try FileManager.default.createDirectory(at: moving.appendingPathComponent(".git"), withIntermediateDirectories: true)
+        let moved = try feed(["a"], [], after: changes).sessions[0]
+        check(moved.project.name == "moving" && whole.sessions[1].project.name != "moving", "an unchanged session follows its folder becoming a repository")
+        do { _ = try feed(["never sent"], [], after: first); check(false, "reject an ID that was never sent") } catch {}
         print("PASS: shared store, identity, links, selection, metadata, preferences, notifications, and stale recovery")
 
-        let scratch = URL(fileURLWithPath: CommandLine.arguments[1])
+        let scratch = scratchDirectory
         let backend = scratch.appendingPathComponent("provider.py")
         let attempts = scratch.appendingPathComponent("attempts")
         let script = """
