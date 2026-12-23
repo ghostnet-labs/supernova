@@ -742,12 +742,15 @@ struct SessionAgents: View {
 
 struct TranscriptView: View {
     private enum ScrollTarget { case bottom }
+    // The row at the top of the view; not observed, so scrolling redraws nothing.
+    private final class Reading { var id: String? }
     @ObservedObject var store: SessionStore
     let session: CodexSession
     var showsConversationLabel = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ViewState private var matchIndex = 0
     @ViewState private var followsLatest = true
+    @ViewState private var reading = Reading()
     @AppStorage("CodexSessions.verboseTranscript") private var verbose = false
     @FocusState private var searchFocused: Bool
 
@@ -802,6 +805,11 @@ struct TranscriptView: View {
                 ScrollViewReader { proxy in
                     ScrollView {
                         VStack(spacing: 0) {
+                            if store.hasEarlierMessages {
+                                Button { store.loadEarlierMessages() } label: { Label("Earlier messages", systemImage: "arrow.up") }
+                                    .buttonStyle(.plain).font(AppFont.callout).foregroundStyle(.secondary)
+                                    .padding(.top, 20)
+                            }
                             MessageThread(messages: store.messages, searchQuery: store.transcriptQuery,
                                           activity: store.activity, path: session.path, isWorking: isWorking, verbose: verbose)
                             if isWorking { workingIndicator }
@@ -814,7 +822,8 @@ struct TranscriptView: View {
                         .background(TranscriptScrollObserver(
                             followsLatest: followsLatest && store.transcriptQuery.isEmpty,
                             onUserScroll: { nearBottom in followsLatest = nearBottom },
-                            scrollToBottom: { proxy.scrollTo(ScrollTarget.bottom, anchor: .bottom) }
+                            scrollToBottom: { proxy.scrollTo(ScrollTarget.bottom, anchor: .bottom) },
+                            onNearTop: store.loadEarlierMessages
                         ).frame(width: 0, height: 0))
                     }
                     .defaultScrollAnchor(.bottom)
@@ -828,6 +837,15 @@ struct TranscriptView: View {
                             .background(AppTheme.background, in: Capsule())
                             .padding(12)
                         }
+                    }
+                    // Only note the position: letting SwiftUI hold it makes scrolling half as fast after a jump.
+                    .scrollPosition(id: Binding(get: { nil }, set: { reading.id = $0 }), anchor: .top)
+                    // Earlier messages arrive above the ones being read; keep those in place. The first
+                    // row can become part of a longer one, so its message is the fallback.
+                    .onChange(of: store.messages.first?.id) { previous, _ in
+                        guard let previous, !followsLatest else { return }
+                        proxy.scrollTo(previous, anchor: .top)
+                        if let id = reading.id { proxy.scrollTo(id, anchor: .top) }
                     }
                     .onChange(of: matchIndex) {
                         let matches = store.transcriptMatches
@@ -895,6 +913,7 @@ struct TranscriptView: View {
 
     private var matchStatus: String {
         let count = store.transcriptMatches.count
+        if count == 0, store.hasEarlierMessages { return "Searching…" }
         return count == 0 ? "No matches" : "\(boundedMatchIndex(count) + 1) of \(count)"
     }
 
@@ -940,6 +959,7 @@ struct MessageThread: View {
                 }
             }
         }
+        .scrollTargetLayout()
         .frame(maxWidth: 840)
         .padding(.horizontal, 32)
         .padding(.vertical, 28)

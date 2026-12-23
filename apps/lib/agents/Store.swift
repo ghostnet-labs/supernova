@@ -23,10 +23,12 @@ final class SessionStore: ObservableObject {
     @Published private(set) var messages: [TranscriptMessage] = []
     @Published private(set) var activity: [TimelineEvent] = []
     @Published private(set) var activityRevision = 0
+    /// The conversation shown starts partway into the transcript.
+    @Published private(set) var hasEarlierMessages = false
     @Published private(set) var unread: [String: Int] = [:]
     @Published var selection: String?
     @Published var query = ""
-    @Published var transcriptQuery = ""
+    @Published var transcriptQuery = "" { didSet { loadEarlierIfNeeded() } }
     @Published var showDashboard = false
     @Published var showInspector = false
     @Published var errorMessage: String?
@@ -60,7 +62,12 @@ final class SessionStore: ObservableObject {
     private var lastSizes: [String: Int] = [:]
     private var transcriptGeneration = 0
     private var transcriptReloadPending = false
-    private var pendingTranscriptReset = false
+    // Long transcripts open from the end. How much of it to read, and the messages of a longer
+    // reading, which replace the ones shown once it is complete.
+    private static let transcriptTail: UInt64 = 4 * 1_024 * 1_024
+    private var transcriptWindow = transcriptTail
+    private var transcriptStart: UInt64 = 0
+    private var longerReading: [TranscriptMessage]?
     private var transcriptActivity = TimelineBuilder()
     private var pinned: Set<String>
     private let defaults: UserDefaults
@@ -321,8 +328,7 @@ final class SessionStore: ObservableObject {
         else {
             transcriptGeneration &+= 1
             offsets.removeAll()
-            messages = []
-            clearActivity()
+            clearTranscript()
         }
     }
 
@@ -385,8 +391,7 @@ final class SessionStore: ObservableObject {
                 loadTranscript(reset: false)
             }
         } else if !messages.isEmpty || !activity.isEmpty {
-            messages = []
-            clearActivity()
+            clearTranscript()
         }
     }
 
@@ -532,37 +537,57 @@ final class SessionStore: ObservableObject {
         return messages.filter { $0.text.lowercased().contains(q) }
     }
 
+    /// Read further back. Records are only complete with what came before them, so this reads
+    /// from the new start again; each step is four times longer, which keeps the repeats cheap.
+    func loadEarlierMessages() {
+        guard hasEarlierMessages, longerReading == nil else { return }
+        transcriptWindow = transcriptQuery.isEmpty ? transcriptWindow * 4 : .max
+        longerReading = []
+        restartTranscript()
+        loadTranscript(reset: false)
+    }
+
+    // Search covers the whole conversation, and a view needs a turn's start and enough to fill it.
+    private func loadEarlierIfNeeded() {
+        guard hasEarlierMessages, !transcriptQuery.isEmpty || messages.count < 30
+                || !activity.contains(where: { $0.kind == .taskStarted }) else { return }
+        loadEarlierMessages()
+    }
+
+    private func restartTranscript() {
+        transcriptGeneration &+= 1
+        transcriptActivity = TimelineBuilder()
+        if let selection { offsets[selection] = nil }
+    }
+
     private func loadTranscript(reset: Bool) {
         guard browserVisible else { return }
         guard let session = selected else {
             transcriptGeneration &+= 1
             transcriptReloadPending = false
-            pendingTranscriptReset = false
-            messages = []
-            clearActivity()
+            clearTranscript()
             return
         }
         if reset {
-            transcriptGeneration &+= 1
-            offsets[session.id] = 0
-            messages = []
-            clearActivity()
+            clearTranscript()
+            restartTranscript()
         }
         if isLoadingTranscript {
             transcriptReloadPending = true
-            pendingTranscriptReset = pendingTranscriptReset || reset
             return
         }
         isLoadingTranscript = true
         let generation = transcriptGeneration
         let sessionID = session.id
         let path = session.path
-        let offset = offsets[sessionID] ?? 0
+        let known = offsets[sessionID]
+        let window = session.isRemote ? .max : transcriptWindow
         let previousActivity = transcriptActivity
         let read: (Result<RemoteTranscriptUpdate, Error>) -> Void = { [weak self] result in
             DispatchQueue.global(qos: .userInitiated).async {
             let update = try? result.get()
             var builder = previousActivity
+            let offset = known ?? CodexData.tailOffset(path, bytes: window)
             let start = update?.reset == true ? 0 : offset
             let chunk = update == nil ? TranscriptChunk(messages: [], nextOffset: offset) : (session.source == .claude
                 ? ClaudeData.readTranscript(path, from: start, activity: &builder)
@@ -574,25 +599,39 @@ final class SessionStore: ObservableObject {
                 if self.selected?.id == sessionID && self.transcriptGeneration == generation {
                     if case .failure(let error) = result { self.transcriptError = error.localizedDescription }
                     else { self.transcriptError = nil }
-                    if chunk.didReset || update?.reset == true || updatedActivity.revision != self.transcriptActivity.revision {
-                        self.activity = updatedActivity.events
-                        self.activityRevision += 1
-                    }
+                    let hasMore = chunk.hasMore || update?.hasMore == true
+                    let restarted = chunk.didReset || update?.reset == true
+                    if known == nil || restarted { self.transcriptStart = restarted ? 0 : offset }
+                    if restarted { self.longerReading = nil }
+                    var newActivity = restarted || updatedActivity.revision != self.transcriptActivity.revision
                     self.transcriptActivity = updatedActivity
-                    if chunk.didReset || update?.reset == true {
+                    if self.longerReading != nil {
+                        self.longerReading?.append(contentsOf: chunk.messages)
+                        newActivity = !hasMore
+                        if !hasMore, let longer = self.longerReading {
+                            self.messages = longer
+                            self.longerReading = nil
+                        }
+                    } else if restarted {
                         self.messages = chunk.messages
                     } else if !chunk.messages.isEmpty {
                         self.messages.append(contentsOf: chunk.messages)
                     }
+                    if newActivity {
+                        self.activity = updatedActivity.events
+                        self.activityRevision += 1
+                    }
                     self.offsets[sessionID] = chunk.nextOffset
                     self.unread[sessionID] = 0
-                    if chunk.hasMore || update?.hasMore == true { self.transcriptReloadPending = true }
+                    if hasMore { self.transcriptReloadPending = true }
+                    else {
+                        self.publish(\.hasEarlierMessages, self.transcriptStart > 0)
+                        self.loadEarlierIfNeeded()
+                    }
                 }
                 guard self.transcriptReloadPending else { return }
-                let resetPending = self.pendingTranscriptReset
                 self.transcriptReloadPending = false
-                self.pendingTranscriptReset = false
-                self.loadTranscript(reset: resetPending)
+                self.loadTranscript(reset: false)
             }
             }
         }
@@ -602,7 +641,11 @@ final class SessionStore: ObservableObject {
         else { read(.success(RemoteTranscriptUpdate())) }
     }
 
-    private func clearActivity() {
+    private func clearTranscript() {
+        transcriptWindow = transcriptQuery.isEmpty ? Self.transcriptTail : .max
+        longerReading = nil
+        publish(\.hasEarlierMessages, false)
+        messages = []
         transcriptActivity = TimelineBuilder()
         activity = []
         activityRevision += 1
