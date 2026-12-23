@@ -23,7 +23,9 @@ struct ProviderSnapshot {
         var resolver = ProjectResolver(registered: registered)
         func session(_ row: [String: Any]) throws -> CodexSession {
             func string(_ key: String, _ fallback: String = "") -> String {
-                guard let text = row[key] as? String, !text.isEmpty, text != "-" else { return fallback }
+                guard var text = row[key] as? String, !text.isEmpty, text != "-" else { return fallback }
+                // JSON text stays an NSString until copied, and the store compares every session on the main thread.
+                text.makeContiguousUTF8()
                 return text
             }
             func number(_ key: String) -> Int? { (row[key] as? NSNumber)?.intValue }
@@ -77,9 +79,11 @@ struct ProviderSnapshot {
             result.remoteTranscriptPath = host.isEmpty ? "" : path
             var queuedIDs: Set<String> = []
             result.queuedMessages = (row["queued_messages"] as? [[String: Any]] ?? []).compactMap { item in
-                guard let id = item["id"] as? String, !id.isEmpty,
-                      let text = item["text"] as? String, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                guard var id = item["id"] as? String, !id.isEmpty,
+                      var text = item["text"] as? String, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                       queuedIDs.insert(id).inserted else { return nil }
+                id.makeContiguousUTF8()
+                text.makeContiguousUTF8()
                 return QueuedMessage(id: id, text: text, timestamp: ClaudeData.date(item["created_at"]),
                                      isPaused: item["is_paused"] as? Bool ?? false)
             }
