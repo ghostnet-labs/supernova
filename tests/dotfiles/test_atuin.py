@@ -194,7 +194,8 @@ class AtuinTests(ShellFixture, unittest.TestCase):
 
 # "atuin history start" takes this long below, longer than most commands do.
 DELAY = 0.1
-INTERRUPTED = b"""sh -c "echo G''O; sleep 30" """
+# One program, because Ubuntu's sh can lose a Ctrl-C between two commands.
+INTERRUPTED = b"""perl -e '$| = 1; print "G''O\\n"; sleep 30'"""
 TYPED = (
     b"print G''O", b"print G''O", b"print G''O", INTERRUPTED,
     rb"""print -r -- "it's" 'a "b"' \$HOME \\ $((1 + 1)) %d """ + "é 日本".encode(),
