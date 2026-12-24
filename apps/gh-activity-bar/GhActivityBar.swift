@@ -1080,7 +1080,6 @@ final class ActivityModel: ObservableObject {
     var selectedPulls: [ActivityEvent] { pulls.map(\.event).filter { repositorySelection.includes($0.repo) } }
     var visiblePulls: [ActivityEvent] { selectedPulls.filter { !hideBots || !$0.isBot } }
     var selectedRepoCount: Int { repos.filter(repositorySelection.includes).count }
-    var refreshMinutes: Int { Int(feedCooldown.interval / 60) }
 
     func checkoutURLs(for repo: String) -> [URL] {
         let checkouts = localRepositories.filter {
@@ -1349,10 +1348,10 @@ struct ActivityPanel: View {
                     ProgressView().controlSize(.small).frame(width: 16)
                 } else {
                     Button {
-                        model.refresh()
+                        model.refresh(age: 60)
                     } label: { Image(systemName: "arrow.clockwise") }
                         .buttonStyle(.borderless)
-                        .help("Check for updates at most once every \(model.refreshMinutes) minutes")
+                        .help("Check for updates, at most once a minute")
                         .accessibilityLabel("Refresh")
                         .keyboardShortcut("r")
                         .frame(width: 16)
