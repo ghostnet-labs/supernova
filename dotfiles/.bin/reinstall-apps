@@ -16,7 +16,8 @@ usage() {
 Description:
   Rebuild every macOS app under apps/ (each directory with an Info.plist) and
   restart it on the new build by running each app'\''s own --install, all in
-  parallel. An install quits the running copy only after its build succeeds,
+  parallel. An app that was left out in supernova setup is only built when it is
+  named. An install quits the running copy only after its build succeeds,
   so a failed build leaves the old copy running and its log is printed.
   Exits 1 if any app fails. With a work overlay (WORK_ROOT and
   JOB exported by .zshrc), apps under WORK_ROOT/apps are included too; their
@@ -31,7 +32,7 @@ Description:
 
 Options:
   APP           Reinstall only this app, named by its apps/ directory
-                (default: every app).
+                (default: every app that isn'\''t left out).
   --stale       Rebuild only apps whose source changed since their last install,
                 and remove Hardware Planner, which was dropped. Its data stays.
   --list        Print each app and its installer instead of reinstalling.
@@ -109,12 +110,19 @@ commands=()
 sources=()
 stamps=()
 selected=" ${apps[*]-} "
+left_out=" ${SETUP_SKIP-$(git -C "$bin_dir" config --local supernova.skip 2>/dev/null || true)} "
 for i in "${!app_dirs[@]}"; do
   for plist in "${app_dirs[i]}"/*/Info.plist; do
     [[ -f "$plist" ]] || continue
     name="${plist%/Info.plist}"
     name="${name##*/}"
-    if ((${#apps[@]})) && [[ "$selected" != *" $name "* ]]; then continue; fi
+    if ((${#apps[@]})); then
+      [[ "$selected" == *" $name "* ]] || continue
+    elif [[ "$left_out" == *" $name "* ]]; then
+      # The user can remove it now. Chosen again, it has to be installed again.
+      [[ "$list" == true ]] || rm -f -- "$builds/$name"
+      continue
+    fi
     command="${bin_dirs[i]}/$name-app"
     [[ -x "$command" ]] || command="${bin_dirs[i]}/$name"
     if [[ ! -x "$command" ]]; then
@@ -137,6 +145,7 @@ for name in ${apps[@]+"${apps[@]}"}; do
   fi
 done
 if ((${#names[@]} == 0)); then
+  if [[ -n "${left_out// /}" ]]; then printf 'Every app is left out on this Mac\n'; exit 0; fi
   printf 'error: no macOS apps found under %s\n' "${app_dirs[*]}" >&2
   exit 1
 fi

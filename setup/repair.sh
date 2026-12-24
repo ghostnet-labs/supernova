@@ -901,7 +901,7 @@ install_apps() {
   installed=$("$brew_command" list --cask 2>/dev/null)
 
   local rectangle_bundle_id=""
-  if ! grep -qx rectangle <<<"$installed" &&
+  if ! setup_is_skipped rectangle && ! grep -qx rectangle <<<"$installed" &&
     [[ -e "$rectangle_app_path" || -L "$rectangle_app_path" ]]; then
     if [[ ! -d "$rectangle_app_path" || -L "$rectangle_app_path" ]] ||
       ! rectangle_bundle_id="$("$plutil_command" -extract CFBundleIdentifier raw -o - \
@@ -972,7 +972,7 @@ start_rectangle() { open /Applications/Rectangle.app 2>/dev/null || open -a Rect
 # item and asks for Accessibility. A running copy reads them at its next launch.
 # The guided setup starts it at its end, when the user is there to answer.
 configure_rectangle() {
-  [[ "$PLATFORM" == macos ]] || return 0
+  [[ "$PLATFORM" == macos ]] && ! setup_is_skipped rectangle || return 0
 
   if ! run_spinner "Applying Rectangle settings" apply_rectangle_settings; then
     fail "Rectangle settings could not be applied"
@@ -1611,7 +1611,7 @@ setup_repair_apply() (
   setup_repair_has_action fzf "$@" && install_fzf_tab
   setup_repair_has_action retired "$@" && remove_retired
   # metadata is in the list when this scope is new here.
-  if setup_repair_has_action history "$@" || setup_repair_has_action metadata "$@"; then
+  if ! setup_is_skipped atuin && { setup_repair_has_action history "$@" || setup_repair_has_action metadata "$@"; }; then
     import_atuin_history
   fi
   if setup_repair_has_action platform "$@"; then

@@ -16,7 +16,7 @@ Description:
 Commands:
   update      Get the newest release now.
   fix         Repair what is broken, after showing you the plan.
-  setup       Change your answers: work or personal, sign-ins, look, updates.
+  setup       Change your answers: work or personal, sign-ins, look, updates, apps.
   undo        Go back to the release before this one.
   check       Run every check and show each result.
   tour        Show the short tour of your terminal again.

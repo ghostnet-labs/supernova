@@ -5,7 +5,8 @@
 # The message of a release's tag has a line "formula NAME VERSION" or "cask NAME
 # VERSION" for each of them. Homebrew only offers its newest version, so one that
 # has moved on since then waits for the next release. Tools that supernova doesn't
-# manage stay as they are, and so does one that is pinned: brew pin NAME.
+# manage stay as they are, and so do those that this computer does without
+# (setup_is_skipped) and one that is pinned: brew pin NAME.
 #
 # What it did goes to standard output, one line each: "updated NAME VERSION",
 # "open NAME" for what waits until it is closed, and "problem MESSAGE".
@@ -28,9 +29,13 @@ export HOMEBREW_NO_INSTALL_CLEANUP=1 HOMEBREW_NO_ASK=1 HOMEBREW_NO_ENV_HINTS=1 H
 tell() { local IFS=$'\t'; printf '%s\n' "$*" >&3; }
 
 tested_versions() {
-  local release
+  local release line name
   release="$(git -C "$repo_dir" tag --list 'v[0-9]*' --merged HEAD --sort=-v:refname | awk '!/-/ && !found++')"
-  git -C "$repo_dir" for-each-ref --format='%(contents)' "refs/tags/${release:-none}" | grep -E '^(formula|cask) [^ ]+ [^ ]+$' || true
+  git -C "$repo_dir" for-each-ref --format='%(contents)' "refs/tags/${release:-none}" | grep -E '^(formula|cask) [^ ]+ [^ ]+$' |
+    while IFS= read -r line; do
+      name="${line#* }"
+      setup_is_skipped "${name% *}" || printf '%s\n' "$line"
+    done || true
 }
 
 # "KIND NAME VERSION" for everything that Homebrew installed.
@@ -135,7 +140,7 @@ update_packages() {
 # that file later.
 update_plugins() {
   local lock="$repo_dir/dotfiles/nvim/lazy-lock.json" name commit
-  [[ -d "$plugins" ]] || return 0
+  [[ -d "$plugins" ]] && ! setup_is_skipped neovim || return 0
   while read -r name commit; do
     [[ -d "$plugins/$name" ]] || continue
     [[ "$(git -C "$plugins/$name" rev-parse HEAD)" != "$commit" ]] || continue

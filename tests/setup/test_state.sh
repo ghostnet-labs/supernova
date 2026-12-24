@@ -137,7 +137,7 @@ printf '#!/bin/sh\nexit 0\n' >"$command_dir/rpm"
 chmod +x "$command_dir/dpkg-query" "$command_dir/rpm"
 export TEST_FZF_REF="$SETUP_FZF_TAB_REF"
 export TEST_HOOKS_PATH=.githooks
-printf '#!/bin/sh\nif [ "$3:$4" = "rev-parse:HEAD" ]; then printf "%%s\\n" "$TEST_FZF_REF"; fi\nif [ "$3:$6" = "config:core.hooksPath" ] && [ -n "$TEST_HOOKS_PATH" ]; then printf "%%s\\n" "$TEST_HOOKS_PATH"; fi\nexit 0\n' >"$command_dir/git"
+printf '#!/bin/sh\nif [ "$3:$4" = "rev-parse:HEAD" ]; then printf "%%s\\n" "$TEST_FZF_REF"; fi\nif [ "$3:$6" = "config:core.hooksPath" ] && [ -n "$TEST_HOOKS_PATH" ]; then printf "%%s\\n" "$TEST_HOOKS_PATH"; fi\nif [ "$3:$5" = "config:supernova.skip" ]; then printf "%%s\\n" "$TEST_SKIP"; fi\nexit 0\n' >"$command_dir/git"
 chmod +x "$command_dir/git"
 
 mkdir -p "$TMP_ROOT/.fzf-tab/.git" "$TMP_ROOT/.fzf-tab/lib"
@@ -177,9 +177,15 @@ assert_contains "$output" "✓  command eza is available"
 assert_contains "$output" $'\n\n[SUMMARY]'
 assert_static_status_output "$output"
 
-# What the user chose to do without in the guided setup is not a failure there.
-skip_output="$(HOME="$TMP_ROOT" PATH="$doctor_path" TEST_BREW_PREFIX="$brew_prefix" SETUP_LOCAL_ENV_FILE="$doctor_env_file" SETUP_SKIP=" eza" run_state)"
-assert_not_contains "$skip_output" "command eza"
+# What this computer does without is not checked, nor what belongs to it.
+echo ls >"$TMP_ROOT/.zsh_history"
+assert_contains "$(HOME="$TMP_ROOT" PATH="$doctor_path" SETUP_LOCAL_ENV_FILE="$doctor_env_file" run_state)" "not yet imported into Atuin"
+skip_output="$(unset SETUP_SKIP; HOME="$TMP_ROOT" PATH="$doctor_path" SETUP_LOCAL_ENV_FILE="$doctor_env_file" TEST_SKIP="eza atuin chatgpt rectangle" run_state)"
+rm "$TMP_ROOT/.zsh_history"
+assert_contains "$skip_output" "command bat"
+for skipped in "command eza" "command atuin" "imported into Atuin" "cask chatgpt" "cask rectangle" "Rectangle setting"; do
+  assert_not_contains "$skip_output" "$skipped"
+done
 
 # A caller can print each area as soon as it finishes: areas finish once each,
 # in SETUP_STATE_AREAS order, even the one a fix scan visits early for its

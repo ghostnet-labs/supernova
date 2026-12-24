@@ -56,8 +56,9 @@ allow it. The file only downloads that release and starts its guided setup:
    which [work tools](#work-overlays) to use, which it finds in your repositories,
    and whether Claude is allowed there. Every question has a way back.
 2. **The list.** It shows your answers and everything it will install. Nothing is
-   installed before you choose Install. **Change an answer** has the extras too:
-   on a Mac with Apple silicon and macOS 14 or later, that is
+   installed before you choose Install. **Change an answer** also has
+   [**Apps and tools**](#apps-and-tools) and the extras: on a Mac with Apple
+   silicon and macOS 14 or later, that is
    [orchy](https://github.com/ghostnet-labs/orchy), which runs crews of AI agents
    and needs an Anthropic API key. Setup doesn't manage orchy afterwards;
    `orchy --install` updates it.
@@ -70,7 +71,19 @@ When something fails, it says what and why, and offers to try again, to skip it,
 to show the log (`~/.local/state/supernova/setup.log`). Your answers are kept until
 setup is done, so running the same command again goes on where it stopped. On a
 computer that is set up already, the same command, or `supernova setup`, offers to
-update it, change an answer, or repair it.
+update it, change an answer, choose its apps and tools, or repair it.
+
+### Apps and tools
+
+**Apps and tools** in `supernova setup` shows what this computer has, and lets you
+leave out an app, one of supernova's own apps, or a command. **Skip it** does the same
+for one that Homebrew couldn't install. What you leave out is no longer installed,
+updated, built or checked on this computer. It isn't uninstalled: remove a copy that
+is already there with `brew uninstall NAME`, or put it in the Trash. Choose it again
+to install it.
+
+The names are in the checkout's `git config supernova.skip`. The tools in
+`SETUP_ESSENTIAL` (`setup/dependencies.sh`), such as `jq`, are always there.
 
 In a fork, set `BOOTSTRAP_OWNER` (and `BOOTSTRAP_REPOSITORY` if you renamed it)
 before running bootstrap, for example
@@ -85,7 +98,7 @@ from a branch instead of the newest release, to try it.
 supernova          # how this computer and your others are doing
 supernova update   # get the newest release now
 supernova fix      # repair what is broken
-supernova setup    # change your answers
+supernova setup    # change your answers, and the apps and tools here
 supernova undo     # go back to the release before this one
 ```
 
@@ -159,8 +172,9 @@ exactly those:
   session. Rectangle is always open, so it is started again. Apps that update
   themselves can be ahead of this.
 - To leave one alone on a machine, run `brew pin NAME`; to leave all of them alone,
-  `supernova-update --tools off`. Tools you installed yourself are only updated when
-  Homebrew has to, because they use one of these.
+  `supernova-update --tools off`. One that is [left out](#apps-and-tools) isn't updated
+  either. Tools you installed yourself are only updated when Homebrew has to, because
+  they use one of these.
 - What your work overlay installs isn't part of this.
 
 - On a Mac, `--install` also updates right away, and again at each login.

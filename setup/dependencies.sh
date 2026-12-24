@@ -71,6 +71,9 @@ SETUP_MACOS_APPS=(
 # Installed on a personal Mac, and on a work Mac only after a yes in the guided
 # setup, because an employer can have rules about AI tools.
 SETUP_CLAUDE_APPS=(claude claude-code)
+# Tools that setup, updates, the shell or commits here don't work without, so the
+# guided setup doesn't offer to leave them out.
+SETUP_ESSENTIAL=(fzf gh gitleaks jq python yq zsh)
 # Rectangle settings as key|defaults type|value.
 SETUP_RECTANGLE_DOMAIN="com.knollsoft.Rectangle"
 SETUP_RECTANGLE_SETTINGS=(
@@ -311,7 +314,7 @@ setup_macos_apps() {
     { [[ "$1" == true ]] && wanted=false || wanted=true; }
   [[ "$wanted" == false ]] || apps+=("${SETUP_CLAUDE_APPS[@]}")
   for app in "${apps[@]}"; do
-    [[ " ${SETUP_SKIP:-} " == *" $app "* ]] || printf '%s\n' "$app"
+    setup_is_skipped "$app" || printf '%s\n' "$app"
   done
 }
 
@@ -324,19 +327,25 @@ setup_app_installed_by_hand() {
   esac
 }
 
-# Leave out the packages named in SETUP_SKIP, which the user chose to do without
-# after they failed to install.
+# Whether this computer does without tool or app $1, one of Homebrew's or of
+# supernova's own. The guided setup keeps their names in this checkout's Git settings.
+setup_is_skipped() {
+  [[ -n "${SETUP_SKIP+set}" ]] ||
+    SETUP_SKIP="$(git -C "$(dirname "${BASH_SOURCE[0]}")" config --local supernova.skip 2>/dev/null)" || true
+  [[ " $SETUP_SKIP " == *" $1 "* ]]
+}
+
+# Leave out the packages that this computer does without.
 setup_skip_packages() {
   local item package kept=()
-  [[ -n "${SETUP_SKIP:-}" ]] || return 0
   for item in ${SETUP_BREW_PACKAGES[@]+"${SETUP_BREW_PACKAGES[@]}"}; do
-    [[ " $SETUP_SKIP " == *" $item "* ]] || kept+=("$item")
+    setup_is_skipped "$item" || kept+=("$item")
   done
   SETUP_BREW_PACKAGES=(${kept[@]+"${kept[@]}"})
   kept=()
   for item in ${SETUP_SELECTED_DEPENDENCIES[@]+"${SETUP_SELECTED_DEPENDENCIES[@]}"}; do
     package="${item#*|*|*|}" package="${package%%|*}"
-    [[ " $SETUP_SKIP " == *" $package "* ]] || kept+=("$item")
+    setup_is_skipped "$package" || kept+=("$item")
   done
   SETUP_SELECTED_DEPENDENCIES=(${kept[@]+"${kept[@]}"})
 }
