@@ -27,9 +27,9 @@ Logins stay in memory only. The app asks `gh` for them again after six hours,
 or at the next refresh once GitHub refuses one.
 
 Activity loads at startup and refreshes in the background every 15 minutes,
-regardless of the selected tab or whether the panel is open. Wake, failed checks,
-and manual refreshes share that cooldown. Opening the panel refreshes sooner, once
-the last check is a minute old. Open PRs load only while their tab is open, once
+regardless of the selected tab or whether the panel is open. Wake and failed
+checks share that cooldown. Opening the panel and the refresh button check sooner,
+once the last check is a minute old. Open PRs load only while their tab is open, once
 per refresh, because busy repositories have thousands. Set
 `GH_ACTIVITY_BAR_INTERVAL` when installing to change the interval.
 Each repository requests one page of up to 50 events,
