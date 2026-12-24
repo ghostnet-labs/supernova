@@ -13,7 +13,7 @@ decided here: it has to pass a rehearsal, and one that touches anything in PROTE
 stays open for a person.
 
 The last line printed starts with "Fixed:", "Retry:", "Needs you:" or "Nothing". What
-Claude said is in .local/update/fixes/.
+Claude and Neovim said is in .local/update/fixes/.
 """
 
 import json
@@ -163,8 +163,10 @@ def update_pins(tree):
     (home / "config").mkdir(parents=True)
     (home / "config/nvim").symlink_to(tree / "dotfiles/nvim")
     try:
-        subprocess.run(["nvim", "--headless", "+Lazy! update", "+qa"], cwd=home, check=True, timeout=900, stdin=subprocess.DEVNULL,
-                       stdout=sys.stderr, env={**ENV, **{f"XDG_{k.upper()}_HOME": str(home / k) for k in ("config", "data", "state", "cache")}})
+        FIXES.mkdir(parents=True, exist_ok=True)
+        with open(FIXES / "neovim.log", "w") as log:
+            subprocess.run(["nvim", "--headless", "+Lazy! update", "+qa"], cwd=home, check=True, timeout=900, stdin=subprocess.DEVNULL,
+                           stdout=log, stderr=subprocess.STDOUT, env={**ENV, **{f"XDG_{k.upper()}_HOME": str(home / k) for k in ("config", "data", "state", "cache")}})
     finally:
         shutil.rmtree(home, ignore_errors=True)
     after = json.loads(lock.read_text())
