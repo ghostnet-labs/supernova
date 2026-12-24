@@ -429,10 +429,9 @@ enum WorktreeScanner {
                                 base: base, merged: merged.contains(name), stashes: stashes[name] ?? 0)
         }
         // Only a gone branch can be finished without being merged by ID, so only those compare patches, in parallel.
-        if let base {
-            let candidates = records.indices.filter { records[$0].gone && !records[$0].merged }
-            let refs = candidates.map { "refs/heads/\(records[$0].name)" }
-            for (index, proof) in zip(candidates, concurrently(refs) { mergedByPatch(repo, base: base, ref: $0) }) {
+        let candidates = records.indices.filter { records[$0].gone && !records[$0].merged }
+        if let base, !candidates.isEmpty, let tip = try? GitTool.run(["-C", repo, "rev-parse", base]) {
+            for (index, proof) in zip(candidates, concurrently(candidates.map { records[$0].head }) { patchProofs.proof(repo, base: tip, head: $0) }) {
                 records[index].mergedByPatch = proof
             }
         }
@@ -441,11 +440,27 @@ enum WorktreeScanner {
 
     /// Every commit on the branch has a patch-identical twin on the default branch, as a rebase merge leaves them. A
     /// merge commit never has one, so a branch with a merge commit isn't proven this way.
-    static func mergedByPatch(_ repo: String, base: String, ref: String) -> Bool {
-        guard let marks = try? GitTool.run(["-C", repo, "rev-list", "--cherry-mark", "--right-only", "\(base)...\(ref)"]) else { return false }
+    /// Nil when git couldn't tell.
+    static func mergedByPatch(_ repo: String, base: String, ref: String) -> Bool? {
+        guard let marks = try? GitTool.run(["-C", repo, "rev-list", "--cherry-mark", "--right-only", "\(base)...\(ref)"]) else { return nil }
         let lines = marks.split(separator: "\n")
         return !lines.isEmpty && lines.allSatisfy { $0.hasPrefix("=") }
     }
+
+    /// Two commits always compare the same, and comparing them is most of a scan's work, so each pair is compared once.
+    private final class PatchProofs: @unchecked Sendable {
+        private let lock = NSLock()
+        private var proofs: [String: Bool] = [:]
+
+        func proof(_ repo: String, base: String, head: String) -> Bool {
+            let key = base + head
+            if let proof = lock.withLock({ proofs[key] }) { return proof }
+            let proof = WorktreeScanner.mergedByPatch(repo, base: base, ref: head)
+            lock.withLock { proofs[key] = proof }
+            return proof ?? false
+        }
+    }
+    private static let patchProofs = PatchProofs()
 
     /// Stashes are shared by every worktree; each counts on the branch it was made on, which its subject names:
     /// "WIP on main: …" from a plain `git stash`, or "On main: …" from one with a message. Branch names can't hold ":".
@@ -578,7 +593,7 @@ enum WorktreeActions {
         guard head == branch.head else { throw WorktreeError("\(branch.name) changed; refresh and confirm its removal again") }
         let merged = (try? GitTool.run(["-C", branch.repositoryRoot, "merge-base", "--is-ancestor", ref, base])) != nil
         // The tip hasn't moved, so a pull request that merged it still covers every commit; patches are compared again.
-        let byPatch = !merged && branch.mergedByPatch && WorktreeScanner.mergedByPatch(branch.repositoryRoot, base: base, ref: ref)
+        let byPatch = !merged && branch.mergedByPatch && WorktreeScanner.mergedByPatch(branch.repositoryRoot, base: base, ref: ref) == true
         guard merged || (!branch.merged && (branch.mergedPull != nil || byPatch)) else {
             throw WorktreeError("\(branch.name) is no longer merged; refresh before removing it")
         }
