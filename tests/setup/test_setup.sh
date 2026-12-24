@@ -232,16 +232,21 @@ lint_plan="$(/bin/bash -c '
   SETUP_SOURCE_ONLY=true
   source "$1"
   PATH="$2"
+  unset SETUP_TEST_LINT
   queue_check() { printf "%s|%s\n" "$1" "${2:-no command}"; }
   queue_lint_checks
   ruff() { :; }
   shellcheck() { :; }
+  queue_lint_checks
+  SETUP_TEST_LINT=false
+  queue_check() { printf "off|%s\n" "$@"; }
   queue_lint_checks
 ' _ "$SETUP" "$TMP_ROOT/no-linters")"
 assert_contains "$lint_plan" 'Lint: Python skipped (ruff not installed)|no command'
 assert_contains "$lint_plan" 'Lint: shell scripts skipped (shellcheck not installed)|no command'
 assert_contains "$lint_plan" 'Lint: Python (Ruff)|ruff'
 assert_contains "$lint_plan" 'Lint: shell scripts (ShellCheck)|lint_shell_scripts'
+assert_equals "$(grep '^off|' <<<"$lint_plan")" 'off|Lint: skipped (SETUP_TEST_LINT=false)'
 
 # Syntax checks cover every script, not only the first one passed in.
 printf '#!/usr/bin/env bash\nexit 0\n' >"$TMP_ROOT/good.sh"

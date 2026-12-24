@@ -75,6 +75,7 @@ Environment:
   SETUP_TEST_TIMEOUT    Seconds before a test check is stopped (default: 300).
   SETUP_HELP_TIMEOUT    Seconds before a Help check is stopped (default: 30).
   SETUP_TEST_JOBS       Checks run at once by --test (default: one per CPU).
+  SETUP_TEST_LINT       Set to false to leave out the Lint rows (default: true).
   SETUP_SWIFTC_CACHE    Directory where --test caches Swift compiles; empty for none
                         (default: ~/Library/Caches/setup-swiftc-cache on macOS).
   SETUP_SWIFTC_CACHE_MB Size limit of that cache in MB (default: 2048).'
@@ -438,8 +439,12 @@ lint_shell_scripts() {
   printf '%s\0' "${files[@]}" | xargs -0 -n 4 -P 4 shellcheck --severity=error
 }
 
-# Lint rows run only when the linter is installed; CI installs both.
+# Lint rows run only when the linter is installed; CI's Ubuntu job installs both.
 queue_lint_checks() {
+  if [[ "${SETUP_TEST_LINT:-true}" == false ]]; then
+    queue_check "Lint: skipped (SETUP_TEST_LINT=false)"
+    return
+  fi
   if command -v ruff >/dev/null 2>&1; then
     queue_check "Lint: Python (Ruff)" ruff check --quiet --no-cache .
   else
