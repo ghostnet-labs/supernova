@@ -112,22 +112,11 @@ enum CodexData {
             return TranscriptChunk(messages: [], nextOffset: start, didReset: start != offset)
         }
 
-        let newlines = newlineOffsets(data)
-        guard let lastNewline = newlines.last else {
-            return TranscriptChunk(messages: [], nextOffset: start, didReset: start != offset)
-        }
-
-        let completeLength = lastNewline + 1
         let fallback = (try? path.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? Date()
-
         var messages: [TranscriptMessage] = []
-        var cursor = 0
-        for newline in newlines {
-            let absoluteOffset = start + UInt64(cursor)
-            defer { cursor = newline + 1 }
-            guard containsRecordType(data, cursor..<newline),
-                  let record = try? JSONSerialization.jsonObject(with: data.subdata(in: cursor..<newline)) as? [String: Any],
-                  let payload = record["payload"] as? [String: Any] else { continue }
+        let completeLength = eachRecord(data, isWanted: containsRecordType) { record, position in
+            guard let payload = record["payload"] as? [String: Any] else { return }
+            let absoluteOffset = start + UInt64(position)
             let timestamp = parseDate(record["timestamp"]) ?? fallback
             activity.consume(record, timestamp: timestamp, offset: absoluteOffset)
 
@@ -136,11 +125,11 @@ enum CodexData {
             let phase: String
             if record["type"] as? String == "event_msg" {
                 guard let eventType = payload["type"] as? String,
-                      let eventMessage = payload["message"] as? String else { continue }
+                      let eventMessage = payload["message"] as? String else { return }
                 switch eventType {
                 case "user_message": role = "user"
                 case "agent_message": role = "assistant"
-                default: continue
+                default: return
                 }
                 message = eventMessage
                 phase = payload["phase"] as? String ?? ""
@@ -158,7 +147,7 @@ enum CodexData {
                 message = parts.joined(separator: "\n\n")
                 phase = payload["phase"] as? String ?? ""
             } else {
-                continue
+                return
             }
 
             var text = message.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -169,7 +158,7 @@ enum CodexData {
                     }
                 }
             }
-            guard !text.isEmpty else { continue }
+            guard !text.isEmpty else { return }
             messages.append(TranscriptMessage(
                 id: "\(path.path)#\(absoluteOffset)",
                 role: role,
@@ -197,11 +186,35 @@ enum CodexData {
     static func readChunk(_ handle: FileHandle) throws -> Data {
         var data = Data()
         while true {
-            let chunk = try handle.read(upToCount: 4 * 1024 * 1024) ?? Data()
+            let chunk = try handle.read(upToCount: 16 * 1024 * 1024) ?? Data()
             data.append(chunk)
             // Earlier reads had no newline, so only the new bytes need scanning.
             if chunk.isEmpty || chunk.withUnsafeBytes({ memchr($0.baseAddress, 10, $0.count) != nil }) { return data }
         }
+    }
+
+    /// Parses the wanted lines on several cores, then hands their records over in file order, each with its offset.
+    /// Returns the length of the whole lines, so half an appended line is left for the next read.
+    static func eachRecord(_ data: Data, isWanted: (Data, Range<Int>) -> Bool, consume: ([String: Any], Int) -> Void) -> Int {
+        let newlines = newlineOffsets(data)
+        guard let last = newlines.last else { return 0 }
+        // About 1 MB each, so a few appended records are a single job.
+        let jobs = min(newlines.count, data.count / (1024 * 1024) + 1)
+        var parsed = [[(record: [String: Any], offset: Int)]](repeating: [], count: jobs)
+        parsed.withUnsafeMutableBufferPointer { parsed in
+            DispatchQueue.concurrentPerform(iterations: jobs) { job in
+                autoreleasepool {
+                    for index in newlines.count * job / jobs..<newlines.count * (job + 1) / jobs {
+                        let line = (index == 0 ? 0 : newlines[index - 1] + 1)..<newlines[index]
+                        guard !line.isEmpty, isWanted(data, line),
+                              let record = try? JSONSerialization.jsonObject(with: data.subdata(in: line)) as? [String: Any] else { continue }
+                        parsed[job].append((record, line.lowerBound))
+                    }
+                }
+            }
+        }
+        for (record, offset) in parsed.joined() { consume(record, offset) }
+        return last + 1
     }
 
     /// Offsets of every newline; memchr is far faster than stepping through Data byte by byte.

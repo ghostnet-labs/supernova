@@ -27,16 +27,8 @@ enum ClaudeData {
         let start = offset <= size ? offset : 0
         try? handle.seek(toOffset: start)
         guard let data = try? CodexData.readChunk(handle) else { return (start, start != offset, false) }
-        let newlines = CodexData.newlineOffsets(data)
-        guard let last = newlines.last else { return (start, start != offset, false) }
-        var lineStart = 0
-        for newline in newlines {
-            defer { lineStart = newline + 1 }
-            guard newline > lineStart, !isOtherRecord(data, lineStart..<newline),
-                  let record = try? JSONSerialization.jsonObject(with: data.subdata(in: lineStart..<newline)) as? [String: Any] else { continue }
-            consume(record, start + UInt64(lineStart))
-        }
-        return (start + UInt64(last + 1), start != offset, start + UInt64(data.count) < size)
+        let length = CodexData.eachRecord(data, isWanted: { !isOtherRecord($0, $1) }) { consume($0, start + UInt64($1)) }
+        return (start + UInt64(length), start != offset, length > 0 && start + UInt64(data.count) < size)
     }
 
     // Request logs and snapshots, up to a third of a transcript, start with their type. Messages start with
