@@ -1830,6 +1830,15 @@ struct ActionBar: View {
     }
 }
 
+/// Finds the scroll view around it. SwiftUI can scroll to a row, but not by a page.
+struct ScrollLocator: NSViewRepresentable {
+    final class Position { weak var view: NSView? }
+    let position: Position
+
+    func makeNSView(context: Context) -> NSView { NSView() }
+    func updateNSView(_ view: NSView, context: Context) { position.view = view }
+}
+
 /// Selects rows as a macOS list does, given their IDs in the order they show. A click on the only selected row
 /// deselects it.
 struct RowSelection {
@@ -1918,6 +1927,7 @@ struct WorktreeManagerView: View {
     @StateObject private var model: WorktreeModel
     @FocusState private var searchFocused: Bool
     @FocusState private var listFocused: Bool
+    @ViewState private var listPosition = ScrollLocator.Position()
     @ViewState private var rowSelection = RowSelection()
     @ViewState private var createFrom: CreateRequest?
     @ViewState private var diffFor: DiffSource?
@@ -2146,6 +2156,7 @@ struct WorktreeManagerView: View {
                     }
                 }
                 .padding(.vertical, 10)
+                .background(ScrollLocator(position: listPosition))
             }
             .focusable().focusEffectDisabled().focused($listFocused)
             .onKeyPress(keys: [.upArrow, .downArrow], phases: [.down, .repeat]) { press in
@@ -2158,6 +2169,11 @@ struct WorktreeManagerView: View {
             .onKeyPress(keys: [.home, .end]) { press in
                 guard let line = press.key == .home ? lines.first : lines.last else { return .ignored }
                 scroll.scrollTo(line.id)
+                return .handled
+            }
+            .onKeyPress(keys: [.pageUp, .pageDown], phases: [.down, .repeat]) { press in
+                guard let view = listPosition.view?.enclosingScrollView else { return .ignored }
+                if press.key == .pageUp { view.pageUp(nil) } else { view.pageDown(nil) }
                 return .handled
             }
             .onKeyPress(.return) { open(model.selection); return .handled }
