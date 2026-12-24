@@ -210,3 +210,22 @@ struct ProjectSummary: Identifiable, Hashable {
         }
     }
 }
+
+/// Searchable text, folded once: every session's last request, or every message of a long conversation, adds up to
+/// over 1 MB, and each letter typed searches it several times.
+struct SessionSearchText {
+    let fields: [String]
+    private let text: [UInt8]
+    private var last: (needle: [UInt8], found: Bool) = ([], true)
+
+    init(_ fields: [String]) { self.fields = fields; text = Self.fold(fields.joined(separator: "\0")) }
+
+    /// Matches as `localizedCaseInsensitiveContains` does: ignoring case, but not accents.
+    static func fold(_ text: String) -> [UInt8] {
+        Array(text.folding(options: .caseInsensitive, locale: .current).precomposedStringWithCanonicalMapping.utf8)
+    }
+    mutating func contains(_ needle: [UInt8]) -> Bool {
+        if last.needle != needle { last = (needle, memmem(text, text.count, needle, needle.count) != nil) }
+        return last.found
+    }
+}
