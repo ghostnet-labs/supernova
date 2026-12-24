@@ -5,8 +5,10 @@ _setup_atuin_disable() {
   # A reload may occur inside the command being recorded. Cancel that unfinished
   # recording before changing paths; never complete its ID in another scope.
   export ATUIN_HISTORY_ID=''
+  [[ -z "${_SETUP_ATUIN_SAVING:-}" ]] || exec {_SETUP_ATUIN_SAVING}<&-
+  typeset -g _SETUP_ATUIN_SAVING=''
   preexec_functions=(${preexec_functions:#_atuin_preexec})
-  precmd_functions=(${precmd_functions:#_atuin_precmd})
+  precmd_functions=(${precmd_functions:#(_atuin_precmd|_setup_atuin_saved)})
   zshaddhistory_functions=(${zshaddhistory_functions:#_atuin_zshaddhistory})
   for keymap in emacs viins vicmd; do
     binding="$(bindkey -M "$keymap" '^R' 2>/dev/null)"
@@ -15,6 +17,48 @@ _setup_atuin_disable() {
     fi
   done
   typeset -g _SETUP_ATUIN_ACTIVE=''
+}
+
+# Atuin's preexec hook keeps every command waiting until it has saved it and
+# knows its ID. Run that hook while the command runs instead, and wait for the ID
+# when the command has ended, just before Atuin's precmd hook needs it.
+_setup_atuin_save_meanwhile() {
+  # Keep Atuin's hooks as they are when an update has changed what these do, and
+  # in its terminal proxy, whose marks need the ID before the command starts.
+  [[ "$__atuin_pty_proxy_owns_tty" == 0 && "$1" == *'
+__atuin_osc133_command_executed() {
+    [[ "${__atuin_pty_proxy_owns_tty:-0}" = 1 ]] || return
+'*'
+_atuin_preexec() {
+    local id
+    id=$(ATUIN_SHELL=zsh atuin history start --hook -- "$1" 2>/dev/null)
+    export ATUIN_HISTORY_ID="$id"
+    __atuin_osc133_command_executed
+    __atuin_preexec_time=${EPOCHREALTIME-}
+}
+'* ]] && zmodload zsh/datetime zsh/system || return 0
+  functions[_setup_atuin_save]="${functions[_atuin_preexec]}"
+  _atuin_preexec() {
+    # A command such as "exit" can end the terminal session at once. That must not
+    # stop the saving, so let the process below start with this signal ignored.
+    setopt localoptions localtraps posixtraps
+    trap '' HUP
+    # Unlike "exec {fd}<", this keeps the pipe out of the programs people start.
+    sysopen -r -o cloexec -u _SETUP_ATUIN_SAVING \
+      <(_setup_atuin_save "$1"; print -rn -- "$ATUIN_HISTORY_ID" 2>/dev/null)
+    __atuin_preexec_time=$EPOCHREALTIME
+  }
+  precmd_functions[(i)_atuin_precmd]=(_setup_atuin_saved _atuin_precmd)
+}
+
+_setup_atuin_saved() {
+  [[ -n "$_SETUP_ATUIN_SAVING" ]] || return 0
+  local waiting_since=$EPOCHREALTIME
+  IFS= read -rd '' -u $_SETUP_ATUIN_SAVING ATUIN_HISTORY_ID
+  exec {_SETUP_ATUIN_SAVING}<&-
+  _SETUP_ATUIN_SAVING=''
+  # Atuin counts a command's time until its own hook runs.
+  (( __atuin_preexec_time += EPOCHREALTIME - waiting_since ))
 }
 
 _setup_atuin_init() {
@@ -75,6 +119,7 @@ _setup_atuin_init() {
   _setup_cached_init atuin "${commands[atuin]}" "$config_dir/config.toml" -- \
     atuin init zsh --disable-up-arrow --disable-ctrl-r --disable-ai || return 0
   eval "$REPLY"
+  _setup_atuin_save_meanwhile "$REPLY"
   if (( strategy_was_set )); then
     ZSH_AUTOSUGGEST_STRATEGY=("${old_strategy[@]}")
   else
