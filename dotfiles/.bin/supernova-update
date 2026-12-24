@@ -304,6 +304,8 @@ update() {
 undo() {
   local tag old="" name="${repo_dir##*/}" from
   from="$(version_of "$repo_dir")"
+  # Until it changes something, there is nothing to report.
+  reported=true
   if [[ "$(git -C "$repo_dir" branch --show-current)" != main ]] ||
     [[ -n "$(work_in "$repo_dir")" ]] ||
     ! git -C "$repo_dir" merge-base --is-ancestor HEAD origin/main; then
@@ -316,6 +318,7 @@ undo() {
     break
   done < <(git -C "$repo_dir" tag --list 'v[0-9]*' --merged HEAD --sort=-v:refname | grep -v -- -)
   [[ -n "$old" ]] || { setup_status_fail "There is no release before $from"; return 1; }
+  reported=false
   # After a second undo, the first one is still the newest release to leave out.
   [[ -e "$undone" ]] || printf '%s\n' "$from" >"$undone"
   put_back "$repo_dir"
