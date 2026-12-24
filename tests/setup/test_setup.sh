@@ -111,7 +111,7 @@ personal_test_plan="$(/bin/bash -c '
   SETUP_SOURCE_ONLY=true
   source "$1"
   CLI_WORK_ENV=false
-  run_test_check() { printf "%s|" "$1"; shift; printf "%s " "$@"; printf "\n"; }
+  queue_check() { printf "%s|" "$1"; shift; printf "%s " "$@"; printf "\n"; }
   queue_test_check() { test_command_for "$2"; printf "%s|%s\n" "$1" "${TEST_COMMAND[*]}"; }
   run_queued_test_checks() { :; }
   run_repository_tests
@@ -135,7 +135,7 @@ full_test_plan="$(/bin/bash -c '
   SETUP_SOURCE_ONLY=true
   source "$1"
   CLI_WORK_ENV=""
-  run_test_check() { printf "%s|" "$1"; shift; printf "%s " "$@"; printf "\n"; }
+  queue_check() { printf "%s|" "$1"; shift; printf "%s " "$@"; printf "\n"; }
   queue_test_check() { test_command_for "$2"; printf "%s|%s\n" "$1" "${TEST_COMMAND[*]}"; }
   run_queued_test_checks() { :; }
   run_repository_tests
@@ -155,7 +155,7 @@ no_overlay_plan="$(SETUP_LOCAL_ENV_FILE="$TMP_ROOT/absent.zsh" /bin/bash -c '
   SETUP_SOURCE_ONLY=true
   source "$1"
   CLI_WORK_ENV=""
-  run_test_check() { printf "%s|" "$1"; shift; printf "%s " "$@"; printf "\n"; }
+  queue_check() { printf "%s|" "$1"; shift; printf "%s " "$@"; printf "\n"; }
   queue_test_check() { test_command_for "$2"; printf "%s|%s\n" "$1" "${TEST_COMMAND[*]}"; }
   run_queued_test_checks() { :; }
   run_repository_tests
@@ -180,22 +180,24 @@ row_order="$(printf '%s\n' "$full_test_plan" | cut -d'|' -f1 | grep -nxE 'Syntax
 [[ "$row_order" == 'Syntax: setup scripts,Syntax: dotfiles,Syntax: acme tools and tests,Tests: setup.sh commands,Tests: ghostty-focus,Tests: Acme fixture overlay,Help: setup.sh,Help: home shell functions,Help: acme shell functions,' ]] ||
   fail_test "test rows are out of order: $row_order"
 
-# Queued test files run at the same time, yet their rows keep queue order:
-# the first test passes only once the last has started, and a failure still
-# shows its output.
+# Queued checks run at the same time, yet their rows keep queue order: the
+# syntax check and the first test pass only once the last test has started, and
+# a failure still shows its output. A row without a command only says its label.
 queue_dir="$TMP_ROOT/queue"
 mkdir -p "$queue_dir"
 printf '%s\n' 'for _ in $(seq 50); do [ -e "${0%/*}/started" ] && exit 0; sleep 0.1; done; exit 1' >"$queue_dir/test_first.sh"
 printf '%s\n' 'echo "FAIL: middle broke"; exit 3' >"$queue_dir/test_middle.sh"
 printf '%s\n' ': >"${0%/*}/started"' >"$queue_dir/test_last.sh"
-queue_rows="$(SETUP_TEST_JOBS=3 NO_COLOR=1 /bin/bash -c '
+queue_rows="$(SETUP_TEST_JOBS=4 NO_COLOR=1 /bin/bash -c '
   SETUP_SOURCE_ONLY=true
   source "$1"
+  queue_check "Syntax: waits" /bin/bash "$2/test_first.sh"
+  queue_check "Lint: skipped"
   for name in first middle last; do queue_test_check "Tests: $name" "$2/test_$name.sh"; done
   run_queued_test_checks 2>&1
   printf "failed|%s\n" "${FAILED_CHECK_LABELS[@]}"
 ' _ "$SETUP" "$queue_dir")"
-[[ "$queue_rows" == *$'✓  Tests: first\n✗  Tests: middle\n   middle broke\n✓  Tests: last\nfailed|Tests: middle (exit 3)'* ]] ||
+[[ "$queue_rows" == *$'✓  Syntax: waits\n•  Lint: skipped\n✓  Tests: first\n✗  Tests: middle\n   middle broke\n✓  Tests: last\nfailed|Tests: middle (exit 3)'* ]] ||
   fail_test "queued tests did not run together in order: $queue_rows"
 
 # Help rows find commands and functions without a list: every executable gets
@@ -210,8 +212,8 @@ chmod +x "$help_dir/good" "$help_dir/quiet" "$help_dir/no-usage"
 help_rows="$(/bin/bash -c '
   SETUP_SOURCE_ONLY=true
   source "$1"
-  run_test_check() { printf "%s|" "$1"; shift; "$@" >/dev/null 2>&1 && echo pass || echo fail; }
-  run_command_help_checks run_test_check "$2"/*
+  run_check() { printf "%s|" "$1"; shift; "$@" >/dev/null 2>&1 && echo pass || echo fail; }
+  queue_help_checks run_check "$2"/*
 ' _ "$SETUP" "$help_dir")"
 [[ "$help_rows" == $'Help: good|pass\nHelp: no-usage|fail' ]] || fail_test "unexpected command help rows: $help_rows"
 printf '%s\n' '_good_fn_help() { print '\''Usage: good_fn'\''; }
@@ -230,15 +232,14 @@ lint_plan="$(/bin/bash -c '
   SETUP_SOURCE_ONLY=true
   source "$1"
   PATH="$2"
-  run_test_check() { printf "%s|%s\n" "$1" "$2"; }
-  setup_status_info() { printf "info|%s\n" "$1"; }
-  run_lint_checks
+  queue_check() { printf "%s|%s\n" "$1" "${2:-no command}"; }
+  queue_lint_checks
   ruff() { :; }
   shellcheck() { :; }
-  run_lint_checks
+  queue_lint_checks
 ' _ "$SETUP" "$TMP_ROOT/no-linters")"
-assert_contains "$lint_plan" 'info|Lint: Python skipped (ruff not installed)'
-assert_contains "$lint_plan" 'info|Lint: shell scripts skipped (shellcheck not installed)'
+assert_contains "$lint_plan" 'Lint: Python skipped (ruff not installed)|no command'
+assert_contains "$lint_plan" 'Lint: shell scripts skipped (shellcheck not installed)|no command'
 assert_contains "$lint_plan" 'Lint: Python (Ruff)|ruff'
 assert_contains "$lint_plan" 'Lint: shell scripts (ShellCheck)|lint_shell_scripts'
 
@@ -259,8 +260,7 @@ unlabeled_plan="$(/bin/bash -c '
   cd "$2"
   CLI_WORK_ENV=""
   queue_test_check() { test_command_for "$2"; printf "%s|%s\n" "$1" "${TEST_COMMAND[*]}"; }
-  run_queued_test_checks() { :; }
-  run_discovered_tests
+  queue_discovered_tests
 ' _ "$SETUP" "$TMP_ROOT/discovery")"
 assert_contains "$unlabeled_plan" 'Tests: tests/extra/test_new.sh|/bin/bash tests/extra/test_new.sh'
 
@@ -559,7 +559,8 @@ assert_equals "$(SETUP_HELP_TIMEOUT=7 SETUP_TEST_TIMEOUT=9 check_timeout_seconds
 # Checks get empty stdin, so a command that reads it can't take the runner's input or wait on it.
 stdin_output="$(printf 'runner input\n' | (
   FAILED_CHECK_LABELS=()
-  run_test_check "stdin check" sh -c 'if read -r line; then echo "read: $line"; exit 1; fi'
+  queue_check "stdin check" sh -c 'if read -r line; then echo "read: $line"; exit 1; fi'
+  run_queued_test_checks
   printf 'failures=%s\n' "${#FAILED_CHECK_LABELS[@]}"
 ) 2>&1)"
 assert_contains "$stdin_output" 'failures=0'
