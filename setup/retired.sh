@@ -48,7 +48,8 @@ setup_retired_installed() {
 # Print the files of every program that runs now.
 setup_running_files() {
   if [[ -d /proc/self ]]; then readlink /proc/[0-9]*/exe 2>/dev/null
-  else lsof -u "$(id -un)" -d txt -Fn 2>/dev/null | sed -n 's/^n//p'; fi || true
+  # Without -n, lsof can spend a minute looking up the hosts of open connections.
+  else lsof -n -u "$(id -un)" -d txt -Fn 2>/dev/null | sed -n 's/^n//p'; fi || true
 }
 
 # Print why the tool or app KIND NAME has to stay for now, or nothing when it can go.
