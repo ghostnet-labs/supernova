@@ -796,7 +796,9 @@ struct TranscriptView: View {
                 Divider()
             }
 
-            if store.messages.isEmpty && store.activity.isEmpty && session.queuedMessages.isEmpty && store.isLoadingTranscript && !isWorking {
+            // The store already holds the next conversation while this one is leaving; don't lay that out here too.
+            if store.selection != session.id
+                || store.messages.isEmpty && store.activity.isEmpty && session.queuedMessages.isEmpty && store.isLoadingTranscript && !isWorking {
                 Color.clear
             } else if store.messages.isEmpty && store.activity.isEmpty && session.queuedMessages.isEmpty && !isWorking {
                 ContentUnavailableView(
