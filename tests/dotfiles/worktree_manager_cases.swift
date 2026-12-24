@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 
 @main
 struct WorktreeManagerCases {
@@ -52,6 +52,27 @@ struct WorktreeManagerCases {
         let start = Date()
         let scan = await WorktreeScanner.scan()
         try check(scan.records.count == 2, "linked worktrees should not duplicate a repository")
+
+        // The list selects as a Mac list does. Some rows are hidden, or were selected by something else.
+        let rows = ["a", "b", "c", "d", "e"]
+        var picked: Set<String> = [], selection = RowSelection()
+        func click(_ row: String, _ keys: NSEvent.ModifierFlags = [], in shown: [String]? = nil) -> Set<String> {
+            picked = selection.click(row, keys, in: shown ?? rows, selected: picked); return picked
+        }
+        func arrow(_ step: Int, extending: Bool = false, in shown: [String]? = nil) -> Set<String> {
+            picked = selection.move(step, extending: extending, in: shown ?? rows, selected: picked)?.selected ?? []; return picked
+        }
+        try check(click("b") == ["b"] && click("b") == [] && click("b") == ["b"], "a click on the only selected row deselects it")
+        try check(click("d", .shift) == ["b", "c", "d"] && click("a", .shift) == ["a", "b"], "⇧-click selects from the first click")
+        try check(click("d", .command) == ["a", "b", "d"] && click("a", .command) == ["b", "d"], "⌘-click changes one row")
+        try check(click("c") == ["c"] && arrow(1) == ["d"] && arrow(1) == ["e"] && arrow(1) == ["e"], "the arrow keys stop at the end")
+        try check(arrow(-1, extending: true) == ["d", "e"] && arrow(-1, extending: true) == ["c", "d", "e"]
+                  && arrow(1, extending: true) == ["d", "e"] && arrow(-1) == ["c"], "⇧ and an arrow key move one end")
+        try check(click("e", .shift, in: ["a", "b", "d", "e"]) == ["e"], "⇧-click from a row that is hidden now")
+        picked = ["b"]
+        try check(arrow(1) == ["c"], "the arrow keys go on from what something else selected")
+        picked = []
+        try check(arrow(-1) == ["e"] && arrow(1, in: []) == [], "the arrow keys start at an end")
         try check(scan.records.first?.hasLiveAgent == true, "large session JSON lost agent protection")
         try check(scan.records.first?.safeToRemove == false, "primary worktree must remain protected")
         try check(scan.records.first?.badgeHelp == "Agents running there: 1 Codex.", "a badge's tooltip must explain that badge")

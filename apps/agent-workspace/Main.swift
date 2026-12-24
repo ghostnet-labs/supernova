@@ -23,7 +23,6 @@ struct AgentWorkspaceApp {
         delegate.browserFrameAutosaveName = "AgentWorkspace.mainWindow"
         app.delegate = delegate
         FocusReleaser.install()
-        ClickToDeselect.install()
         withExtendedLifetime((delegate, workspace)) { app.run() }
     }
 }

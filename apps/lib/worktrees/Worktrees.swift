@@ -1830,36 +1830,35 @@ struct ActionBar: View {
     }
 }
 
-/// Turns off the main list's built-in selection fill (a solid accent color with white text) so rows can draw a
-/// lighter tint instead. Re-applied when the selection changes, in case the list resets it.
-struct SoftSelection: NSViewRepresentable {
-    let selectionCount: Int
+/// Selects rows as a macOS list does, given their IDs in the order they show. A click on the only selected row
+/// deselects it.
+struct RowSelection {
+    /// ⇧ selects everything from the anchor to the row it reached last.
+    private var anchor: String?, lead: String?
 
-    func makeNSView(context: Context) -> StylingView { StylingView() }
-
-    func updateNSView(_ view: StylingView, context: Context) {
-        DispatchQueue.main.async { view.configure() }
+    mutating func click(_ id: String, _ modifiers: NSEvent.ModifierFlags = [], in rows: [String], selected: Set<String>) -> Set<String> {
+        if modifiers.contains(.shift) { return extend(to: id, in: rows, selected: selected) }
+        (anchor, lead) = (id, id)
+        if modifiers.contains(.command) { return selected.symmetricDifference([id]) }
+        return selected == [id] ? [] : [id]
     }
 
-    final class StylingView: NSView {
-        /// Runs before the list lays out its first rows. Styling it any later makes it build every row again.
-        override func layout() {
-            super.layout()
-            configure()
-        }
+    /// The arrow keys: from the row reached last, or from the first selected one after something else selected it.
+    mutating func move(_ step: Int, extending: Bool, in rows: [String], selected: Set<String>) -> (row: String, selected: Set<String>)? {
+        guard !rows.isEmpty else { return nil }
+        let from = lead.flatMap { selected.contains($0) ? rows.firstIndex(of: $0) : nil } ?? rows.firstIndex(where: selected.contains)
+        let row = rows[from.map { min(max($0 + step, 0), rows.count - 1) } ?? (step > 0 ? 0 : rows.count - 1)]
+        if extending { return (row, extend(to: row, in: rows, selected: selected)) }
+        (anchor, lead) = (row, row)
+        return (row, [row])
+    }
 
-        func configure() {
-            guard let root = window?.contentView else { return }
-            var stack = [root]
-            while let next = stack.popLast() {
-                if let table = next as? NSTableView, table.allowsMultipleSelection, table.selectionHighlightStyle != .none {
-                    table.selectionHighlightStyle = .none
-                    // About a worktree row's height. The list guesses with it how many rows to build, then sizes each to fit.
-                    table.rowHeight = 44
-                }
-                stack += next.subviews
-            }
-        }
+    private mutating func extend(to id: String, in rows: [String], selected: Set<String>) -> Set<String> {
+        let from = anchor.flatMap { selected.contains($0) ? rows.firstIndex(of: $0) : nil } ?? rows.firstIndex(where: selected.contains)
+        guard let end = rows.firstIndex(of: id) else { return selected }
+        let start = from ?? end
+        (anchor, lead) = (rows[start], id)
+        return Set(rows[min(start, end)...max(start, end)])
     }
 }
 
@@ -1902,9 +1901,24 @@ enum ListRow: Identifiable {
     }
 }
 
+/// One line of the list: a repository's header, or a row beneath it.
+private enum ListLine: Identifiable {
+    case header(RepositoryGroup, expanded: Bool)
+    case row(ListRow)
+
+    var id: String {
+        switch self {
+        case .header(let group, _): "repository:" + group.root
+        case .row(let row): row.id
+        }
+    }
+}
+
 struct WorktreeManagerView: View {
     @StateObject private var model: WorktreeModel
     @FocusState private var searchFocused: Bool
+    @FocusState private var listFocused: Bool
+    @ViewState private var rowSelection = RowSelection()
     @ViewState private var createFrom: CreateRequest?
     @ViewState private var diffFor: DiffSource?
     @ViewState private var confirmRemove: RemovalPlan?
@@ -2111,40 +2125,89 @@ struct WorktreeManagerView: View {
 
     // MARK: - List
 
+    /// A lazy stack rather than a List, which measures every row before it opens.
     private var list: some View {
-        List(selection: $model.selection) {
-            ForEach(RepositoryGroup.pinnedFirst(groups, pinned: pinned)) { group in
-                let expanded = isExpanded(group)
-                if repositoryRoot == nil {
-                    Button { toggleCollapsed(group.root) } label: {
-                        RepositoryHeader(group: group, expanded: expanded, pinned: pinned.contains(group.root))
+        let lines = lines
+        return ScrollViewReader { scroll in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    ForEach(lines) { line in
+                        switch line {
+                        case .header(let group, let expanded):
+                            Button { toggleCollapsed(group.root) } label: {
+                                RepositoryHeader(group: group, expanded: expanded, pinned: pinned.contains(group.root))
+                            }
+                            .buttonStyle(.plain)
+                            .help(expanded ? "Collapse \(group.name)" : "Expand \(group.name)")
+                            .padding(.horizontal, 16).padding(.vertical, 4)
+                        case .row(let row):
+                            selectable(row.id) { listRow(row) }
+                        }
                     }
-                        .buttonStyle(.plain)
-                        .help(expanded ? "Collapse \(group.name)" : "Expand \(group.name)")
-                        .tag("repository:" + group.root)
-                        .selectionDisabled()
-                        .listRowSeparator(.hidden)
                 }
-                if expanded {
-                    ForEach(group.records.flatMap { record in
-                        rows(.worktree(record), key: PullRequestLookup.key(repositoryRoot: record.repositoryRoot, branch: record.branch))
-                    }, content: listRow)
-                    if !group.branches.isEmpty { branchSection(group) }
-                }
+                .padding(.vertical, 10)
             }
+            .focusable().focusEffectDisabled().focused($listFocused)
+            .onKeyPress(keys: [.upArrow, .downArrow], phases: [.down, .repeat]) { press in
+                guard let moved = rowSelection.move(press.key == .upArrow ? -1 : 1, extending: press.modifiers.contains(.shift),
+                                                    in: rowIDs, selected: model.selection) else { return .ignored }
+                model.selection = moved.selected
+                scroll.scrollTo(moved.row)
+                return .handled
+            }
+            .onKeyPress(keys: [.home, .end]) { press in
+                guard let line = press.key == .home ? lines.first : lines.last else { return .ignored }
+                scroll.scrollTo(line.id)
+                return .handled
+            }
+            .onKeyPress(.return) { open(model.selection); return .handled }
+            .onCommand(#selector(NSResponder.selectAll(_:))) { model.selection = Set(rowIDs) }
+            .onExitCommand { model.selection = [] }
         }
-        .contextMenu(forSelectionType: String.self, menu: { _ in }, primaryAction: { ids in
-            // Double-click or Return opens pull requests on GitHub; that never waits for a Git action.
-            openPulls(ids)
-            guard model.busy.isEmpty, !preparingRemoval else { return }
-            // It also opens worktrees, or starts a new worktree for a lone branch.
-            let opened = model.records.filter { ids.contains($0.id) }
-            if !opened.isEmpty { opened.forEach(model.continueWork ?? WorktreeActions.continueWork); return }
-            let branches = model.branches.values.joined().filter { ids.contains($0.id) }
-            if branches.count == 1, let branch = branches.first { createFrom = .forBranch(branch) }
-        })
-        .onExitCommand { model.selection = [] }
-        .background(SoftSelection(selectionCount: model.selection.count))
+    }
+
+    private var lines: [ListLine] {
+        RepositoryGroup.pinnedFirst(groups, pinned: pinned).flatMap { group -> [ListLine] in
+            let expanded = isExpanded(group)
+            return (repositoryRoot == nil ? [.header(group, expanded: expanded)] : []) + (expanded ? rows(group).map(ListLine.row) : [])
+        }
+    }
+
+    /// The rows that can be selected, in the order they show.
+    private var rowIDs: [String] {
+        lines.compactMap { if case .row(let row) = $0 { row.id } else { nil } }
+    }
+
+    /// A row that selects when the mouse goes down on it, and opens on a double-click.
+    private func selectable(_ id: String, @ViewBuilder row: () -> some View) -> some View {
+        let selected = model.selection.contains(id)
+        return row()
+            .padding(.horizontal, 16).padding(.vertical, 4)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            // A light tint of the user's accent color.
+            .background { if selected { RoundedRectangle(cornerRadius: 6).fill(Color.accentColor.opacity(0.2)).padding(.horizontal, 10) } }
+            .contentShape(Rectangle())
+            .onLongPressGesture(minimumDuration: .infinity, maximumDistance: .infinity, perform: {}, onPressingChanged: { pressing in
+                guard pressing else { return }
+                listFocused = true
+                let event = NSApp.currentEvent
+                if event?.clickCount == 2 { model.selection = [id]; open([id]) }
+                else { model.selection = rowSelection.click(id, event?.modifierFlags ?? [], in: rowIDs, selected: model.selection) }
+            })
+            .accessibilityElement(children: .contain)
+            .accessibilityAddTraits(selected ? .isSelected : [])
+            .accessibilityAction { model.selection = rowSelection.click(id, in: rowIDs, selected: model.selection) }
+    }
+
+    /// Double-click or Return opens pull requests on GitHub; that never waits for a Git action.
+    private func open(_ ids: Set<String>) {
+        openPulls(ids)
+        guard model.busy.isEmpty, !preparingRemoval else { return }
+        // It also opens worktrees, or starts a new worktree for a lone branch.
+        let opened = model.records.filter { ids.contains($0.id) }
+        if !opened.isEmpty { opened.forEach(model.continueWork ?? WorktreeActions.continueWork); return }
+        let branches = model.branches.values.joined().filter { ids.contains($0.id) }
+        if branches.count == 1, let branch = branches.first { createFrom = .forBranch(branch) }
     }
 
     /// Opens the pull requests among `ids` on GitHub, each once.
@@ -2157,21 +2220,10 @@ struct WorktreeManagerView: View {
         }
     }
 
-    /// A light tint of the user's accent color behind selected rows, in place of the list's solid fill.
-    @ViewBuilder
-    private func selectionFill(_ id: String) -> some View {
-        if model.selection.contains(id) {
-            RoundedRectangle(cornerRadius: 6).fill(Color.accentColor.opacity(0.2)).padding(.horizontal, 10)
-        } else {
-            Color.clear
-        }
-    }
-
-    /// Branches without a worktree, all shown: active ones first, then merged ones, which wait at the end until cleanup.
-    @ViewBuilder
-    private func branchSection(_ group: RepositoryGroup) -> some View {
-        let ordered = group.branches.filter { !$0.finished } + group.branches.filter(\.finished)
-        ForEach(ordered.flatMap { rows(.branch($0), key: $0.id) }, content: listRow)
+    /// Its worktrees, then its branches without one: active ones first, then merged ones, which wait at the end until cleanup.
+    private func rows(_ group: RepositoryGroup) -> [ListRow] {
+        group.records.flatMap { rows(.worktree($0), key: PullRequestLookup.key(repositoryRoot: $0.repositoryRoot, branch: $0.branch)) }
+            + (group.branches.filter { !$0.finished } + group.branches.filter(\.finished)).flatMap { rows(.branch($0), key: $0.id) }
     }
 
     /// Single-repository pages have no group header to indent beneath.
@@ -2180,7 +2232,6 @@ struct WorktreeManagerView: View {
     private var pullIndent: CGFloat { rowIndent + 58 }
 
     /// A worktree or branch, then its recent pull requests, newest first.
-    /// Each is its own element: List misplaced rows when one element's row count changed as pull requests loaded.
     private func rows(_ row: ListRow, key: String) -> [ListRow] {
         [row] + (model.pulls[key] ?? []).map { ListRow.pull($0, key: key) }
     }
@@ -2197,15 +2248,9 @@ struct WorktreeManagerView: View {
             }
             }
                 .padding(.leading, rowIndent)
-                .tag(record.id)
-                .listRowSeparator(.hidden)
-                .listRowBackground(selectionFill(record.id))
         case .branch(let branch):
             BranchRow(branch: branch, busy: model.busy.contains(branch.id), compact: model.pulls[branch.id] == nil)
                 .padding(.leading, rowIndent)
-                .tag(branch.id)
-                .listRowSeparator(.hidden)
-                .listRowBackground(selectionFill(branch.id))
         case .pull(let pull, _):
             PullRequestRow(pull: pull)
                 .padding(.leading, pullIndent)
@@ -2215,9 +2260,6 @@ struct WorktreeManagerView: View {
                     // Marks a sub-row of the worktree or branch above, beside the title.
                     Text("↳").font(AppFont.callout).foregroundStyle(.tertiary).padding(.leading, pullIndent - 18).accessibilityHidden(true)
                 }
-                .tag(row.id)
-                .listRowSeparator(.hidden)
-                .listRowBackground(selectionFill(row.id))
         }
     }
 
@@ -2276,28 +2318,6 @@ enum FocusReleaser {
             var view = content.hitTest(frame.convert(event.locationInWindow, from: nil))
             while let current = view, !(current is NSTextField || current is NSText) { view = current.superview }
             if view == nil { window.makeFirstResponder(nil) }
-            return event
-        }
-    }
-}
-
-/// A plain click on the only selected row deselects it. Applies to multi-select lists (the main list), not the
-/// diff sheet's single-select file list. The list handles the click normally and the row is deselected afterwards;
-/// swallowing the click instead left the list ignoring the next click on that row.
-enum ClickToDeselect {
-    static func install() {
-        NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { event in
-            guard event.clickCount == 1, event.modifierFlags.intersection([.command, .shift, .option, .control]).isEmpty,
-                  let content = event.window?.contentView, let frame = content.superview,
-                  var view = content.hitTest(frame.convert(event.locationInWindow, from: nil)) else { return event }
-            while !(view is NSTableView) {
-                guard let parent = view.superview else { return event }
-                view = parent
-            }
-            guard let table = view as? NSTableView, table.allowsMultipleSelection else { return event }
-            let row = table.row(at: table.convert(event.locationInWindow, from: nil))
-            guard row >= 0, table.selectedRowIndexes == IndexSet(integer: row) else { return event }
-            DispatchQueue.main.async { table.deselectRow(row) }
             return event
         }
     }
