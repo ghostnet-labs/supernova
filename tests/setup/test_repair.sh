@@ -378,7 +378,7 @@ rectangle_takeover_output="$(run_rectangle_install com.knollsoft.Rectangle)"
 assert_contains "$rectangle_takeover_output" "command: brew_fixture install --cask --force rectangle"
 assert_contains "$rectangle_takeover_output" "pass: rectangle replaced with the Homebrew-managed app"
 
-assert_not_contains "$(SETUP_SKIP=rectangle run_rectangle_install com.knollsoft.Rectangle)" "command:"
+assert_not_contains "$(SETUP_SKIP=rectangle run_rectangle_install com.knollsoft.Rectangle)" "rectangle"
 
 rectangle_refusal_status=0
 rectangle_refusal_output="$(run_rectangle_install com.example.Impostor)" || rectangle_refusal_status=$?
