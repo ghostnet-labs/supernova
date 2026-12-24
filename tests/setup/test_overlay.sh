@@ -101,7 +101,7 @@ test_plan="$(/bin/bash -c '
   SETUP_SOURCE_ONLY=true
   source "$1"
   LOCAL_ENV_FILE="$2"
-  run_test_check() { printf "%s|" "$1"; shift; printf "%s " "$@"; printf "\n"; }
+  queue_check() { printf "%s|" "$1"; shift; printf "%s " "$@"; printf "\n"; }
   queue_test_check() { test_command_for "$2"; printf "%s|%s\n" "$1" "${TEST_COMMAND[*]}"; }
   run_queued_test_checks() { :; }
   run_repository_tests
@@ -163,7 +163,7 @@ off_plan="$(/bin/bash -c '
   SETUP_SOURCE_ONLY=true
   source "$1"
   LOCAL_ENV_FILE="$2"
-  run_test_check() { printf "%s|" "$1"; shift; printf "%s " "$@"; printf "\n"; }
+  queue_check() { printf "%s|" "$1"; shift; printf "%s " "$@"; printf "\n"; }
   queue_test_check() { test_command_for "$2"; printf "%s|%s\n" "$1" "${TEST_COMMAND[*]}"; }
   run_queued_test_checks() { :; }
   run_repository_tests

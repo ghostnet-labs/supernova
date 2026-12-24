@@ -69,7 +69,7 @@ Dotfiles and system setup repo. Manages shell/editor configs, install automation
 - Background repair tasks run through `run_spinner()`; privileged ones refresh sudo in the foreground through `run_sudo_spinner()`. The repair lock and signal cleanup must cover spinner children and temporary output
 - Dependencies must be installed and verified before setup links any files. Dotfiles are symlinked, not copied
 - Keep test, health, and repair output on the shared one-row status renderer (markers and colors in the repository map)
-- `setup.sh --test` runs all checks before summarizing failures, with empty stdin, time limits, and several test files in parallel. A test keeps everything it writes in its own `mktemp` directory, never uses a fixed path, process name, or socket, and stubs `launchctl`, `pkill`, and `open`. Swift window tests must never show a window or take focus
+- `setup.sh --test` runs all checks before summarizing failures, with empty stdin, time limits, and several checks in parallel. A test keeps everything it writes in its own `mktemp` directory, never uses a fixed path, process name, or socket, and stubs `launchctl`, `pkill`, and `open`. Swift window tests must never show a window or take focus
 - `setup.sh --check` mirrors the full managed install state; when setup starts managing something new, check it there too
 - Keep general commands in `dotfiles/.bin`, machine-local ones in `~/.local/bin`, and job-specific ones in `$WORK_DIR/bin-$JOB`
 - Keep the managed `fzf-tab` checkout free of group/other write access; state and repair checks enforce the same compaudit-safe contract

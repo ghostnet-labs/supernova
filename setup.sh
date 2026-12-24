@@ -74,7 +74,7 @@ Environment:
                         true, or false (default: auto).
   SETUP_TEST_TIMEOUT    Seconds before a test check is stopped (default: 300).
   SETUP_HELP_TIMEOUT    Seconds before a Help check is stopped (default: 30).
-  SETUP_TEST_JOBS       Test files run at once by --test (default: one per CPU).
+  SETUP_TEST_JOBS       Checks run at once by --test (default: one per CPU).
   SETUP_SWIFTC_CACHE    Directory where --test caches Swift compiles; empty for none
                         (default: ~/Library/Caches/setup-swiftc-cache on macOS).
   SETUP_SWIFTC_CACHE_MB Size limit of that cache in MB (default: 2048).'
@@ -354,27 +354,19 @@ finish_test_check() {
   fi
 }
 
-# Every check gets empty stdin and a time limit, so one stalled command fails
-# its own row instead of stalling the whole run.
-run_test_check() {
-  local label="$1"
-  local output_file
-  local status=0
+# Add a row to the queue run_queued_test_checks runs: LABEL, and the command that
+# checks it. Without a command the row only says LABEL.
+queue_check() {
+  QUEUED_LABELS+=("$1")
   shift
-
-  setup_status_start "$label"
-  output_file="$(mktemp "${TMPDIR:-/tmp}/setup-test-output.XXXXXX")" || {
-    record_check_failure "$label" 1 'test output could not be captured'
-    return
-  }
-  run_with_timeout "$(check_timeout_seconds "$label")" "$@" >"$output_file" 2>&1 </dev/null || status=$?
-  finish_test_check "$label" "$status" "$output_file"
-  rm -f -- "$output_file"
+  QUEUED_STARTS+=("${#QUEUED_ARGS[@]}")
+  QUEUED_COUNTS+=("$#")
+  QUEUED_ARGS+=("$@")
 }
 
-run_work_test_check() {
+queue_work_check() {
   [[ "$CLI_WORK_ENV" == false ]] && return 0
-  run_test_check "$@"
+  queue_check "$@"
 }
 
 # Work rows test the configured work overlay: WORK_ROOT and JOB from the saved
@@ -447,16 +439,16 @@ lint_shell_scripts() {
 }
 
 # Lint rows run only when the linter is installed; CI installs both.
-run_lint_checks() {
+queue_lint_checks() {
   if command -v ruff >/dev/null 2>&1; then
-    run_test_check "Lint: Python (Ruff)" ruff check --quiet --no-cache .
+    queue_check "Lint: Python (Ruff)" ruff check --quiet --no-cache .
   else
-    setup_status_info "Lint: Python skipped (ruff not installed)"
+    queue_check "Lint: Python skipped (ruff not installed)"
   fi
   if command -v shellcheck >/dev/null 2>&1; then
-    run_test_check "Lint: shell scripts (ShellCheck)" lint_shell_scripts
+    queue_check "Lint: shell scripts (ShellCheck)" lint_shell_scripts
   else
-    setup_status_info "Lint: shell scripts skipped (shellcheck not installed)"
+    queue_check "Lint: shell scripts skipped (shellcheck not installed)"
   fi
 }
 
@@ -475,7 +467,7 @@ test_header_value() {
   return 1
 }
 
-# How many test files run at once: SETUP_TEST_JOBS, or one per CPU.
+# How many checks run at once: SETUP_TEST_JOBS, or one per CPU.
 test_job_limit() {
   local jobs="${SETUP_TEST_JOBS:-}"
   if [[ ! "$jobs" =~ ^[1-9][0-9]*$ ]]; then
@@ -494,8 +486,9 @@ test_command_for() {
   esac
 }
 
-# Run LABEL's check in the background with run_test_check's stdin and time
-# limit; DIR/status appears once it finishes, next to its DIR/output.
+# Run LABEL's check in the background. It gets empty stdin and a time limit, so
+# one stalled command fails its own row instead of stalling the whole run.
+# DIR/status appears once it finishes, next to its DIR/output.
 start_background_check() {
   local dir="$1"
   local label="$2"
@@ -515,29 +508,34 @@ stop_background_checks() {
   done
 }
 
-# Add one test file to the queue run_queued_test_checks runs.
+# Queue one test file. Those with a "# setup-test-order: first" header start
+# before every other check.
 queue_test_check() {
-  QUEUED_TEST_LABELS+=("$1")
-  QUEUED_TEST_FILES+=("$2")
+  [[ "$(test_header_value "$2" setup-test-order)" != first ]] || QUEUED_FIRST+=("${#QUEUED_LABELS[@]}")
+  test_command_for "$2"
+  queue_check "$1" "${TEST_COMMAND[@]}"
 }
 
-# Run the queued test files, up to test_job_limit at once: each test keeps its
+clear_queue() {
+  QUEUED_LABELS=()
+  QUEUED_STARTS=()
+  QUEUED_COUNTS=()
+  QUEUED_ARGS=()
+  QUEUED_FIRST=()
+}
+clear_queue
+
+# Run the queued checks, up to test_job_limit at once: each test keeps its
 # state in its own temporary directory. Rows print in queue order, each as
 # soon as it and every row above it have finished.
 run_queued_test_checks() {
   local root limit
-  local -i index next=0 shown=0 running total=${#QUEUED_TEST_FILES[@]}
+  local -i index next=0 shown=0 running total=${#QUEUED_LABELS[@]}
   (( total > 0 )) || return 0
-  # Files with a "# setup-test-order: first" header start before the others.
-  local -a order=() others=()
+  local -a order=(${QUEUED_FIRST[@]+"${QUEUED_FIRST[@]}"})
   for (( index = 0; index < total; index++ )); do
-    if [[ "$(test_header_value "${QUEUED_TEST_FILES[$index]}" setup-test-order)" == first ]]; then
-      order+=("$index")
-    else
-      others+=("$index")
-    fi
+    [[ " ${QUEUED_FIRST[*]-} " == *" $index "* ]] || order+=("$index")
   done
-  order+=(${others[@]+"${others[@]}"})
   root="$(mktemp -d "${TMPDIR:-/tmp}/setup-tests.XXXXXX")" || {
     record_check_failure "Tests" 1 'test output could not be captured'
     return
@@ -553,29 +551,36 @@ run_queued_test_checks() {
     if (( next < total && running < limit )); then
       index="${order[$next]}"
       mkdir "$root/$index"
-      test_command_for "${QUEUED_TEST_FILES[$index]}"
-      start_background_check "$root/$index" "${QUEUED_TEST_LABELS[$index]}" "${TEST_COMMAND[@]}"
+      if (( QUEUED_COUNTS[index] > 0 )); then
+        start_background_check "$root/$index" "${QUEUED_LABELS[$index]}" \
+          "${QUEUED_ARGS[@]:${QUEUED_STARTS[$index]}:${QUEUED_COUNTS[$index]}}"
+      else
+        : >"$root/$index/status"
+      fi
       next+=1
     elif [[ -e "$root/$shown/status" ]]; then
-      finish_test_check "${QUEUED_TEST_LABELS[$shown]}" "$(<"$root/$shown/status")" "$root/$shown/output"
+      if (( QUEUED_COUNTS[shown] > 0 )); then
+        finish_test_check "${QUEUED_LABELS[$shown]}" "$(<"$root/$shown/status")" "$root/$shown/output"
+      else
+        setup_status_info "${QUEUED_LABELS[$shown]}"
+      fi
       shown+=1
     else
-      [[ "$SETUP_STATUS_ACTIVE" == true ]] || setup_status_start "${QUEUED_TEST_LABELS[$shown]}"
+      [[ "$SETUP_STATUS_ACTIVE" == true ]] || setup_status_start "${QUEUED_LABELS[$shown]}"
       sleep 0.1
     fi
   done
   wait
   trap - INT TERM
   rm -rf -- "$root"
-  QUEUED_TEST_LABELS=()
-  QUEUED_TEST_FILES=()
+  clear_queue
 }
 
-# Run every tests/*/test_* file, then the work overlay's
+# Queue every tests/*/test_* file, then the work overlay's
 # WORK_ROOT/tests/JOB/test_* files. Each test names itself with a
 # "# setup-test: LABEL" header and marks Work-scope coverage with
 # "# setup-test-scope: work"; every overlay test is Work scope.
-run_discovered_tests() {
+queue_discovered_tests() {
   local file label scope
   local -a files=(tests/setup/test_* tests/dotfiles/test_*)
   # Setup first and the work overlay last, matching the Syntax and Help rows.
@@ -586,8 +591,6 @@ run_discovered_tests() {
     esac
   done
   [[ -n "$TEST_JOB" ]] && files+=("$TEST_WORK_ROOT/tests/$TEST_JOB"/test_*)
-  QUEUED_TEST_LABELS=()
-  QUEUED_TEST_FILES=()
   for file in "${files[@]}"; do
     [[ -f "$file" ]] && test_command_for "$file" || continue
     label="Tests: $(test_header_value "$file" setup-test || printf '%s' "$file")"
@@ -596,7 +599,6 @@ run_discovered_tests() {
     [[ "$scope" == work && "$CLI_WORK_ENV" == false ]] && continue
     queue_test_check "$label" "$file"
   done
-  run_queued_test_checks
 }
 
 # Run COMMAND --help and require a zero exit and a usage section.
@@ -615,14 +617,14 @@ check_help_output() {
 # One Help row per executable in a command folder, so new commands are covered
 # without a list to update. A background helper that takes no options (run by
 # tmux, Herdr, or Codex) opts out with a "# setup-help: none" header.
-run_command_help_checks() {
-  local runner="$1"
+queue_help_checks() {
+  local queue="$1"
   local file
   shift
   for file in "$@"; do
     [[ -f "$file" && -x "$file" ]] || continue
     [[ "$(test_header_value "$file" setup-help)" == none* ]] && continue
-    "$runner" "Help: ${file##*/}" check_help_output env PYTHONDONTWRITEBYTECODE=1 "$file"
+    "$queue" "Help: ${file##*/}" check_help_output env PYTHONDONTWRITEBYTECODE=1 "$file"
   done
 }
 
@@ -657,23 +659,24 @@ run_repository_tests() {
     work_dir="$TEST_WORK_ROOT/$TEST_JOB"
     work_functions=("$work_dir"/bin-"$TEST_JOB"/functions-"$TEST_JOB".sh "$work_dir"/functions/*.zsh)
   fi
-  run_test_check "Syntax: setup scripts" check_shell_syntax setup.sh bootstrap.sh setup/*.sh
-  run_test_check "Syntax: dotfiles" check_shell_syntax dotfiles/.zshenv dotfiles/.zshrc dotfiles/.zprofile dotfiles/.bin/* dotfiles/functions/*
-  run_test_check "Syntax: Git hooks and PR check" check_shell_syntax .githooks/* .github/scripts/*
-  run_test_check "Syntax: tests" check_shell_syntax tests/*/*
-  [[ -n "$TEST_JOB" ]] && run_work_test_check "Syntax: $TEST_JOB tools and tests" check_shell_syntax \
+  queue_check "Syntax: setup scripts" check_shell_syntax setup.sh bootstrap.sh setup/*.sh
+  queue_check "Syntax: dotfiles" check_shell_syntax dotfiles/.zshenv dotfiles/.zshrc dotfiles/.zprofile dotfiles/.bin/* dotfiles/functions/*
+  queue_check "Syntax: Git hooks and PR check" check_shell_syntax .githooks/* .github/scripts/*
+  queue_check "Syntax: tests" check_shell_syntax tests/*/*
+  [[ -n "$TEST_JOB" ]] && queue_work_check "Syntax: $TEST_JOB tools and tests" check_shell_syntax \
     "$work_dir/bin-$TEST_JOB"/* "${work_functions[@]}" "$TEST_WORK_ROOT/tests/$TEST_JOB"/*
-  run_lint_checks
-  run_discovered_tests
-  run_test_check "Help: setup.sh" ./setup.sh --help
-  run_test_check "Help: bootstrap.sh" ./bootstrap.sh --help
-  run_command_help_checks run_test_check dotfiles/.bin/*
-  run_test_check "Help: home shell functions" check_function_help dotfiles/functions/*.zsh
+  queue_lint_checks
+  queue_discovered_tests
+  queue_check "Help: setup.sh" ./setup.sh --help
+  queue_check "Help: bootstrap.sh" ./bootstrap.sh --help
+  queue_help_checks queue_check dotfiles/.bin/*
+  queue_check "Help: home shell functions" check_function_help dotfiles/functions/*.zsh
   if [[ -n "$TEST_JOB" ]]; then
-    run_command_help_checks run_work_test_check "$work_dir/bin-$TEST_JOB"/*
-    run_work_test_check "Help: $TEST_JOB shell functions" check_function_help "${work_functions[@]}"
+    queue_help_checks queue_work_check "$work_dir/bin-$TEST_JOB"/*
+    queue_work_check "Help: $TEST_JOB shell functions" check_function_help "${work_functions[@]}"
   fi
-  run_test_check "Whitespace: uncommitted changes" git diff --check
+  queue_check "Whitespace: uncommitted changes" git diff --check
+  run_queued_test_checks
 }
 
 print_test_summary() {
