@@ -9,9 +9,10 @@ TMP_ROOT="$(cd -- "$TMP_ROOT" && pwd -P)"
 trap 'rm -rf -- "$TMP_ROOT"' EXIT INT TERM
 source "$REPO_DIR/tests/lib/assert.sh"
 
+export HOME="$TMP_ROOT/home"
 export FAKE="$TMP_ROOT/fake"
 bin="$TMP_ROOT/homebrew/bin"
-mkdir -p "$FAKE" "$bin"
+mkdir -p "$FAKE" "$bin" "$HOME"
 printf '#!/bin/sh\ncat "$FAKE/processes"\n' >"$bin/ps"
 printf '#!/bin/sh\necho "zellij $*" >>"$FAKE/calls"\n' >"$bin/zellij"
 : >"$FAKE/uses"
@@ -72,7 +73,7 @@ start_over() {
   : >"$FAKE/calls"
 }
 run_repair() {
-  PATH="$bin:$PATH" SETUP_RETIRED_DRY_RUN="${1:-false}" /bin/bash -c '
+  PATH="$bin:${SEARCH:-$PATH}" SETUP_RETIRED_DRY_RUN="${1:-false}" /bin/bash -c '
     source "$1/setup/repair.sh"
     SETUP_DIR="$2" DRY_RUN="$SETUP_RETIRED_DRY_RUN" SETUP_BREW_BIN="$3"
     setup_resolve_brew() { :; }
@@ -130,6 +131,26 @@ echo other-tool >"$FAKE/uses"
 assert_equals "$(retire)" "brew uninstall --cask old-app" "a tool that another one needs stays"
 : >"$FAKE/uses"
 assert_equals "$(retire)" $'brew uninstall --formula old-tool\nbrew uninstall --cask old-app' "the rest goes"
+
+# What they left in the home folder goes too, but a tool's only once it is gone.
+caches="$HOME/Library/Caches"
+leave_files() {
+  mkdir -p "$caches/org.Zellij-Contributors.Zellij/session" "$caches/local.worktree-manager" \
+    "$caches/local.agent-workspace" "$HOME/Library/Application Support/Hardware Planner"
+}
+leave_files
+dry_output="$(run_repair true)"
+assert_contains "$dry_output" "Remove ~/Library/Caches/local.worktree-manager"
+assert_not_contains "$dry_output" "org.Zellij"
+[[ -d "$caches/local.worktree-manager" ]] || fail_test "a dry run removed files"
+run_repair >/dev/null
+[[ ! -e "$caches/local.worktree-manager" ]] || fail_test "a removed app's cache stayed"
+[[ -d "$caches/org.Zellij-Contributors.Zellij" ]] || fail_test "the files of a tool that is still there were removed"
+mv "$bin/zellij" "$TMP_ROOT/zellij"
+SEARCH=/usr/bin:/bin run_repair >/dev/null # This computer may still have the real one.
+[[ ! -e "$caches/org.Zellij-Contributors.Zellij" ]] || fail_test "Zellij's cache stayed"
+[[ -d "$caches/local.agent-workspace" && -d "$HOME/Library/Application Support/Hardware Planner" ]] ||
+  fail_test "files that are still of use were removed"
 
 # Nothing is both installed and dropped, and nothing is dropped without a decision.
 installs() { # Everything that the dependencies.sh at $1 installs, as rows of SETUP_RETIRED.

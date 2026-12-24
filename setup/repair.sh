@@ -1085,7 +1085,7 @@ install_fzf_tab() {
 # Uninstalls retired tools and apps, and the trial of Herdr, unless something uses
 # them. None is worth a failed update, so what doesn't work is only a warning.
 remove_retired() {
-  local row kind name state worktree
+  local row kind name path state worktree
 
   header "Removing what supernova no longer uses"
   for row in $(setup_retired_installed); do
@@ -1102,6 +1102,17 @@ remove_retired() {
       warn "$name could not be uninstalled"
     fi
   done
+
+  while IFS= read -r path; do
+    [[ -n "$path" ]] || continue
+    if [[ "$DRY_RUN" == true ]]; then
+      dry "Remove ~/$path"
+    elif rm -rf -- "${HOME:?}/$path"; then
+      pass "Removed ~/$path"
+    else
+      warn "~/$path could not be removed"
+    fi
+  done <<<"$(setup_retired_files)"
 
   worktree="$(setup_trial_worktree "$SETUP_DIR")"
   if [[ -n "$worktree" ]] && setup_trial_untouched "$worktree" &&
