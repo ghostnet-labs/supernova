@@ -4,7 +4,7 @@ import SwiftUI
 // Not @State: from the macOS 27 SDK on, that is a macro only Xcode can expand.
 private typealias ViewState = SwiftUI.State
 
-struct WorktreeRecord: Identifiable, Hashable {
+struct WorktreeRecord: Identifiable, Hashable, Codable {
     let repository: String
     let repositoryRoot: String
     let path: String
@@ -82,7 +82,7 @@ struct WorktreeRecord: Identifiable, Hashable {
 }
 
 /// A local branch that isn't checked out in any worktree.
-struct BranchRecord: Identifiable, Hashable {
+struct BranchRecord: Identifiable, Hashable, Codable {
     let repositoryRoot: String
     let name: String
     let head: String
@@ -798,6 +798,26 @@ final class WorktreeModel: ObservableObject {
         self.lookupPulls = lookupPulls
         if autoRefresh { refresh() }
     }
+
+    /// What the window shows, without the agents running now, so that the next launch can open with it.
+    struct Lists: Codable, Equatable {
+        var records: [WorktreeRecord]
+        var branches: [String: [BranchRecord]]
+        var pulls: [String: [PullRequestInfo]]
+
+        init(records: [WorktreeRecord], branches: [String: [BranchRecord]], pulls: [String: [PullRequestInfo]]) {
+            (self.branches, self.pulls) = (branches, pulls)
+            self.records = records.map { record in
+                var record = record
+                // Unknown agents keep a worktree protected until a scan has looked.
+                (record.sessions, record.agentProcesses, record.agentStateKnown) = ([], [], false)
+                return record
+            }
+        }
+    }
+
+    /// Shows an earlier launch's lists until the first scan replaces them.
+    func show(_ saved: Lists) { (records, branches, pulls) = (saved.records, saved.branches, saved.pulls) }
 
     /// `quietly` leaves the spinner off, for refreshes nobody asked for.
     func refresh(quietly: Bool = false) {

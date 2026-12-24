@@ -161,6 +161,21 @@ private final class Lookups: @unchecked Sendable { var count = 0 }
         workspace.setVisible(false); worktrees.pullRefreshInterval = 55
         print("PASS: pull request lookups wait for an open window")
 
+        // The next launch opens with these lists, but offers to change nothing until it has looked for itself.
+        try await pause { defaults.data(forKey: "Workspace.repositories") != nil }
+        let nextStore = SessionStore(startProviders: false, defaults: defaults, importPreferences: false, notificationsDefault: false, managesGit: false)
+        let nextLaunch = WorkspaceModel(sessions: nextStore, worktrees: WorktreeModel(autoRefresh: false, lookupPulls: { _ in PullRequestLookup() }), defaults: defaults, start: false)
+        for source in [SessionSource.codex, .claude] { nextStore.applyProvider(try snapshot(source, rows: []), baseline: true) }
+        nextLaunch.updateAssociations()
+        check(nextLaunch.agentsKnown && nextLaunch.worktrees.records.map(\.path) == worktrees.records.map(\.path)
+              && nextLaunch.worktrees.branches == worktrees.branches, "a relaunch opens with the last repositories")
+        check(nextLaunch.worktrees.records.allSatisfy { $0.agentCount == 0 && !$0.safeToRemove && !$0.canRebase }, "saved worktrees stay protected until a scan")
+        nextLaunch.worktrees.scan = { await WorktreeScanner.scan(projectRoot: root + "/dev", sessions: [], running: []) }
+        nextLaunch.worktrees.refresh()
+        while nextLaunch.worktrees.loading { try await Task.sleep(for: .milliseconds(10)) }
+        check(nextLaunch.worktrees.records.contains(where: \.safeToRemove), "the first scan replaces the saved lists")
+        print("PASS: a relaunch opens with the last repositories")
+
         // Rows are the slowest part of a repository page, so it must keep the ones it opens with. This window is never shown.
         let list = NSHostingView(rootView: WorktreeManagerView(model: worktrees))
         let listWindow = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 700), styleMask: [.titled], backing: .buffered, defer: false)

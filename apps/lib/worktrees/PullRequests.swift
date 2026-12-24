@@ -2,22 +2,22 @@
 
 import Foundation
 
-enum PullRequestState: String, Sendable {
+enum PullRequestState: String, Codable, Sendable {
     case open = "Open", draft = "Draft", merged = "Merged", closed = "Closed"
 
     var isOpen: Bool { self == .open || self == .draft }
 }
 
 /// The rollup of the checks on a pull request's latest commit.
-enum CheckState: Sendable {
+enum CheckState: Codable, Sendable {
     case success, failure, pending
 }
 
-enum ReviewState: Sendable {
+enum ReviewState: Codable, Sendable {
     case approved, changesRequested, reviewRequired
 }
 
-struct PullRequestInfo: Hashable, Identifiable, Sendable {
+struct PullRequestInfo: Hashable, Identifiable, Codable, Sendable {
     let number: Int
     let title: String
     let url: URL
@@ -146,19 +146,18 @@ enum PullRequestClient {
         private let lock = NSLock()
         private var tokens: [String: String] = [:]
 
+        /// gh takes about 80 ms, so repositories asked for at the same time don't wait for each other.
         func current(_ slug: String) -> String? {
-            lock.lock()
-            defer { lock.unlock() }
-            if tokens[slug] == nil { tokens[slug] = PullRequestClient.readToken(for: slug) }
-            return tokens[slug]
+            if let token = lock.withLock({ tokens[slug] }) { return token }
+            let token = PullRequestClient.readToken(for: slug)
+            lock.withLock { tokens[slug] = token }
+            return token
         }
 
         /// Reads gh again after GitHub rejected `stale`; nil when gh still has that token or none.
         func refresh(_ slug: String, replacing stale: String) -> String? {
-            lock.lock()
-            defer { lock.unlock() }
-            if tokens[slug] == stale { tokens[slug] = PullRequestClient.readToken(for: slug) }
-            return tokens[slug] == stale ? nil : tokens[slug]
+            lock.withLock { if tokens[slug] == stale { tokens[slug] = nil } }
+            return current(slug).flatMap { $0 == stale ? nil : $0 }
         }
     }
 

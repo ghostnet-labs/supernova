@@ -1,7 +1,7 @@
 import Foundation
 import SwiftUI
 
-enum AgentKind: Hashable {
+enum AgentKind: Hashable, Codable {
     case claude, codex
 
     /// The name Agent Control Center uses, which also picks the model logo.
@@ -19,14 +19,14 @@ enum AgentKind: Hashable {
 }
 
 /// A Claude Code or Codex process running in a worktree; a live session names it by its process ID.
-struct AgentProcess: Hashable {
+struct AgentProcess: Hashable, Codable {
     let pid: Int32
     let kind: AgentKind
 }
 
 /// A live Claude Code or Codex session as `claude-sessions` and `codex-sessions` report it, with the details Agent
 /// Control Center's menu bar shows.
-struct AgentSession: Identifiable, Hashable {
+struct AgentSession: Identifiable, Hashable, Codable {
     let kind: AgentKind
     let sessionID: String
     let cwd: String
