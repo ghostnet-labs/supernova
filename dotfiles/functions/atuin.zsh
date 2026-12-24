@@ -41,15 +41,17 @@ _setup_atuin_session() {
 _setup_atuin_save_meanwhile() {
   # Keep Atuin's hooks as they are when an update has changed what these do, and
   # in its terminal proxy, whose marks need the ID before the command starts.
-  [[ "$__atuin_pty_proxy_owns_tty" == 0 && "$1" == *'
-__atuin_osc133_command_executed() {
-    [[ "${__atuin_pty_proxy_owns_tty:-0}" = 1 ]] || return
+  # The first of each pair of names is Atuin 18.23's, the second 18.29's.
+  [[ "${__atuin_pty_proxy_owns_tty:-0}" != 1 && "$1" == *'
+__atuin_'(osc133_command_executed'() {
+    [[ "${__atuin_pty_proxy_owns_tty:-0}" = 1 ]] || return'|mark_output_start'() {
+    [[ ${__atuin_pty_proxy_owns_tty-} = 1 ]] || return 0')'
 '*'
 _atuin_preexec() {
     local id
     id=$(ATUIN_SHELL=zsh atuin history start --hook -- "$1" 2>/dev/null)
     export ATUIN_HISTORY_ID="$id"
-    __atuin_osc133_command_executed
+    __atuin_'(osc133_command_executed|mark_output_start)'
     __atuin_preexec_time=${EPOCHREALTIME-}
 }
 '* ]] && zmodload zsh/datetime zsh/system || return 0
