@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # setup-test: Fix a release
+# setup-test-order: first
 """Runs maintain-release.py in a clone of a scratch origin, with a fake Claude, gh and
 rehearsal, checking what it merges by itself and what it leaves for a person."""
 

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # setup-test: Setup state
 # setup-test-scope: work
+# setup-test-order: first
 # Deterministic local checks for setup/state.sh; no host configuration changes.
 set -euo pipefail
 
