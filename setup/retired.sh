@@ -45,6 +45,18 @@ setup_retired_installed() {
   done
 }
 
+# Print the paths in SETUP_RETIRED_FILES that can go, from the home folder.
+setup_retired_files() {
+  local row tool path
+
+  hash -r # The tool may have been uninstalled a moment ago.
+  for row in "${SETUP_RETIRED_FILES[@]}"; do
+    IFS='|' read -r tool path <<<"$row"
+    [[ -e "$HOME/$path" ]] || continue
+    [[ -n "$tool" ]] && command -v "$tool" >/dev/null 2>&1 || printf '%s\n' "$path"
+  done
+}
+
 # Print the files of every program that runs now.
 setup_running_files() {
   if [[ -d /proc/self ]]; then readlink /proc/[0-9]*/exe 2>/dev/null

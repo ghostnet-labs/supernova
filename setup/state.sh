@@ -743,7 +743,7 @@ check_fzf_tab() {
 }
 
 check_retired() {
-  local rows row kind name blocker worktree
+  local rows row kind name blocker path worktree
 
   setup_state_check "retired tools and apps"
   rows="$(setup_retired_installed)"
@@ -757,6 +757,9 @@ check_retired() {
       setup_state_warn "$name is installed, but supernova no longer uses it"
     fi
   done
+  while IFS= read -r path; do
+    [[ -z "$path" ]] || setup_state_warn "~/$path is left over from something supernova no longer has"
+  done <<<"$(setup_retired_files)"
   worktree="$(setup_trial_worktree "$REPO_DIR")"
   [[ -n "$worktree" ]] || return 0
   if ! setup_trial_untouched "$worktree"; then

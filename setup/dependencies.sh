@@ -154,7 +154,22 @@ SETUP_BASE_DEPENDENCIES=("${SETUP_DEPENDENCIES[@]}")
 SETUP_RETIRED=(
   "formula|zellij"
 )
-# Or in here, to leave it where it is installed, because people may use it themselves.
+# What that and supernova's own removed apps leave in the home folder, "TOOL|PATH".
+# With a TOOL, it goes once that is gone. Only caches and window settings belong
+# here: work that someone may want back, such as Hardware Planner's projects, stays.
+SETUP_RETIRED_FILES=(
+  "zellij|Library/Caches/org.Zellij-Contributors.Zellij"
+  "zellij|Library/Application Support/org.Zellij-Contributors.Zellij"
+  "zellij|.cache/zellij"
+  "zellij|.local/share/zellij"
+  "|.cache/zj-radar"
+  "|Library/Caches/local.worktree-manager"
+  "|Library/HTTPStorages/local.worktree-manager"
+  "|Library/Preferences/local.worktree-manager.plist"
+  "|Library/Preferences/local.agent-control-center.plist"
+)
+# Tools and apps that were dropped too, but stay where they are installed, because
+# people may use them themselves.
 SETUP_LEFT_INSTALLED=(
   "cask|font-meslo-for-powerlevel10k"
   "formula|powerlevel10k"
