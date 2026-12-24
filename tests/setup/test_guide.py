@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # setup-test: Guided setup
+# setup-test-order: first
 """Runs setup/guide.sh in a terminal, as on a new Mac.
 
 Everything it would change has a stand-in: sudo, gh, Apple's tools, Homebrew and the
