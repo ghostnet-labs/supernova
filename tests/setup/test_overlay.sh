@@ -4,6 +4,7 @@
 # Checks every work overlay hook point against the acme fixture overlay in
 # tests/fixtures/overlay, then removes the overlay and checks each hook is a
 # silent no-op. Shells run with a sandboxed HOME and local environment file.
+# The settings of one computer, zshrc.zsh and tmux.conf in .local, load after it.
 set -euo pipefail
 exec </dev/null
 
@@ -25,7 +26,8 @@ mkdir -p "$SANDBOX_HOME" "$TMP_ROOT/venv/bin"
 for name in .zshrc .zprofile .tmux.conf; do
   ln -s "$REPO_DIR/dotfiles/$name" "$SANDBOX_HOME/$name"
 done
-ENV_FILE="$TMP_ROOT/env.zsh"
+ENV_FILE="$TMP_ROOT/checkout/.local/.env.zsh"
+mkdir -p "${ENV_FILE%/*}"
 write_env() { # write_env WORK_ENV [WORK_ROOT]
   printf '%s\n' "WORK_ENV=$1" 'JOB=acme' "WORK_ROOT=${2:-}" "export SETUP_PYTHON_VENV=$TMP_ROOT/venv" >"$ENV_FILE"
 }
@@ -45,18 +47,22 @@ interactive_probe='
   print -r -- "alias=${aliases[acme-alias]:-none}"
   print -r -- "acme_fn=$+functions[acme_fn] acme_widget=$+functions[acme_widget]"
   print -r -- "token=${ACME_TOKEN:-none} last=${ACME_ZSHRC_LAST:-none}"
+  print -r -- "computer=${THIS_COMPUTER:-none}"
   print -r -- "work_dir=${WORK_DIR:-none} venv=${path[(r)$SETUP_PYTHON_VENV/bin]:-none}"
   print -r -- "toolbox:"; toolbox acme 2>&1 || true
 '
 
 # --- Overlay on: every hook loads the acme version ---
 write_env true "$WORK_ROOT"
+printf '%s\n' 'THIS_COMPUTER="after $ACME_ZSHRC_LAST"' >"${ENV_FILE%/*}/zshrc.zsh"
+printf '%s\n' 'set -g @setup_dashboard mine' >"${ENV_FILE%/*}/tmux.conf"
 on_output="$(sandbox_zsh -i -c "$interactive_probe" 2>"$TMP_ROOT/on.err")"
 assert_contains "$on_output" "path0=$REPO_DIR/dotfiles/.bin $SANDBOX_HOME/.local/bin $TMP_ROOT/venv/bin $WORK_DIR/bin-acme "
 assert_contains "$on_output" "hello=$WORK_DIR/bin-acme/acme-hello"
 assert_contains "$on_output" "alias=print -r -- acme alias"
 assert_contains "$on_output" 'acme_fn=1 acme_widget=1'
 assert_contains "$on_output" 'token=fixture last=1'
+assert_contains "$on_output" 'computer=after 1'
 assert_contains "$on_output" "work_dir=$WORK_DIR venv=$TMP_ROOT/venv/bin"
 toolbox_output="${on_output#*toolbox:}"
 assert_contains "$toolbox_output" 'acme_fn'
@@ -73,11 +79,12 @@ assert_contains "$login_output" 'zprofile=1'
 tmux_option() { # tmux_option WORK_DIR_VALUE OPTION
   local socket="overlay-test-$$-$RANDOM"
   env -i HOME="$SANDBOX_HOME" PATH="${tmux_bin%/*}:/usr/local/bin:/usr/bin:/bin" TERM=xterm WORK_DIR="$1" \
-    "$tmux_bin" -L "$socket" -f "$SANDBOX_HOME/.tmux.conf" new-session -d \; show -gqv "$2" \; kill-server 2>&1 || true
+    SETUP_DIR="${3:-}" "$tmux_bin" -L "$socket" -f "$SANDBOX_HOME/.tmux.conf" new-session -d \; show -gqv "$2" \; kill-server 2>&1 || true
 }
 if tmux_bin="$(command -v tmux)"; then
   assert_equals "$(tmux_option "$WORK_DIR" @acme_overlay)" 'yes'
   assert_equals "$(tmux_option "$WORK_DIR" @setup_dashboard)" 'acme'
+  assert_equals "$(tmux_option "$WORK_DIR" @setup_dashboard "$TMP_ROOT/checkout")" 'mine'
 else
   printf 'SKIP: tmux overlay hook (tmux not installed)\n'
 fi
@@ -143,11 +150,13 @@ assert_equals "$(jobs_in "$WORK_ROOT")" $'acme\nglobex'
 
 # --- Overlay off: every hook is a silent no-op ---
 write_env false
+rm "${ENV_FILE%/*}/zshrc.zsh" "${ENV_FILE%/*}/tmux.conf"
 off_output="$(sandbox_zsh -i -c "$interactive_probe" 2>"$TMP_ROOT/off.err")"
 assert_contains "$off_output" 'hello=none'
 assert_contains "$off_output" 'alias=none'
 assert_contains "$off_output" 'acme_fn=0 acme_widget=0'
 assert_contains "$off_output" 'token=none last=none'
+assert_contains "$off_output" 'computer=none'
 assert_contains "$off_output" 'work_dir=none'
 assert_not_contains "$off_output" 'Warning'
 assert_not_contains "$off_output" "$WORK_DIR"
@@ -155,7 +164,7 @@ assert_not_contains "$(cat "$TMP_ROOT/off.err")" 'acme'
 assert_contains "$(sandbox_zsh -l -c 'print -r -- "zprofile=${ACME_ZPROFILE:-none}"')" 'zprofile=none'
 if command -v tmux >/dev/null 2>&1; then
   assert_equals "$(tmux_option '' @acme_overlay)" ''
-  assert_equals "$(tmux_option '' @setup_dashboard)" ''
+  assert_equals "$(tmux_option '' @setup_dashboard "$TMP_ROOT/checkout")" ''
 fi
 rm -f "$git_dir/work.config"
 assert_equals "$(git config -f "$git_dir/config" --includes --get acme.marker || printf 'unset')" 'unset'

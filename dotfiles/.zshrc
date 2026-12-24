@@ -245,13 +245,16 @@ fi
 
 load_base_env
 
+# Any other work shell setup runs after the defaults above, so it can override them.
+if [[ "$WORK_ENV" == true ]]; then
+    _setup_source "$WORK_DIR/zshrc.zsh"
+fi
+
+# What the user wants on this computer only: .local/zshrc.zsh, which setup never changes.
+_setup_source "${SETUP_ENV_FILE:h}/zshrc.zsh"
+
+# Last, because the file above turns it on.
 if (( $+functions[_setup_refresh_forwarded_ssh_agent] )); then
     _setup_refresh_forwarded_ssh_agent
     unfunction _setup_refresh_forwarded_ssh_agent _setup_ssh_agent_responds
-fi
-
-# Any other work shell setup runs last, so it can override the defaults above.
-# An if block, not &&, so a personal shell starts with status 0, not 1.
-if [[ "$WORK_ENV" == true ]]; then
-    _setup_source "$WORK_DIR/zshrc.zsh"
 fi

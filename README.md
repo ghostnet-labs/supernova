@@ -85,6 +85,18 @@ to install it.
 The names are in the checkout's `git config supernova.skip`. The tools in
 `SETUP_ESSENTIAL` (`setup/dependencies.sh`), such as `jq`, are always there.
 
+### Settings for one computer
+
+Your settings files are links into this checkout, and an update waits while one of
+them has changes that aren't committed. So put what you want on one computer only in
+these files. Git ignores them, setup never changes them, and each is optional:
+
+| File in the checkout | Loaded by |
+| --- | --- |
+| `.local/zshrc.zsh` | Zsh, after everything else in `.zshrc` |
+| `.local/tmux.conf` | tmux, at the end of its settings |
+| `.local/ghostty.conf` | Ghostty, over its settings |
+
 In a fork, set `BOOTSTRAP_OWNER` (and `BOOTSTRAP_REPOSITORY` if you renamed it)
 before running bootstrap, for example
 `BOOTSTRAP_OWNER=you bash ~/Downloads/supernova.sh`; the checkout then goes to
@@ -315,9 +327,9 @@ loads.
 
 | This repository | Loads from the overlay |
 | --- | --- |
-| `dotfiles/.zshrc` | `bin-$JOB/` on PATH, then `$WORK_DIR/.env.zsh` (credentials, never committed), `.aliases-$JOB`, `bin-$JOB/functions-$JOB.sh`, `functions/*.zsh`, then `zshrc.zsh` last |
+| `dotfiles/.zshrc` | `bin-$JOB/` on PATH, then `$WORK_DIR/.env.zsh` (credentials, never committed), `.aliases-$JOB`, `bin-$JOB/functions-$JOB.sh`, `functions/*.zsh`, then `zshrc.zsh` |
 | `dotfiles/.zprofile` | `zprofile.zsh` |
-| `dotfiles/.tmux.conf` | `tmux.conf`, last; it can add a status bar dashboard by setting `@setup_dashboard` and `command-alias[108]` |
+| `dotfiles/.tmux.conf` | `tmux.conf`; it can add a status bar dashboard by setting `@setup_dashboard` and `command-alias[108]` |
 | `dotfiles/git/config` | `git/config`, through the `dotfiles/git/work.config` link fix mode creates |
 | `toolbox` | Functions and commands from the overlay files above |
 | `setup/dependencies.sh` | `dependencies.sh`, which appends rows to `SETUP_DEPENDENCIES` |
@@ -331,7 +343,8 @@ loads.
 `tests/setup/test_overlay.sh` checks every hook with it on and off. Put
 credentials in the overlay's `$JOB/.env.zsh`; fix mode creates it from
 `$JOB/env.zsh.example`. `.env*` files and `.local/` are never committed.
-Settings every work machine shares belong in the overlay's `zshrc.zsh` as
+[Settings for one computer](#settings-for-one-computer) go in `.local/`, and settings
+that every work machine shares belong in the overlay's `zshrc.zsh` as
 exports, such as `CODEX_BAL_BAR_CREDIT_USD` for Codex Balance's dollar view,
 so each machine's `--install` and `reinstall-apps` pick them up.
 Tracked general commands live in `dotfiles/.bin`, machine-local commands in

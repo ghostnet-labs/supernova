@@ -4,3 +4,6 @@ keybind = alt+left=csi:1;3D
 keybind = alt+right=csi:1;3C
 desktop-notifications = true
 bell-features = system,border,title,attention
+
+# What you want on this computer only, if the file is there.
+config-file = ?../../.local/ghostty.conf
