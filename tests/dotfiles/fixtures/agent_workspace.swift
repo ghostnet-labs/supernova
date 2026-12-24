@@ -23,7 +23,8 @@ private final class Lookups: @unchecked Sendable { var count = 0 }
         let root = WorktreeScanner.canonical(CommandLine.arguments[1])
         let fm = FileManager.default
         let repo = root + "/dev/repo", linked = root + "/dev/linked", external = root + "/external"
-        let suite = "AgentWorkspace.Tests." + UUID().uuidString
+        // A full path keeps the settings in the test's own folder, not in ~/Library/Preferences.
+        let suite = root + "/settings"
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
         check(WorkspaceThemes.all.count == 10 && Set(WorkspaceThemes.all.map(\.id)).count == 10, "ten distinct theme choices")

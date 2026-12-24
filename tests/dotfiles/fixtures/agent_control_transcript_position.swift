@@ -22,7 +22,8 @@ import SwiftUI
             }
         }
         try data.write(to: transcript)
-        let suite = "AgentControlCenter.TranscriptPosition.\(UUID().uuidString)"
+        // A full path keeps the settings in the test's own folder, not in ~/Library/Preferences.
+        let suite = scratch.path + "/settings"
         let defaults = UserDefaults(suiteName: suite)!
         defaults.set(false, forKey: "CodexSessions.notifications")
         defaults.set(true, forKey: "AgentControlCenter.importedCodexSessions")

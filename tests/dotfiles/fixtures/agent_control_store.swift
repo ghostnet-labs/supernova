@@ -9,7 +9,8 @@ import Foundation
         func check(_ condition: @autoclosure () -> Bool, _ message: String) {
             if !condition() { print("FAIL: \(message)"); exit(1) }
         }
-        let suite = "AgentControlCenter.Tests.\(UUID().uuidString)"
+        // A full path keeps the settings in the test's own folder, not in ~/Library/Preferences.
+        let suite = scratchDirectory.path + "/settings"
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
         defaults.set(false, forKey: "CodexSessions.notificationSound")

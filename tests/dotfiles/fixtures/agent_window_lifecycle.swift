@@ -23,7 +23,8 @@ private struct Counted: View {
             window.alphaValue = 0; window.ignoresMouseEvents = true; window.orderFrontRegardless()
         }
         let mode = CommandLine.arguments[1]
-        let suite = "AgentWorkspace.WindowTests." + UUID().uuidString
+        // A full path keeps the settings in the test's own folder, not in ~/Library/Preferences.
+        let suite = CommandLine.arguments[3] + ".settings." + mode
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
         let store = SessionStore(startProviders: false, defaults: defaults, importPreferences: false,
