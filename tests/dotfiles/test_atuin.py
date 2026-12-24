@@ -2,11 +2,15 @@
 # setup-test: Local Atuin history
 """Use the installed CLI against temporary databases, never the user's history."""
 
+from contextlib import closing
 import fcntl
 import os
 from pathlib import Path
+import re
+import select
 import shlex
 import shutil
+import sqlite3
 import subprocess
 import tempfile
 import termios
@@ -185,6 +189,128 @@ class AtuinTests(ShellFixture, unittest.TestCase):
         output = self.shell("_setup_atuin_init; print -r -- ACTIVE:${_SETUP_ATUIN_ACTIVE}")
         self.assertEqual(output, "ACTIVE:\n")
         self.assertEqual(config.read_text(), original)
+
+
+# "atuin history start" takes this long below, longer than most commands do.
+DELAY = 0.1
+INTERRUPTED = b"""sh -c "echo G''O; sleep 30" """
+TYPED = (
+    b"print G''O", b"print G''O", b"print G''O", INTERRUPTED,
+    rb"""print -r -- "it's" 'a "b"' \$HOME \\ $((1 + 1)) %d """ + "é 日本".encode(),
+    b"\x1b[200~print one\nprint two\x1b[201~", b"for i in 1 2; do\rprint $i\rdone",
+    b"mkdir sub && cd sub", b"cd .. && rmdir sub", b"false", b"(exit 42)", b"", b"no-such-command",
+    b" print excluded", b"# only a comment", b"sleep 0.2 &", b"wait", b"sleep 0.2",
+)
+NOT_SAVED = (b"", b" print excluded")
+
+
+@unittest.skipUnless(ZSH and ATUIN, "Zsh and Atuin required")
+class AtuinSavedRowsTests(ShellFixture, unittest.TestCase):
+    """Commands don't wait for Atuin, and are saved as its own hooks save them."""
+
+    def setUp(self):
+        super().setUp()
+        slow = self.directory / "bin/atuin"
+        slow.parent.mkdir()
+        slow.write_text(f'#!/bin/sh\n[ "$1 $2" != "history start" ] || sleep {DELAY}\n'
+                        f'exec {shlex.quote(ATUIN)} "$@"\n')
+        slow.chmod(0o755)
+        (self.directory / "work").mkdir()
+        self.environment.update(ZDOTDIR=str(self.directory), TERM="dumb",
+                                PATH=f"{slow.parent}:{os.environ['PATH']}")
+
+    def type(self, *commands, setup=""):
+        """Type commands, of which the last ends the shell, into a new shell.
+
+        Returns the saved rows, the exit codes that the prompts showed, and how
+        long each GO took to appear.
+        """
+        functions = shlex.quote(str(ROOT / "dotfiles/functions"))
+        (self.directory / ".zshrc").write_text(
+            f"source {functions}/cached_init.zsh; source {functions}/atuin.zsh\n"
+            f"PS1='<%?> ' PS2=''; setopt interactive_comments\n{setup}\n_setup_atuin_init\n")
+        data = tempfile.mkdtemp(dir=self.directory)
+        shown, seen, waits = b"", 0, []
+
+        def wait_for(pattern):
+            nonlocal shown, seen
+            while not (found := re.compile(pattern).search(shown, seen)):
+                self.assertTrue(select.select([primary], [], [], 15)[0], shown)
+                try:
+                    new = os.read(primary, 65536)
+                except OSError:  # Linux reports a closed terminal this way.
+                    new = b""
+                if not new:
+                    return
+                shown += new
+            seen = found.end()
+
+        primary, secondary = os.openpty()
+        with subprocess.Popen([ZSH, "-di"], stdin=secondary, stdout=secondary, stderr=secondary,
+                              env={**self.environment, "XDG_DATA_HOME": data},
+                              cwd=self.directory / "work", start_new_session=True,
+                              preexec_fn=take_terminal):
+            os.close(secondary)
+            try:
+                wait_for(rb"<0> ")
+                for command in commands:
+                    sent = time.monotonic()
+                    os.write(primary, command + b"\r")
+                    if b"G''O" in command:
+                        wait_for(rb"GO\r?\n")
+                        waits.append(time.monotonic() - sent)
+                    if command == INTERRUPTED:
+                        os.write(primary, b"\x03")
+                    wait_for(rb"<\d+> ")
+            finally:
+                os.close(primary)
+
+        # Atuin saves the last command and finishes the others after the shell has ended.
+        expected = sum(command not in NOT_SAVED for command in commands)
+        for _ in range(100):
+            with closing(sqlite3.connect(f"{data}/atuin/scopes/personal/history.db")) as database:
+                database.row_factory = sqlite3.Row
+                rows = [dict(row) for row in database.execute("SELECT * FROM history ORDER BY timestamp")]
+            if len(rows) == expected and all(row["duration"] >= 0 for row in rows[:-1]):
+                break
+            time.sleep(0.05)
+        return rows, re.findall(rb"<(\d+)> ", shown), waits
+
+    def test_rows_match_the_ones_from_atuins_own_hooks(self):
+        rows, codes, waits = self.type(*TYPED, b"exit 3")
+        own_rows, own_codes, own_waits = self.type(*TYPED, b"exit 3",
+                                                   setup="_setup_atuin_save_meanwhile() { }")
+        self.assertGreaterEqual(min(own_waits), DELAY)
+        self.assertLess(min(waits), DELAY)
+        self.assertEqual(codes, own_codes)
+        for saved in (rows, own_rows):
+            self.assertEqual(len({row.pop("session") for row in saved}), 1)
+            self.assertEqual(len({row.pop("id") for row in saved}), len(saved))
+            durations = [(row["command"], row.pop("duration") / 1e9) for row in saved]
+            self.assertGreaterEqual(dict(durations)["sleep 0.2"], 0.2)
+            # The time Atuin took is not part of the command's.
+            self.assertLess(min(seconds for command, seconds in durations if command == "print G''O"), DELAY)
+            for row in saved:
+                del row["timestamp"]
+        self.assertEqual(rows, own_rows)
+        self.assertEqual(rows[-1]["command"], "exit 3")
+
+    def test_command_that_ends_the_shell_is_saved(self):
+        # Without its safeguard, the row is lost in about a third of the shells.
+        for last in ("exit", "exec true") * 4:
+            rows, _, _ = self.type(b"true", last.encode())
+            self.assertEqual([(row["command"], row["exit"]) for row in rows], [("true", 0), (last, -1)])
+
+    def test_atuins_own_hooks_stay_when_they_changed_or_print_marks(self):
+        show = "_setup_atuin_init; print -r -- $functions[_atuin_preexec]; print HOOKS:$precmd_functions"
+        self.assertIn("HOOKS:_setup_atuin_saved _atuin_precmd\n", self.shell(show))
+        for setup in ("__atuin_pty_proxy_owns_tty=1",
+                      "functions[_real]=$functions[_setup_cached_init]; _setup_cached_init() { "
+                      "_real $@; REPLY=${REPLY/__atuin_preexec_time=/__atuin_started=}; }"):
+            with self.subTest(setup=setup):
+                output = self.shell(f"{setup}; {show}")
+                self.assertIn("id=$(ATUIN_SHELL=zsh atuin history start", output)
+                self.assertIn("HOOKS:_atuin_precmd\n", output)
 
 
 if __name__ == "__main__":
