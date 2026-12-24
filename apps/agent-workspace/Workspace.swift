@@ -10,25 +10,6 @@ struct WorkspacePage: Hashable, Codable, Identifiable {
     static let home = WorkspacePage(kind: .repositories)
 }
 
-/// A session's searchable text, folded once: last requests add up to over 1 MB, and each letter typed searches them
-/// for the results and for both sidebar lists.
-struct SessionSearchText {
-    let fields: [String]
-    private let text: [UInt8]
-    private var last: (needle: [UInt8], found: Bool) = ([], true)
-
-    init(_ fields: [String]) { self.fields = fields; text = Self.fold(fields.joined(separator: "\0")) }
-
-    /// Matches as `localizedCaseInsensitiveContains` does: ignoring case, but not accents.
-    static func fold(_ text: String) -> [UInt8] {
-        Array(text.folding(options: .caseInsensitive, locale: .current).precomposedStringWithCanonicalMapping.utf8)
-    }
-    mutating func contains(_ needle: [UInt8]) -> Bool {
-        if last.needle != needle { last = (needle, memmem(text, text.count, needle, needle.count) != nil) }
-        return last.found
-    }
-}
-
 @MainActor
 final class WorkspaceModel: ObservableObject {
     let sessions: SessionStore

@@ -28,7 +28,12 @@ final class SessionStore: ObservableObject {
     @Published private(set) var unread: [String: Int] = [:]
     @Published var selection: String?
     @Published var query = ""
-    @Published var transcriptQuery = "" { didSet { loadEarlierIfNeeded() } }
+    @Published var transcriptQuery = "" {
+        didSet {
+            if transcriptQuery.isEmpty { messageTexts = [] }
+            loadEarlierIfNeeded()
+        }
+    }
     @Published var showDashboard = false
     @Published var showInspector = false
     @Published var errorMessage: String?
@@ -77,6 +82,8 @@ final class SessionStore: ObservableObject {
         let messages: [TranscriptMessage], activity: TimelineBuilder
     }
     private var leftTranscripts: [ReadTranscript] = []
+    /// `messages` as searched, in the same order; empty unless a search is open.
+    private var messageTexts: [SessionSearchText] = []
     private var pinned: Set<String>
     private let defaults: UserDefaults
 
@@ -547,9 +554,14 @@ final class SessionStore: ObservableObject {
     }
 
     var transcriptMatches: [TranscriptMessage] {
-        let q = transcriptQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !q.isEmpty else { return [] }
-        return messages.filter { $0.text.lowercased().contains(q) }
+        let needle = SessionSearchText.fold(transcriptQuery.trimmingCharacters(in: .whitespacesAndNewlines))
+        guard !needle.isEmpty else { return [] }
+        messageTexts.removeLast(max(0, messageTexts.count - messages.count))
+        return messages.enumerated().filter { index, message in
+            if index == messageTexts.count { messageTexts.append(SessionSearchText([message.text])) }
+            else if messageTexts[index].fields[0] != message.text { messageTexts[index] = SessionSearchText([message.text]) }
+            return messageTexts[index].contains(needle)
+        }.map(\.element)
     }
 
     /// Read further back. Records are only complete with what came before them, so this reads
