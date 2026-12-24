@@ -19,6 +19,22 @@ _setup_atuin_disable() {
   typeset -g _SETUP_ATUIN_ACTIVE=''
 }
 
+# Give a new shell its session ID, a UUIDv7 like the one Atuin's setup code would
+# start "atuin uuid" for: the time in milliseconds, then random digits.
+_setup_atuin_session() {
+  emulate -L zsh
+  unsetopt multibyte
+  local bytes byte digits=''
+  zmodload zsh/datetime && IFS= read -rk 10 -u 0 bytes </dev/urandom || return 0
+  for byte in "${(@s::)bytes}"; do
+    printf -v byte '%02x' $(( #byte ))
+    digits+="$byte"
+  done
+  printf -v ATUIN_SESSION '%012x7%s%x%s' $(( EPOCHREALTIME * 1000 )) \
+    "$digits[1,3]" $(( 8 + 0x$digits[4] % 4 )) "$digits[5,19]"
+  export ATUIN_SESSION ATUIN_SHLVL="$SHLVL"
+}
+
 # Atuin's preexec hook keeps every command waiting until it has saved it and
 # knows its ID. Run that hook while the command runs instead, and wait for the ID
 # when the command has ended, just before Atuin's precmd hook needs it.
@@ -118,6 +134,10 @@ _setup_atuin_init() {
   # preserves Up, vi-command '/', fzf file search, and existing autosuggestions.
   _setup_cached_init atuin "${commands[atuin]}" "$config_dir/config.toml" -- \
     atuin init zsh --disable-up-arrow --disable-ctrl-r --disable-ai || return 0
+  if [[ "$REPLY" == *'export ATUIN_SESSION=$(atuin uuid)'* &&
+        ( -z "${ATUIN_SESSION:-}" || "${ATUIN_SHLVL:-}" != "$SHLVL" ) ]]; then
+    _setup_atuin_session
+  fi
   eval "$REPLY"
   _setup_atuin_save_meanwhile "$REPLY"
   if (( strategy_was_set )); then
