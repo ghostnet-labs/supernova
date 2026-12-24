@@ -32,6 +32,9 @@ require("lazy").setup({
   spec = {
     -- add LazyVim and import its plugins
     { "LazyVim/LazyVim", import = "lazyvim.plugins" },
+    -- Load the language servers right after a file shows instead of before. A
+    -- function, because a table would only be added to LazyVim's own events.
+    { "neovim/nvim-lspconfig", event = function() return { "VeryLazy" } end },
   },
   defaults = {
     -- By default, only LazyVim plugins will be lazy-loaded. Your custom plugins will load during startup.
@@ -43,10 +46,7 @@ require("lazy").setup({
     -- version = "*", -- try installing the latest stable version for plugins that support semver
   },
   install = { colorscheme = { "tokyonight", "habamax" } },
-  checker = {
-    enabled = true, -- check for plugin updates periodically
-    notify = false, -- notify on update
-  }, -- automatically check for plugin updates
+  -- No update checker: supernova pins the plugins, and it runs Git for each of them at every start.
   performance = {
     rtp = {
       -- disable some rtp plugins
