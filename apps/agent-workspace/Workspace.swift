@@ -48,6 +48,9 @@ final class WorkspaceModel: ObservableObject {
         self.sessions = sessions; self.worktrees = worktrees; self.defaults = defaults
         page = defaults.data(forKey: "Workspace.page").flatMap { try? JSONDecoder().decode(WorkspacePage.self, from: $0) } ?? .home
         expandedRepositories = Set(defaults.stringArray(forKey: "Workspace.expandedRepositories") ?? [])
+        if let data = defaults.data(forKey: "Workspace.repositories"), let saved = try? JSONDecoder().decode(WorktreeModel.Lists.self, from: data) {
+            worktrees.show(saved)
+        }
         sessions.acceptedSchemes = ["agent-workspace"]
         sessions.onChooseSession = { [weak self] id in self?.navigate(WorkspacePage(kind: .conversation, key: id)) }
         worktrees.pullRefreshInterval = 55
@@ -88,6 +91,10 @@ final class WorkspaceModel: ObservableObject {
         }
         sessions.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }.store(in: &subscriptions)
         worktrees.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }.store(in: &subscriptions)
+        worktrees.$records.combineLatest(worktrees.$branches, worktrees.$pulls).dropFirst()
+            .debounce(for: .milliseconds(500), scheduler: DispatchQueue.main)
+            .map(WorktreeModel.Lists.init).removeDuplicates()
+            .sink { defaults.set(try? JSONEncoder().encode($0), forKey: "Workspace.repositories") }.store(in: &subscriptions)
         sessions.$sessions.combineLatest(sessions.$subagents, sessions.$providerHealth, sessions.$remoteHealth)
             .debounce(for: .milliseconds(150), scheduler: DispatchQueue.main)
             .sink { [weak self] _, _, _, _ in
@@ -175,7 +182,8 @@ final class WorkspaceModel: ObservableObject {
         for session in sessions.sessions where !session.isRemote {
             linkedPaths[session.id] = byDirectory[session.cwd]
         }
-        worktrees.updateAgents(agentSessions, known: agentsKnown)
+        // Lists from an earlier launch stay protected until the first scan has read the repositories.
+        worktrees.updateAgents(agentSessions, known: agentsKnown && discovered)
         var statuses: [String: GitStatus] = [:]
         let records = Dictionary(uniqueKeysWithValues: worktrees.records.map { ($0.path, $0) })
         for session in sessions.sessions where !session.isRemote {
