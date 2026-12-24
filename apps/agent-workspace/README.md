@@ -200,7 +200,7 @@ sessions remain accessible through session history.
 | --- | --- |
 | `AGENT_WORKSPACE_APP_DIR` | `~/Applications` |
 | `AGENT_WORKSPACE_ROOT` | `TW_PROJECT_ROOT`, then `~/dev` |
-| `AGENT_WORKSPACE_INTERVAL` | Provider interval: 5 seconds, minimum 2 |
+| `AGENT_WORKSPACE_INTERVAL` | Least time between two reads of changed sessions: 5 seconds, minimum 2. Without changes, this computer's sessions are read three times less often |
 | `AGENT_WORKSPACE_SESSIONS_BIN` | `codex-sessions` executable override |
 | `AGENT_WORKSPACE_CLAUDE_SESSIONS_BIN` | `claude-sessions` executable override |
 | `CODEX_HOME` / `CLAUDE_CONFIG_DIR` | Provider state-directory overrides |
