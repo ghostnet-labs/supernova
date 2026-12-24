@@ -1085,7 +1085,7 @@ install_fzf_tab() {
 # Uninstalls retired tools and apps, and the trial of Herdr, unless something uses
 # them. None is worth a failed update, so what doesn't work is only a warning.
 remove_retired() {
-  local row kind name path state worktree
+  local row kind name path state worktree flags
 
   header "Removing what supernova no longer uses"
   for row in $(setup_retired_installed); do
@@ -1096,7 +1096,10 @@ remove_retired() {
       continue
     fi
     [[ "$name" != zellij ]] || zellij kill-all-sessions --yes >/dev/null 2>&1 || true
-    if run_spinner "Uninstalling $name" "$SETUP_BREW_BIN" uninstall "--$kind" "$name"; then
+    flags=("--$kind")
+    # Without it, Homebrew keeps the older versions of a tool.
+    [[ "$kind" == cask ]] || flags+=(--force)
+    if run_spinner "Uninstalling $name" "$SETUP_BREW_BIN" uninstall "${flags[@]}" "$name"; then
       pass "Uninstalled $name"
     else
       warn "$name could not be uninstalled"
