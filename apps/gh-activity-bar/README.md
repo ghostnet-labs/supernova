@@ -23,18 +23,21 @@ repo owner's saved account takes precedence over the active account, without
 switching the active CLI account. Inaccessible repositories are named in the
 panel; other repositories still load. GitHub's Events API may delay or omit
 activity, so this is a recent activity feed, not a complete audit log.
+Logins stay in memory only. The app asks `gh` for them again after six hours,
+or at the next refresh once GitHub refuses one.
 
 Activity loads at startup and refreshes in the background every 15 minutes,
-regardless of the selected tab or whether the panel is open. Panel opens, wake,
-failed checks, and manual refreshes share that cooldown. Open PRs load when their
-tab is opened, at most once in the same interval, because busy repositories have
-thousands. Set `GH_ACTIVITY_BAR_INTERVAL` when installing to change the interval.
+regardless of the selected tab or whether the panel is open. Wake, failed checks,
+and manual refreshes share that cooldown. Opening the panel refreshes sooner, once
+the last check is a minute old. Open PRs load only while their tab is open, once
+per refresh, because busy repositories have thousands. Set
+`GH_ACTIVITY_BAR_INTERVAL` when installing to change the interval.
 Each repository requests one page of up to 50 events,
-with at most eight requests in flight. ETags reuse unchanged responses.
+with at most 16 requests in flight. ETags reuse unchanged responses.
 Open PRs, missing PR titles, and who merged a PR come from GitHub's GraphQL API.
 Without a login they come from its search API, which allows few requests a minute.
-At the first load each repository's newest 100 PRs show while the rest arrive;
-later the previous list stays until the new one is complete.
+Each repository's newest 100 PRs show as they arrive. The previous list stays
+beside them until the new one is complete.
 Rate limits pause requests per account and API quota; secondary limits pause
 all requests.
 
