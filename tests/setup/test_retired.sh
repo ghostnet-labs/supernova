@@ -101,7 +101,7 @@ assert_contains "$dry_output" "Remove the Herdr trial in $worktree"
 : >"$worktree/notes.txt"
 run_repair >/dev/null
 [[ -d "$worktree" ]] || fail_test "a trial with a file of the user's was removed"
-assert_equals "$(cat "$FAKE/calls")" $'zellij kill-all-sessions --yes\nbrew uninstall --formula zellij' "Zellij removed"
+assert_equals "$(cat "$FAKE/calls")" $'zellij kill-all-sessions --yes\nbrew uninstall --formula --force zellij' "Zellij removed"
 rm "$worktree/notes.txt"
 
 start_over
@@ -125,12 +125,12 @@ retire() {
 echo "$prefix/Cellar/old-tool/1.0/bin/old-tool" >"$FAKE/running"
 assert_equals "$(retire)" "brew uninstall --cask old-app" "a tool that runs stays"
 echo "/Applications/Old App.app/Contents/MacOS/old" >"$FAKE/running"
-assert_equals "$(retire)" "brew uninstall --formula old-tool" "an app that is open stays"
+assert_equals "$(retire)" "brew uninstall --formula --force old-tool" "an app that is open stays"
 : >"$FAKE/running"
 echo other-tool >"$FAKE/uses"
 assert_equals "$(retire)" "brew uninstall --cask old-app" "a tool that another one needs stays"
 : >"$FAKE/uses"
-assert_equals "$(retire)" $'brew uninstall --formula old-tool\nbrew uninstall --cask old-app' "the rest goes"
+assert_equals "$(retire)" $'brew uninstall --formula --force old-tool\nbrew uninstall --cask old-app' "the rest goes"
 
 # What they left in the home folder goes too, but a tool's only once it is gone.
 caches="$HOME/Library/Caches"
