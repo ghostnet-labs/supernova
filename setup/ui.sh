@@ -3,7 +3,7 @@
 # Compatible with the Bash 3.2 of macOS.
 #
 # A screen is text in UI_TEXT: ui_screen starts it, ui_add adds to it, and
-# ui_list, ui_buttons or ui_field shows it and waits for the answer.
+# ui_list, ui_checks, ui_buttons or ui_field shows it and waits for the answer.
 
 UI_OPEN=false
 UI_TEXT=""
@@ -14,6 +14,8 @@ UI_BACK=false
 # Other keys that end ui_list and ui_buttons, with the key itself as the answer.
 UI_SHORTCUTS=""
 UI_WIDTH=74
+# How many options of a long list show at once, in a window of 24 lines.
+UI_ROWS=12
 
 # Mid-tones, which can be read on a light and on a dark background.
 UI_BOLD=$'\033[1m' UI_DIM=$'\033[2m' UI_END=$'\033[0m'
@@ -134,17 +136,21 @@ ui_show() {
 # in UI_ANSWER. $1 is the value to start on. Fails when they go back.
 ui_list() { ui_choose list "$@"; }
 ui_buttons() { ui_choose buttons "$@"; }
+# Let the user turn options on and off. $1 has the values of those that are off, with
+# a space around each, and UI_ANSWER gets them in the same way.
+ui_checks() { ui_choose checks "$@"; }
 
-# The last line of a screen with a choice: the keys that work.
+# The last line of a screen with a choice: the keys that work, $1 for the choice.
 ui_add_keys() {
-  local keys="Enter to choose, arrow keys to move"
+  local keys="${1:-Enter to choose}, arrow keys to move"
   [[ "$UI_BACK" == false ]] || keys+=", b to go back"
   ui_add "" "$UI_DIM$keys$UI_END"
 }
 
 ui_choose() {
-  local kind="$1" start="$2" base="$UI_TEXT" option label text i at=0 width=12
+  local kind="$1" start="$2" base="$UI_TEXT" option label text i at=0 width=12 first more mark keys=""
   shift 2
+  [[ "$kind" != checks ]] || keys="Space to change, Enter when done"
   for ((i = 1; i <= $#; i++)); do
     option="${!i}"
     [[ "${option%%|*}" != "$start" ]] || at=$((i - 1))
@@ -153,26 +159,45 @@ ui_choose() {
   done
   while :; do
     UI_TEXT="$base"
-    [[ "$kind" == list ]] || UI_TEXT+="  "
-    for ((i = 1; i <= $#; i++)); do
-      option="${!i}" label="${option#*|}"
+    [[ "$kind" != buttons ]] || UI_TEXT+="  "
+    # A long list shows the part around the choice.
+    first=$((at - UI_ROWS / 2)) more=$(($# - UI_ROWS))
+    ((first < more)) || first=$more
+    ((first > 0)) || first=0
+    ((more <= 0)) || ui_add "$UI_DIM  $( ((first == 0)) || printf '↑ %s more' "$first")$UI_END"
+    for ((i = first + 1; i <= $# && i <= first + UI_ROWS; i++)); do
+      option="${!i}" label="${option#*|}" mark=""
       text="${label#*|}" label="${label%%|*}"
+      if [[ "$kind" == checks ]]; then
+        mark="${UI_GREEN}✓$UI_END "
+        [[ "$start" != *" ${option%%|*} "* ]] || mark="· "
+      fi
       if [[ "$kind" == buttons ]]; then
         if ((i - 1 == at)); then UI_TEXT+="$UI_BUTTON $label $UI_END "; else UI_TEXT+=" $label  "; fi
       elif ((i - 1 == at)); then
-        ui_add "${UI_PINK}❯$UI_END $UI_BOLD$(ui_pad "$label" "$width")$UI_END $text"
+        ui_add "${UI_PINK}❯$UI_END $mark$UI_BOLD$(ui_pad "$label" "$width")$UI_END $text"
       else
-        ui_add "  $(ui_pad "$label" "$width") $UI_DIM$text$UI_END"
+        ui_add "  $mark$(ui_pad "$label" "$width") $UI_DIM$text$UI_END"
       fi
     done
-    [[ "$kind" == list ]] || UI_TEXT+=$'\n'
-    ui_add_keys
+    ((more <= 0)) || ui_add "$UI_DIM  $( ((first == more)) || printf '↓ %s more' "$((more - first))")$UI_END"
+    [[ "$kind" != buttons ]] || UI_TEXT+=$'\n'
+    ui_add_keys "$keys"
     ui_show
     ui_key
     case "$UI_KEY" in
       up | left) at=$(((at + $# - 1) % $#)) ;;
       down | right) at=$(((at + 1) % $#)) ;;
-      enter) option="$((at + 1))" option="${!option}"; UI_ANSWER="${option%%|*}"; return 0 ;;
+      enter)
+        option="$((at + 1))" option="${!option}"
+        if [[ "$kind" == checks ]]; then UI_ANSWER="$start"; else UI_ANSWER="${option%%|*}"; fi
+        return 0
+        ;;
+      " ")
+        [[ "$kind" == checks ]] || continue
+        option="$((at + 1))" option="${!option}" option="${option%%|*}"
+        if [[ "$start" == *" $option "* ]]; then start="${start/ $option / }"; else start+="$option "; fi
+        ;;
       b | escape) [[ "$UI_BACK" == false ]] || return 1 ;;
       ?) [[ "$UI_SHORTCUTS" != *"$UI_KEY"* ]] || { UI_ANSWER="$UI_KEY"; return 0; } ;;
     esac

@@ -712,6 +712,8 @@ run_test_mode() {
   # Tests run git in scratch repositories, so an inherited GIT_DIR would turn their
   # commits and config writes on this checkout instead.
   unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_PREFIX GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
+  # The tests expect every app and tool, also on a computer that does without some.
+  export SETUP_SKIP=""
   cd "$REPO_DIR" || return 1
   # Share Swift compiles, and the Clang module cache they build, between runs.
   if [[ "${OSTYPE:-}" == darwin* ]]; then

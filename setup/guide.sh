@@ -56,6 +56,7 @@ load_current() {
   ! updates_are_on || a_updates=yes
   a_claude="$(git -C "$destination" config --local --type=bool supernova.claude)" || a_claude=false
   if [[ "$a_claude" == true ]]; then a_claude=yes; else a_claude=no; fi
+  a_skip="$(git -C "$destination" config --local supernova.skip)" || a_skip=""
 }
 
 updates_are_on() {
@@ -366,6 +367,18 @@ ask_claude() {
   a_claude="$UI_ANSWER"
 }
 
+ask_apps() {
+  local item skip=""
+  collect_what
+  ui_screen "Apps and tools" "$step"
+  ui_add "Those with a ✓ are installed and kept up to date here. One that you leave" \
+    "out isn't removed: a copy that is already here stays, for you to uninstall." ""
+  ui_checks " $a_skip " "${offered[@]}" || return 1
+  # Only what is still on offer.
+  for item in "${offered[@]}"; do [[ "$UI_ANSWER" != *" ${item%%|*} "* ]] || skip+=" ${item%%|*}"; done
+  a_skip="${skip# }"
+}
+
 ask_orchy() {
   ui_screen "Install orchy?" ""
   ui_add "orchy runs crews of AI agents that work with you in rooms. It runs in the" \
@@ -382,20 +395,43 @@ can_run_orchy() {
 # =====[ The list to approve ]==================================================
 
 # Set what_ variables: what gets installed, by name, without what the user left out.
+# offered has everything to choose from, "NAME|LABEL|KIND" each. What the work tools
+# add is only known once they are here.
 collect_what() {
-  local app name apps=(chatgpt ghostty obsidian rectangle) SETUP_SKIP="$a_skip"
-  setup_collect_dependencies "$platform" false "" ""
-  setup_skip_packages
-  what_commands=("${SETUP_BREW_PACKAGES[@]}") what_apps=() what_own=()
+  local app name root="" apps=("${SETUP_MACOS_APPS[@]}") SETUP_SKIP="$a_skip"
+  what_commands=() what_apps=() what_own=() offered=()
+  ! is_work || root="$(work_root)"
   if is_mac; then
-    if ! is_work || [[ "$a_claude" == yes ]]; then apps+=(claude claude-code); fi
-    for app in "${apps[@]}"; do [[ " $a_skip " == *" $app "* ]] || what_apps+=("$(app_name "$app")"); done
-    for app in "$guide_dir"/apps/*/Info.plist; do
+    if ! is_work || [[ "$a_claude" == yes ]]; then apps+=("${SETUP_CLAUDE_APPS[@]}"); fi
+    for app in "${apps[@]}"; do
+      name="$(app_name "$app")"
+      offered+=("$app|$name|$([[ "$app" == font-* ]] && printf 'for the prompt' || printf app)")
+      [[ "$app" == font-* ]] || setup_is_skipped "$app" || what_apps+=("$name")
+    done
+    for app in "$guide_dir"/apps/*/Info.plist ${root:+"$root"/apps/*/Info.plist}; do
       # This one shows what is left of Codex, and isn't installed without it.
       [[ "$app" != */codex-bal-bar/* ]] || command -v codex >/dev/null 2>&1 || continue
-      name="$(plutil -extract CFBundleName raw "$app")" && what_own+=("$name")
+      name="$(plutil -extract CFBundleName raw "$app" 2>/dev/null)" || continue
+      app="${app%/Info.plist}" app="${app##*/}"
+      offered+=("$app|$name|supernova app")
+      setup_is_skipped "$app" || what_own+=("$name")
     done
   fi
+  setup_collect_dependencies "$platform" "$(is_work && printf true || printf false)" "$a_job" "$root"
+  for app in "${SETUP_BREW_PACKAGES[@]}"; do
+    if setup_is_skipped "$app"; then offered+=("$app|$app|command"); continue; fi
+    what_commands+=("$app")
+    setup_array_contains "$app" "${SETUP_ESSENTIAL[@]}" || offered+=("$app|$app|command")
+  done
+}
+
+# What the user left out, by name, from offered.
+left_out() {
+  local item names=()
+  for item in "${offered[@]}"; do
+    [[ " $a_skip " != *" ${item%%|*} "* ]] || { item="${item#*|}"; names+=("${item%|*}"); }
+  done
+  some_of 3 ${names[@]+"${names[@]}"}
 }
 
 app_name() {
@@ -432,6 +468,7 @@ answer_rows() {
   if [[ "$a_updates" == yes ]]; then row "Updates" "Every day at 5:00 and 17:00" ", undone if one breaks something"
   else row "Updates" "When you ask"; fi
   [[ "$a_orchy" != yes ]] || row "Extras" "orchy"
+  [[ -z "$a_skip" ]] || row "Left out" "$(left_out)"
 }
 
 review() {
@@ -453,12 +490,14 @@ review() {
       everything) show_everything ;;
       change)
         questions
+        ids+=(apps)
         ! can_run_orchy || ids+=(orchy)
         options=()
         for id in "${ids[@]}"; do
           case "$id" in
             purpose) label="What it is for" ;; github) label="GitHub accounts" ;; work) label="Work tools" ;; commits) label="Commits" ;;
-            look) label="Look" ;; updates) label="Updates" ;; claude) label="Claude" ;; orchy) label="Extras" ;;
+            look) label="Look" ;; updates) label="Updates" ;; claude) label="Claude" ;;
+            apps) label="Apps and tools" ;; orchy) label="Extras" ;;
           esac
           options+=("$id|$label|")
         done
@@ -481,7 +520,8 @@ show_everything() {
   ui_screen "Everything you get"
   if is_mac; then
     ui_add "${UI_BOLD}Apps$UI_END"
-    ui_add_wrapped "$(some_of 99 "${what_apps[@]}"), and two fonts for the terminal"
+    ui_add_wrapped "$(some_of 99 ${what_apps[@]+"${what_apps[@]}"})$(
+      [[ " $a_skip " == *" font-"* ]] || printf ', and an icon font for the prompt')"
     ui_add "" "${UI_BOLD}supernova's apps$UI_END"
     ui_add_wrapped "$(some_of 99 ${what_own[@]+"${what_own[@]}"})"
     ui_add ""
@@ -490,7 +530,7 @@ show_everything() {
   ui_add_wrapped "$(some_of 99 "${what_commands[@]}")"
   ui_add "" "${UI_BOLD}Settings files$UI_END. A file you already have moves to ~/.dotfiles-backup"
   ui_add_wrapped "$(some_of 99 "${SETUP_HOME_LINKS[@]}" "${SETUP_CONFIG_LINKS[@]/#/.config/}")"
-  ! is_work || ui_add "" "Your work tools can add more commands and apps of their own."
+  ! is_work || [[ -d "$(work_root)" ]] || ui_add "" "Your work tools can add more commands and apps of their own."
   ui_add ""
   ui_buttons back "back|Back"
 }
@@ -505,7 +545,7 @@ work_from() {
   local name reached=false
   # Setup and the tools it starts must never wait for an answer that nobody sees.
   exec </dev/null >>"$log" 2>&1
-  export SETUP_PROGRESS_FILE="$progress" SETUP_LOG_FILE="$log" NO_COLOR=1 SETUP_SKIP="$a_skip"
+  export SETUP_PROGRESS_FILE="$progress" SETUP_LOG_FILE="$log" NO_COLOR=1
   [[ -z "$SIGN_IN_GH" ]] || PATH="$PATH:${SIGN_IN_GH%/*}"
   for name in "${steps[@]}"; do
     [[ "$name" != "$1" ]] || reached=true
@@ -586,10 +626,13 @@ do_setup() {
   if is_work; then
     scope=(--work --job "$a_job" --work-root "$(work_root)")
     git -C "$destination" config --local supernova.claude "$([[ "$a_claude" == yes ]] && printf true || printf false)"
+  else
+    git -C "$destination" config --local --unset supernova.claude || true
   fi
+  git -C "$destination" config --local supernova.skip "$a_skip"
   SETUP_OFFERS=false "$destination/setup.sh" --fix --unattended "${scope[@]}" && return 0
-  # When every repair worked and only its last check found something, such as a
-  # package the user chose to skip, the final check here says so.
+  # When every repair worked and only its last check found something, the final
+  # check here says so.
   grep -q '^begin.settings' "$progress" && ! grep -q '^fail' "$progress"
 }
 
@@ -933,7 +976,7 @@ failure_screen() {
       again) next_step="$failed_step"; return 0 ;;
       skip)
         next_step="$failed_step"
-        if [[ -n "$packages" ]]; then a_skip+="$packages"; save_answers; return 0; fi
+        if [[ -n "$packages" ]]; then a_skip+="$packages" a_skip="${a_skip# }"; save_answers; return 0; fi
         for i in "${!steps[@]}"; do [[ "${steps[i]}" != "$failed_step" ]] || next_step="${steps[i + 1]:-}"; done
         return 0
         ;;
@@ -969,7 +1012,7 @@ ring() {
 # =====[ The end ]==============================================================
 
 finish() {
-  local accounts at i title todo=() pages=() left_out=()
+  local accounts at i title todo=() pages=()
   accounts="$(github_accounts)"
   collect_what
   rm -f -- "$state_dir/answers"
@@ -977,9 +1020,11 @@ finish() {
   : >"$state_dir/tour"
   ring "This $noun is ready"
   if is_mac; then
-    todo+=("Let Rectangle move your windows|opens it") pages+=(/Applications/Rectangle.app)
-    todo+=("Sign in to ChatGPT|opens it") pages+=(/Applications/ChatGPT.app)
-    if [[ " ${what_apps[*]} " == *" Claude "* ]]; then todo+=("Sign in to Claude|opens it"); pages+=(/Applications/Claude.app); fi
+    for i in Rectangle ChatGPT Claude; do
+      setup_array_contains "$i" ${what_apps[@]+"${what_apps[@]}"} || continue
+      if [[ "$i" == Rectangle ]]; then todo+=("Let Rectangle move your windows|opens it"); else todo+=("Sign in to $i|opens it"); fi
+      pages+=("/Applications/$i.app")
+    done
   fi
   ui_screen "This $noun is ready" "took $(took $((SECONDS - started)))"
   if is_mac; then
@@ -989,16 +1034,13 @@ finish() {
   fi
   [[ -z "$accounts" ]] || ui_add "${UI_GREEN}✓$UI_END  Signed in to GitHub as ${accounts//$'\n'/ and }"
   [[ "$a_updates" != yes ]] || ui_add "${UI_GREEN}✓$UI_END  Updates every day at 5:00 and 17:00"
-  for i in $a_skip; do left_out+=("$(app_name "$i")"); done
-  [[ -z "$a_skip" ]] || ui_add "${UI_GOLD}!$UI_END  Left out: $(some_of 3 "${left_out[@]}"). To try again: supernova fix"
+  [[ -z "$a_skip" ]] || ui_add "${UI_GOLD}!$UI_END  Left out: $(left_out)" "   To change that: supernova setup"
   if ((${#problems[@]} > 0)); then
     ui_add "${UI_GOLD}!$UI_END  ${problems[0]:0:66}" "   To repair it: supernova fix"
   fi
   if ((${#todo[@]} > 0)); then
-    title="Two"
-    ((${#todo[@]} == 2)) || title="Three"
-    title+=" things only you can do"
-    ui_add "" "$UI_BOLD$title$UI_END"
+    case "${#todo[@]}" in 1) title="One thing" ;; 2) title="Two things" ;; *) title="Three things" ;; esac
+    ui_add "" "$UI_BOLD$title only you can do$UI_END"
     for i in "${!todo[@]}"; do
       ui_add "${UI_GOLD}→$UI_END  $(ui_pad "${todo[i]%%|*}" 34) $UI_DIM$((i + 1)) ${todo[i]#*|}$UI_END"
     done
@@ -1008,7 +1050,9 @@ finish() {
   at="$UI_TEXT" UI_SHORTCUTS="123"
   while :; do
     UI_TEXT="$at"
-    if is_mac; then ui_buttons terminal "terminal|Open Ghostty" "close|Close"; else ui_buttons terminal "terminal|Start the new shell" "close|Close"; fi
+    if ! is_mac; then ui_buttons terminal "terminal|Start the new shell" "close|Close"
+    elif [[ " $a_skip " == *" ghostty "* ]]; then ui_buttons close "close|Close"
+    else ui_buttons terminal "terminal|Open Ghostty" "close|Close"; fi
     [[ "$UI_ANSWER" == [123] ]] || break
     i=$((UI_ANSWER - 1))
     [[ -z "${pages[i]:-}" ]] || open "${pages[i]}" 2>/dev/null || true
@@ -1072,10 +1116,12 @@ already_set_up() {
     problem=repair
   fi
   ui_list "$problem" "done|Done|nothing to do" "update|Update|look for a newer release now" \
-    "answers|Answers|change work or personal, sign-ins, look or updates" "repair|Repair|check everything and fix what is broken"
+    "answers|Answers|change work or personal, sign-ins, look or updates" "apps|Apps and tools|choose what this $noun has" \
+    "repair|Repair|check everything and fix what is broken"
   case "$UI_ANSWER" in
     done) return 1 ;;
     update) ui_close; exec "$destination/dotfiles/.bin/supernova-update" --now ;;
+    apps) ask_apps ;;
     repair) ui_close; exec "$destination/setup.sh" --fix ;;
   esac
   review Apply "Your answers" ""

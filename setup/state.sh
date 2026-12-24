@@ -772,6 +772,7 @@ check_atuin_history() {
   local history_file="$HOME/.zsh_history"
   local data_dir
 
+  ! setup_is_skipped atuin || return 0
   setup_state_check "Atuin history import"
   data_dir="$(setup_atuin_data_dir "$CONFIG_WORK_ENV" "$CONFIG_JOB")"
   if [[ ! -s "$history_file" ]]; then
@@ -827,7 +828,7 @@ check_macos_apps() {
       setup_state_fail "Homebrew cask $app is not installed"
     fi
   done < <(setup_macos_apps "$CONFIG_WORK_ENV")
-  if grep -Fxq rectangle <<<"$installed"; then
+  if ! setup_is_skipped rectangle && grep -Fxq rectangle <<<"$installed"; then
     check_rectangle_settings
   fi
 }

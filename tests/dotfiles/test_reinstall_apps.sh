@@ -133,6 +133,21 @@ git -C "$tmp" -c user.name=test -c user.email=test@example.com commit -qm "fix: 
 "$run" >/dev/null
 assert_equals "$("$tmp/.githooks/post-merge" 2>&1)" ""
 
+# An app that this Mac does without is only built when asked for by name. Once it is
+# wanted again it is installed again, as the user can have removed it.
+unset SETUP_SKIP
+git -C "$tmp" config supernova.skip "alpha other"
+assert_equals "$("$run" --list | cut -f1)" $'beta\ngamma'
+[[ -e "$tmp/.local/app-builds/alpha" ]] || fail_test "--list dropped the record of an app"
+assert_equals "$("$run" --stale)" "All 2 apps match their source"
+assert_equals "$("$run" --list alpha | cut -f1)" alpha
+git -C "$tmp" config supernova.skip "alpha beta gamma"
+assert_equals "$("$run")" "Every app is left out on this Mac"
+git -C "$tmp" config --unset supernova.skip
+: >"$CALLS"
+"$run" --stale >/dev/null
+assert_equals "$(sort "$CALLS")" $'alpha --install\nbeta-app --install\ngamma --install'
+
 # Hardware Planner was dropped: --stale removes a copy this command installed,
 # keeps its data, and leaves any other copy alone.
 cp "$root/apps/lib/quit-app.sh" "$tmp/apps/lib/"

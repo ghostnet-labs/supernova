@@ -8,7 +8,7 @@ root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
 source "$root/tests/lib/assert.sh"
 tmp="$(cd -- "$(mktemp -d)" && pwd -P)"
 trap 'rm -rf -- "$tmp"' EXIT
-unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_PREFIX XDG_DATA_HOME
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_PREFIX XDG_DATA_HOME SETUP_SKIP
 export HOME="$tmp/home" CALLS="$tmp/calls" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@localhost GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@localhost
 export SETUP_BREW_BIN="$tmp/bin/brew" PATH="$tmp/bin:$PATH"
@@ -90,6 +90,12 @@ update_tools
 assert_equals "$output" $'problem\tbat could not be updated to 3.0'
 rm "$HOME/pinned" "$HOME/stuck"
 
+# One that this computer does without is left as it is.
+git -C "$repo" config supernova.skip "fzf bat"
+update_tools
+assert_equals "$output$(calls)" ''
+git -C "$repo" config --unset supernova.skip
+
 # Setup repairs what an update of a tool leaves broken, or says what is.
 printf '%s\n' '#!/bin/sh' '[ "$1" != --fix ] || rm -f "$HOME/failure"' \
   'grep -q "fzf 3.0" "$HOME/installed" && [ -e "$HOME/breaks" ] && echo "   fzf is broken" >"$HOME/failure"' \
@@ -108,6 +114,10 @@ printf '{"one": {"commit": "%s"}, "absent": {"commit": "1"}}\n' "$(git -C "$plug
 update_tools
 assert_equals "$output" ''
 git -C "$plugin" commit -q --allow-empty -m other
+git -C "$repo" config supernova.skip neovim
+update_tools
+assert_equals "$output$(calls)" ''
+git -C "$repo" config --unset supernova.skip
 update_tools
 assert_equals "$output" $'updated\tNeovim\'s plugins\t'
 

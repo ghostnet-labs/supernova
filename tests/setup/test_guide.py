@@ -67,11 +67,12 @@ STANDINS = {
 CHECKOUT = {
     "setup.sh": """
         say() { printf '%s\\t%s\\t%s\\n' "$1" "$2" "$3" >>"$SETUP_PROGRESS_FILE"; }
-        echo "setup.sh $*, skip:$SETUP_SKIP" >>"$FAKE/calls"
+        skip="$(git -C "$(dirname "$0")" config --local supernova.skip)"
+        echo "setup.sh $*, skip:$skip" >>"$FAKE/calls"
         case "$1" in --check) cat "$FAKE/check" 2>/dev/null || echo '[SUMMARY] 0 failure(s), 0 warning(s)'; exit ;; esac
         say begin homebrew; sleep 0.2
         say begin commands; say want commands "atuin neovim"
-        if [ -e "$FAKE/broken" ] && [ "$SETUP_SKIP" != " neovim" ]; then
+        if [ -e "$FAKE/broken" ] && [ "$skip" != neovim ]; then
           echo "curl: (6) Could not resolve host: ghcr.io" >>"$SETUP_LOG_FILE"
           say fail "neovim installation failed or is unavailable" "Error: neovim: curl: (6) Could not resolve host"; exit 1
         fi
@@ -372,23 +373,83 @@ class GuideTest(unittest.TestCase):
         t.wait("✗  neovim")
         (self.fake / "check").write_text("✗  Dependencies — 1 failure(s)\n   command tmux is missing\n")
         t.press(RIGHT, ENTER)
-        self.assertIn("Left out: neovim", t.wait("This Mac is ready"))
+        self.assertIn("Left out: neovim\n", t.wait("This Mac is ready"))
         self.assertIn("command tmux is missing", t.screen)
         self.assertIn("25 commands", t.screen)
         t.press(RIGHT, ENTER)
         self.assertEqual(t.end()[0], 0)
-        self.assertIn("skip: neovim", self.calls())
+        self.assertIn("skip:neovim", self.calls())
+        self.assertEqual(self.left_out(), "neovim")
 
-    def test_already_set_up(self) -> None:
+    def left_out(self) -> str:
+        """What the checkout remembers that this computer does without."""
+        command = ["git", "config", "--local", "supernova.skip"]
+        return subprocess.run(command, cwd=self.home / "dev/supernova", capture_output=True, text=True).stdout.strip()
+
+    def set_up(self) -> Path:
         checkout = self.home / "dev/supernova"
         checkout.parent.mkdir()
         git("clone", "-q", self.tmp / "github/acme-labs/supernova.git", checkout, cwd=self.tmp)
         shutil.copytree(self.download / "setup", checkout / "setup", dirs_exist_ok=True)
+        shutil.copytree(self.download / "apps", checkout / "apps")
         (checkout / ".local/update").mkdir(parents=True)
         (checkout / ".local/.env.zsh").write_text("WORK_ENV=false\n")
         (checkout / ".local/update/last").write_text(f"mac\tok\tv1.0.0\t{time.strftime('%Y-%m-%d')} 05:00\tNothing newer\n")
         (self.fake / "password").touch()
         (self.fake / "apple-tools").touch()
+        return checkout
+
+    def test_apps_and_tools(self) -> None:
+        self.set_up()
+        t = self.start("apps", SETUP_BREW_BIN="/usr/bin/true")
+        t.wait("nothing to do")
+        t.press(DOWN, DOWN, DOWN, ENTER)
+        t.wait("Space to change")
+        self.assertRegex(t.screen, "✓ ChatGPT +app")
+        self.assertRegex(t.screen, "✓ Awake +supernova app")
+        self.assertIn("already here stays", " ".join(t.screen.split()))
+        t.press(" ")
+        self.assertRegex(t.wait("· ChatGPT"), "✓ Ghostty")
+        t.press(UP, " ")
+        self.assertNotIn("ChatGPT", t.wait("· ruff"), "a long list doesn't fit on the screen")
+        self.assertNotIn("jq", t.screen, "setup itself needs this one")
+        t.press(" ", UP, " ")
+        t.wait("· zsh-syntax-highlighting")
+        self.assertIn("✓ ruff", t.screen)
+        t.press(*[DOWN] * 10, " ")
+        t.wait("· Awake")
+        t.press(ENTER)
+        self.assertRegex(t.wait("Your answers"), "Left out +ChatGPT, Awake, zsh-syntax-highlighting")
+        t.press(RIGHT, RIGHT, ENTER)
+        self.assertNotIn("ChatGPT", t.wait("Everything you get"))
+        t.press(ENTER)
+        t.wait("Your answers")
+        t.press(ENTER)
+        self.assertIn("Left out: ChatGPT, Awake, zsh-syntax-highlighting\n", t.wait("This Mac is ready"))
+        self.assertNotIn("Sign in to ChatGPT", t.screen)
+        t.press(RIGHT, ENTER)
+        self.assertEqual(t.end()[0], 0)
+        self.assertEqual(self.left_out(), "chatgpt awake zsh-syntax-highlighting")
+        # The choice is still there the next time, and choosing one again installs it.
+        t = self.start("apps-again", SETUP_BREW_BIN="/usr/bin/true")
+        t.wait("nothing to do")
+        t.press(DOWN, DOWN, ENTER)
+        self.assertIn("Left out", t.wait("Your answers"))
+        t.press(RIGHT, ENTER)
+        t.wait("Change an answer")
+        t.press(DOWN, DOWN, DOWN, DOWN, DOWN, ENTER)
+        t.wait("· ChatGPT")
+        t.press(" ", ENTER)
+        self.assertRegex(t.wait("Your answers"), "Left out +Awake, zsh-syntax-highlighting")
+        t.press(ENTER)
+        t.wait("This Mac is ready")
+        t.press(RIGHT, ENTER)
+        self.assertEqual(t.end()[0], 0)
+        self.assertEqual(self.left_out(), "awake zsh-syntax-highlighting")
+        self.assertIn("--fix --unattended --personal, skip:awake zsh-syntax-highlighting", self.calls())
+
+    def test_already_set_up(self) -> None:
+        checkout = self.set_up()
         t = self.start("again")
         self.assertIn("Everything works. Last updated today at 5:00.", t.wait("nothing to do"))
         t.press(ENTER)

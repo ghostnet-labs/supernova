@@ -378,6 +378,8 @@ rectangle_takeover_output="$(run_rectangle_install com.knollsoft.Rectangle)"
 assert_contains "$rectangle_takeover_output" "command: brew_fixture install --cask --force rectangle"
 assert_contains "$rectangle_takeover_output" "pass: rectangle replaced with the Homebrew-managed app"
 
+assert_not_contains "$(SETUP_SKIP=rectangle run_rectangle_install com.knollsoft.Rectangle)" "command:"
+
 rectangle_refusal_status=0
 rectangle_refusal_output="$(run_rectangle_install com.example.Impostor)" || rectangle_refusal_status=$?
 [[ "$rectangle_refusal_status" -eq 1 ]] || fail_test "unexpected Rectangle identity returned $rectangle_refusal_status"
@@ -448,6 +450,8 @@ assert_contains "$rectangle_configure_output" "defaults: write com.knollsoft.Rec
 # macOS can't find a just-installed app by its name yet.
 assert_contains "$rectangle_configure_output" "open: /Applications/Rectangle.app"
 assert_contains "$rectangle_configure_output" "allow it under Accessibility"
+
+assert_equals "$(SETUP_SKIP=rectangle run_rectangle_configure macos false 0 0)" ""
 
 rectangle_running_output="$(run_rectangle_configure macos true 0 0)"
 assert_contains "$rectangle_running_output" "Restart Rectangle to use its new settings"
