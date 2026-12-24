@@ -94,7 +94,7 @@ jobs:
       - name: Install fzf, Atuin, gitleaks and Starship
         env:
           FZF_VERSION: 0.74.4
-          ATUIN_VERSION: 18.23.0
+          ATUIN_VERSION: 18.29.0
           GITLEAKS_VERSION: 8.30.1
           STARSHIP_VERSION: 1.28.1
         run: |
