@@ -18,6 +18,12 @@ run_update 0
 assert_contains "$output" 'Waiting for your work: supernova has uncommitted changes (setup.sh)'
 assert_equals "$(version "$machine")" v0.1.0
 assert_not_contains "$(cat "$CALLS")" 'osascript'
+# An undo that refuses changes nothing, so it isn't reported as a failed update.
+status=0
+output="$(/bin/bash "$updater" --undo </dev/null 2>&1)" || status=$?
+assert_equals "$status" 1
+assert_contains "$output" 'supernova has work of your own in it'
+assert_not_contains "$output" 'stopped early'
 git -C "$machine" checkout -q -- setup.sh
 git -C "$machine" checkout -q -b topic
 run_update 0
