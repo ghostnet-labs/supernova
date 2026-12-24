@@ -39,8 +39,6 @@ final class AwakeDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         center.addObserver(self, selector: #selector(displayWake), name: NSWorkspace.screensDidWakeNotification, object: nil)
         center.addObserver(self, selector: #selector(sessionResigned), name: NSWorkspace.sessionDidResignActiveNotification, object: nil)
         center.addObserver(self, selector: #selector(sessionActivated), name: NSWorkspace.sessionDidBecomeActiveNotification, object: nil)
-        timer = Timer.scheduledTimer(timeInterval: 5, target: self, selector: #selector(tick), userInfo: nil, repeats: true)
-        RunLoop.main.add(timer!, forMode: .common)
         updatePower()
         updateJiggleActivity()
         let installedPaths = ["/Applications/Awake.app", NSHomeDirectory() + "/Applications/Awake.app"]
@@ -137,12 +135,18 @@ final class AwakeDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if jiggle && !canPostEvents { _ = CGRequestPostEventAccess() }
         updateJiggleActivity()
     }
-    // Without this, App Nap throttles the background timer that drives the jiggle.
+    // The timer runs only while Mouse Jiggle is on. Without the activity, App Nap throttles it in the background.
     private func updateJiggleActivity() {
         if jiggle, jiggleActivity == nil {
+            let timer = Timer(timeInterval: 5, target: self, selector: #selector(tick), userInfo: nil, repeats: true)
+            timer.tolerance = 1
+            RunLoop.main.add(timer, forMode: .common)
+            self.timer = timer
             jiggleActivity = ProcessInfo.processInfo.beginActivity(
                 options: .userInitiatedAllowingIdleSystemSleep, reason: "Awake: Mouse Jiggle")
         } else if !jiggle, let activity = jiggleActivity {
+            timer?.invalidate()
+            timer = nil
             ProcessInfo.processInfo.endActivity(activity)
             jiggleActivity = nil
         }
