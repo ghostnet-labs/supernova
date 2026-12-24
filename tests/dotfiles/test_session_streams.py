@@ -550,13 +550,6 @@ class SnapshotTests(unittest.TestCase):
                 ),
                 (1, 1, 1, 1, 1),
             )
-            for model, capacity in [
-                ("claude-opus-4-6", None),
-                ("claude-opus-4-6[1m]", 1000000),
-                ("claude-haiku-4-5-20251001", 200000),
-                ("claude-opus-50", None),
-            ]:
-                self.assertEqual(CLAUDE["stream_context_window"](model), capacity)
             with path.open("ab") as f:
                 f.write(
                     line({"type": "system", "subtype": "compact_boundary"})

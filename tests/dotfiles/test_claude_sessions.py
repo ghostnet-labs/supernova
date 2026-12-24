@@ -101,10 +101,10 @@ class ClaudeSessionsTests(unittest.TestCase):
             summary = SCAN_TRANSCRIPT(claude.project / f"{ROOT_ID}.jsonl")
         self.assertEqual(summary["context"], 100)  # the last response read 100 cached tokens
         windows = {model: CONTEXT_WINDOW(model) for model in (
-            "claude-opus-5-5", "claude-sonnet-4-6", "claude-fable-5-1", "claude-opus-4-5-20251101",
+            "claude-opus-5-6", "claude-sonnet-4-6", "claude-fable-5-2", "claude-opus-4-5-20251101",
             "claude-sonnet-4-5-20250929[1m]", "claude-haiku-4-5", "", "gpt-6")}
         self.assertEqual(windows, {
-            "claude-opus-5-5": 1_000_000, "claude-sonnet-4-6": 1_000_000, "claude-fable-5-1": 1_000_000,
+            "claude-opus-5-6": 1_000_000, "claude-sonnet-4-6": 1_000_000, "claude-fable-5-2": 1_000_000,
             "claude-opus-4-5-20251101": 200_000, "claude-sonnet-4-5-20250929[1m]": 1_000_000,
             "claude-haiku-4-5": 200_000, "": None, "gpt-6": None})
 
