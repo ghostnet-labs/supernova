@@ -26,12 +26,9 @@ grep -q 'Clear search' "$src"
 grep -q 'struct BranchRecord' "$src"
 grep -q '@AppStorage("collapsedRepositories")' "$src"
 grep -q 'FocusReleaser.install()' "$root/apps/agent-workspace/Main.swift"
-grep -q 'List(selection: $model.selection)' "$src"
 grep -q 'struct ActionBar: View' "$src"
 grep -q 'struct SelectionActions' "$src"
-grep -q 'ClickToDeselect.install()' "$root/apps/agent-workspace/Main.swift"
 grep -q 'struct RefreshControl' "$src"
-grep -q 'struct SoftSelection' "$src"
 grep -q '@AppStorage("pinnedRepositories")' "$src"
 grep -q 'static func webBase' "$src"
 grep -q 'liveAgentTimeout' "$src"
@@ -41,8 +38,8 @@ grep -q -- '--quit-after-last-window-closed=true' "$src"
 grep -q -- '--initial-command=' "$src"
 # --command= would rerun the agent in every later window and tab of that Ghostty instance.
 if grep -q -- '"--command=' "$src"; then echo 'FAIL: Ghostty must use --initial-command=, not --command=' >&2; exit 1; fi
-# Actions live in the shared action bar; the only contextMenu is the empty one that gives double-click to open.
-if grep -qE '\.contextMenu \{|"-e"' "$src"; then echo 'FAIL: actions belong in the action bar and Ghostty must not use -e' >&2; exit 1; fi
+# Actions live in the shared action bar.
+if grep -qE '\.contextMenu|"-e"' "$src"; then echo 'FAIL: actions belong in the action bar and Ghostty must not use -e' >&2; exit 1; fi
 if [[ "$(uname -s)" == Darwin ]]; then
   tmp="$(mktemp -d "${TMPDIR:-/tmp}/worktree-test.XXXXXX")"
   trap 'rm -rf -- "$tmp"' EXIT
