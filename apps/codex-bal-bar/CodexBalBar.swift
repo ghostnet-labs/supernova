@@ -392,7 +392,7 @@ struct ClaudeUsage: Codable {
     let scannedAt: Date
 }
 
-// Only one scan runs at a time (BalanceModel.isRefreshingClaude).
+// Only one scan runs at a time (BalanceModel.isScanningClaude).
 final class ClaudeUsageLog: @unchecked Sendable {
     struct Response: Codable {
         let day: String
@@ -681,6 +681,7 @@ final class BalanceModel: ObservableObject {
     @Published private(set) var claudeUsage: ClaudeUsage?
     @Published private(set) var claudeError: String?
     @Published private(set) var isRefreshingClaude = false
+    @Published private(set) var isScanningClaude = false
     private let claudeLog = ClaudeUsageLog()
     private var timer: Timer?
     private var wakeObserver: NSObjectProtocol?
@@ -722,6 +723,7 @@ final class BalanceModel: ObservableObject {
     }
 
     func refreshIfStale() {
+        scanClaude(age: 60)
         if let snapshot, Date().timeIntervalSince(snapshot.fetchedAt) < 60 { return }
         refresh()
     }
@@ -730,23 +732,34 @@ final class BalanceModel: ObservableObject {
     private func refreshClaude() {
         guard !isRefreshingClaude else { return }
         isRefreshingClaude = true
-        let log = claudeLog
         Task {
-            let scan = Task.detached(priority: .utility) { log.scan() }
             do {
                 claudeAccount = try await ClaudeAccountClient.fetch()
                 claudeError = nil
             } catch {
                 claudeError = error.localizedDescription
             }
-            claudeUsage = await scan.value
             isRefreshingClaude = false
             save()
         }
     }
 
-    func refresh() {
+    // Listing thousands of transcripts takes a quarter of a second of CPU, and only the panel shows the result, so
+    // opening it scans. The hourly scans save each day's count before Claude Code deletes its transcripts.
+    private func scanClaude(age: TimeInterval) {
+        guard !isScanningClaude, claudeUsage.map({ Date().timeIntervalSince($0.scannedAt) >= age }) ?? true else { return }
+        isScanningClaude = true
+        let log = claudeLog
+        Task {
+            claudeUsage = await Task.detached(priority: .utility) { log.scan() }.value
+            isScanningClaude = false
+            save()
+        }
+    }
+
+    func refresh(scanAge: TimeInterval = 3_600) {
         refreshClaude()
+        scanClaude(age: scanAge)
         guard !isRefreshing else { return }
         isRefreshing = true
         Task {
@@ -992,7 +1005,7 @@ struct BalancePanel: View {
             if shown.isRefreshing {
                 ProgressView().controlSize(.small)
             } else {
-                Button { model.refresh() } label: { Image(systemName: "arrow.clockwise") }
+                Button { model.refresh(scanAge: 0) } label: { Image(systemName: "arrow.clockwise") }
                     .buttonStyle(.borderless)
                     .help("Refresh now")
                     .accessibilityLabel("Refresh")
@@ -1005,7 +1018,7 @@ struct BalancePanel: View {
     private var shown: (snapshot: BalanceSnapshot?, error: String?, isRefreshing: Bool) {
         switch service {
         case .codex: return (model.snapshot, model.errorMessage, model.isRefreshing)
-        case .claude: return (model.claudeSnapshot, model.claudeError, model.isRefreshingClaude)
+        case .claude: return (model.claudeSnapshot, model.claudeError, model.isRefreshingClaude || model.isScanningClaude)
         }
     }
 
