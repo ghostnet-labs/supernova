@@ -131,8 +131,7 @@ mac_rehearse() {
   rm stopped
 }
 
-# A personal Mac, without a sign-in, a name for commits or nightly updates. Releases
-# up to v0.2.3 have no guided setup, only questions.
+# A personal Mac, without a sign-in, a name for commits or nightly updates.
 mac_bootstrap() {
   expect -c '
     set timeout 60
@@ -144,26 +143,16 @@ mac_bootstrap() {
     }
     set down "\033\[B"
     spawn -noecho /bin/bash bootstrap.sh
-    expect {
-      -ex "set up this Mac" {
-        send "\r"
-        answer "What is this Mac for?" "\r"
-        answer "Skip for now" "$down\r"
-        answer "Your commits" "$down\r"
-        answer "How should this Mac look?" "\r"
-        answer "Keep this Mac up to date?" "$down\r"
-        answer "Ready to install" "\r"
-        set timeout 1800
-        answer "This Mac is ready" "\033\[C\r"
-        expect eof
-      }
-      -ex {[2] Work: } { set timeout 1800; send "1\r"; exp_continue }
-      -ex {managed repairs? [y/N] } { send "y\r"; exp_continue }
-      -re {\[y/N\] $} { send "\r"; exp_continue }
-      -re {for your [^\n]*: $} { send "\r"; exp_continue }
-      timeout { puts "\nbootstrap asked something new, or took over 30 minutes"; exit 1 }
-      eof
-    }
+    answer "set up this Mac" "\r"
+    answer "What is this Mac for?" "\r"
+    answer "Skip for now" "$down\r"
+    answer "Your commits" "$down\r"
+    answer "How should this Mac look?" "\r"
+    answer "Keep this Mac up to date?" "$down\r"
+    answer "Ready to install" "\r"
+    set timeout 1800
+    answer "This Mac is ready" "\033\[C\r"
+    expect eof
     exit [lindex [wait] 3]'
 }
 
