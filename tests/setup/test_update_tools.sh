@@ -36,7 +36,7 @@ printf '%s\n' '#!/bin/sh' 'sed "s/^/n/" "$HOME/files" 2>/dev/null' >"$tmp/bin/ls
 printf '%s\n' '#!/bin/sh' 'cat "$HOME/$(basename "${2%.app/Contents/Info}").version" 2>/dev/null' >"$tmp/bin/defaults"
 for stub in pkill open; do printf '#!/bin/sh\necho "%s $*" >>"$CALLS"\n' "$stub" >"$tmp/bin/$stub"; done
 printf '%s\n' '#!/bin/sh' 'echo nvim "$@" >>"$CALLS"' \
-  'git -C "$HOME/.local/share/nvim/lazy/one" checkout -q new' >"$tmp/bin/nvim"
+  'git -C "$HOME/.local/share/nvim/lazy/one" checkout -q new' 'echo "{}" >"$LOCK"' >"$tmp/bin/nvim"
 chmod +x "$tmp/bin/"*
 
 repo="$tmp/supernova"
@@ -105,12 +105,13 @@ touch "$HOME/breaks"
 update_tools
 assert_equals "$output" $'updated\tfzf\t3.0\nupdated\tbat\t3.0\nproblem\tsince the tools were updated: fzf is broken'
 
-# The plugins of Neovim follow its lock file.
+# The plugins of Neovim follow its lock file, which Neovim itself writes again.
+export LOCK="$repo/dotfiles/nvim/lazy-lock.json"
 plugin="$HOME/.local/share/nvim/lazy/one"
 git init -q "$plugin"
 git -C "$plugin" commit -q --allow-empty -m new
 git -C "$plugin" tag new
-printf '{"one": {"commit": "%s"}, "absent": {"commit": "1"}}\n' "$(git -C "$plugin" rev-parse new)" >"$repo/dotfiles/nvim/lazy-lock.json"
+printf '{"one": {"commit": "%s"}, "absent": {"commit": "1"}}\n' "$(git -C "$plugin" rev-parse new)" >"$LOCK"
 update_tools
 assert_equals "$output" ''
 git -C "$plugin" commit -q --allow-empty -m other
@@ -118,8 +119,10 @@ git -C "$repo" config supernova.skip neovim
 update_tools
 assert_equals "$output$(calls)" ''
 git -C "$repo" config --unset supernova.skip
+lock="$(<"$LOCK")"
 update_tools
 assert_equals "$output" $'updated\tNeovim\'s plugins\t'
+assert_equals "$(<"$LOCK")" "$lock"
 
 # Old versions go once nothing uses them.
 echo 'fzf 2.0 3.0' >"$HOME/multiple"

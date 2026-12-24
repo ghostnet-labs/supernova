@@ -26,8 +26,10 @@ Description:
 
   It never moves a checkout backwards, and leaves one alone that has uncommitted
   changes, is on another branch, or has commits of its own. That counts as a
-  failure once a newer version has waited three days. Codex and Claude settings
-  changed on this machine stay, unless the release changes those files.
+  failure once a newer version has waited three days. Codex and Claude
+  settings changed on this machine stay, unless the release changes those files.
+  A file that an app rewrites by itself (btop.conf) is put back, after a copy to
+  ~/.dotfiles-backup.
 
 Options:
   --status      Show this machine'\''s last update, or every machine'\''s with a
@@ -72,6 +74,9 @@ readonly label="local.supernova-update"
 readonly agent_plist="$HOME/Library/LaunchAgents/$label.plist"
 readonly units_dir="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
 readonly env_file="${SETUP_LOCAL_ENV_FILE:-$repo_dir/.local/.env.zsh}"
+# Files that an app rewrites without being asked, so that a change in one is nobody's
+# work. btop writes all of its settings when it quits, unless they say not to.
+readonly app_files=(dotfiles/btop/btop.conf)
 source "$repo_dir/setup/status_output.sh"
 source "$repo_dir/setup/nightly_job.sh"
 
@@ -87,6 +92,8 @@ readonly machine
 dirs=() targets=()
 # What went wrong, and which work in progress kept a checkout from a newer version.
 problems=() waiting=()
+# The app_files that were put back.
+rewritten=()
 # The tools that were updated, and those that wait until they are closed.
 tools=() open=()
 rebuild_apps=false
@@ -122,12 +129,29 @@ is_undone() {
     [[ "$(git -C "$repo_dir" rev-parse "$1^{commit}")" == "$(git -C "$repo_dir" rev-parse "$(<"$undone")^{commit}")" ]]
 }
 
+# The first change in checkout $1 that isn't an app's.
+work_in() {
+  git -C "$1" status --porcelain --untracked-files=no |
+    { grep -vxF "$(printf ' M %s\n' "${app_files[@]}")" || true; } | head -n 1
+}
+
+# Put back what apps rewrote in checkout $1, after keeping a copy of it.
+put_back() {
+  local file copy
+  for file in "${app_files[@]}"; do
+    ! git -C "$1" diff --quiet -- "$file" || continue
+    copy="$HOME/.dotfiles-backup/${file#dotfiles/}.$(date +%Y%m%d%H%M%S)"
+    mkdir -p -- "${copy%/*}" && cp -p -- "$1/$file" "$copy" && git -C "$1" checkout -q -- "$file" || return 1
+    rewritten+=("An app had rewritten ${file##*/}; its version is in ~/${copy#"$HOME"/}")
+  done
+}
+
 # Queue a checkout that has a newer version, or note in waiting that work in
 # progress holds it up. Fails for one whose files aren't a clean main.
 plan_checkout() {
   local dir="$1" name="${1##*/}" branch changed target busy=""
   branch="$(git -C "$dir" branch --show-current)"
-  changed="$(git -C "$dir" status --porcelain --untracked-files=no | head -n 1)"
+  changed="$(work_in "$dir")"
   if [[ "$branch" != main ]]; then
     busy="$name is on ${branch:-no branch}, not main"
   elif [[ -n "$changed" ]]; then
@@ -143,6 +167,7 @@ plan_checkout() {
   if ! git -C "$dir" merge-base --is-ancestor "$target" HEAD; then
     [[ -n "$busy" ]] || git -C "$dir" merge-base --is-ancestor HEAD "$target" ||
       busy="$name has commits that are not in $target"
+    [[ -n "$busy" ]] || put_back "$dir" || busy="$name has a file from an app that could not be put back"
     if [[ -n "$busy" ]]; then waiting+=("$busy"); else dirs+=("$dir") targets+=("$target"); fi
   fi
   [[ -z "$busy" ]]
@@ -175,6 +200,7 @@ unchanged_settings() {
 report() {
   local result="$1" message="$2" remote line
   reported=true
+  ((${#rewritten[@]} == 0)) || message+=". $(join "${rewritten[@]}")"
   line="$(printf '%s\t%s\t%s\t%s\t%s' "$machine" "$result" "$(version_of "$repo_dir")" "$(date '+%Y-%m-%d %H:%M')" "$message")"
   printf '%s\n' "$line" >"$state_dir/last"
   if [[ "$result" == ok ]]; then setup_status_pass "$message"; else setup_status_fail "$message"; fi
@@ -279,7 +305,7 @@ undo() {
   local tag old="" name="${repo_dir##*/}" from
   from="$(version_of "$repo_dir")"
   if [[ "$(git -C "$repo_dir" branch --show-current)" != main ]] ||
-    [[ -n "$(git -C "$repo_dir" status --porcelain --untracked-files=no)" ]] ||
+    [[ -n "$(work_in "$repo_dir")" ]] ||
     ! git -C "$repo_dir" merge-base --is-ancestor HEAD origin/main; then
     setup_status_fail "$name has work of your own in it. Commit it to a branch, and go back to main first"
     return 1
@@ -292,6 +318,7 @@ undo() {
   [[ -n "$old" ]] || { setup_status_fail "There is no release before $from"; return 1; }
   # After a second undo, the first one is still the newest release to leave out.
   [[ -e "$undone" ]] || printf '%s\n' "$from" >"$undone"
+  put_back "$repo_dir"
   git -C "$repo_dir" reset -q --keep "$old"
   if [[ -t 0 && -t 1 ]]; then "$repo_dir/setup.sh" --fix || true; else "$repo_dir/setup.sh" --fix --unattended || true; fi
   rebuild_apps=true
@@ -348,7 +375,7 @@ show_status() {
     elif [[ "$seen" == *"days ago" ]] && ((${seen%% *} > 2)); then setup_status_warning "$row"
     else setup_status_pass "$row"; fi
     case "$result:$message" in
-      *"Waiting for"* | *", with "* | *"once you close"*) setup_status_detail "$message" ;;
+      *"Waiting for"* | *", with "* | *"once you close"* | *"An app had rewritten"*) setup_status_detail "$message" ;;
       ok:"Nothing newer" | ok:"Updated to"*) ;;
       *) setup_status_detail "$message" ;;
     esac

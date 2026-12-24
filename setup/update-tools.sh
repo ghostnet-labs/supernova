@@ -139,12 +139,15 @@ update_packages() {
 # Neovim installs its plugins at the versions in lazy-lock.json, but doesn't follow
 # that file later.
 update_plugins() {
-  local lock="$repo_dir/dotfiles/nvim/lazy-lock.json" name commit
+  local lock="$repo_dir/dotfiles/nvim/lazy-lock.json" name commit before
   [[ -d "$plugins" ]] && ! setup_is_skipped neovim || return 0
   while read -r name commit; do
     [[ -d "$plugins/$name" ]] || continue
     [[ "$(git -C "$plugins/$name" rev-parse HEAD)" != "$commit" ]] || continue
+    before="$(<"$lock")"
     nvim --headless '+Lazy! restore' +qa </dev/null
+    # Neovim writes what it has now to that file, and a changed file holds up updates.
+    [[ "$(<"$lock")" == "$before" ]] || printf '%s\n' "$before" >"$lock"
     if [[ "$(git -C "$plugins/$name" rev-parse HEAD)" == "$commit" ]]; then tell updated "Neovim's plugins" ""
     else tell problem "Neovim's plugin $name could not be updated"; fi
     return

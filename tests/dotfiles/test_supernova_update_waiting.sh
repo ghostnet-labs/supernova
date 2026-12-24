@@ -9,6 +9,9 @@ source "$root/tests/lib/update_machine.sh"
 
 # Work in progress is never touched. It is reported as a failure only when it has
 # been there for three days, and an unreachable origin right away.
+btop=dotfiles/btop/btop.conf
+mkdir -p "$origin/${btop%/*}"
+echo one >"$origin/$btop"
 release "$origin" v0.2.0
 echo mine >>"$machine/setup.sh"
 run_update 0
@@ -64,5 +67,37 @@ assert_contains "$output" 'Updated to supernova v0.3.0. Waiting for your work: o
 assert_contains "$(/bin/bash "$updater")" 'Waiting for your work'
 [[ "$macos" == false ]] || grep -qx 'reinstall-apps --stale WORK_ROOT=' "$CALLS" || fail_test "the overlay's apps were rebuilt"
 git -C "$tmp/dev/overlay" checkout -q -- tool
+
+# What an app rewrote by itself stays until there is a newer release, or while there
+# is other work. Then it is put back, and the app's version is kept.
+echo app >"$machine/$btop"
+run_update 0
+assert_not_contains "$output" 'supernova has'
+assert_equals "$(cat "$machine/$btop")" app
+echo two >"$origin/$btop"
+release "$origin" v0.4.0
+echo mine >>"$machine/setup.sh"
+run_update 0
+assert_contains "$output" 'Waiting for your work: supernova has uncommitted changes (setup.sh)'
+assert_equals "$(version "$machine")$(cat "$machine/$btop")" v0.3.0app
+[[ ! -e "$HOME/.dotfiles-backup" ]] || fail_test 'a file was backed up while other work waits'
+git -C "$machine" checkout -q -- setup.sh
+run_update 0
+assert_contains "$output" 'Updated to supernova v0.4.0'
+assert_contains "$output" 'An app had rewritten btop.conf; its version is in ~/.dotfiles-backup/btop'
+assert_contains "$(/bin/bash "$updater")" 'An app had rewritten btop.conf'
+assert_equals "$(version "$machine")$(cat "$machine/$btop")" v0.4.0two
+assert_equals "$(cat "$HOME/.dotfiles-backup/btop/btop.conf."*)" app
+rm -r "$HOME/.dotfiles-backup"
+echo again >"$machine/$btop"
+output="$(/bin/bash "$updater" --undo </dev/null 2>&1)" || fail_test "it was not undone: $output"
+assert_equals "$(version "$machine")$(cat "$machine/$btop")" v0.3.0one
+assert_equals "$(cat "$HOME/.dotfiles-backup/btop/btop.conf."*)" again
+# A change that was staged is somebody's work.
+echo mine >"$machine/$btop"
+git -C "$machine" add "$btop"
+release "$origin" v0.5.0
+run_update 0
+assert_contains "$output" "supernova has uncommitted changes ($btop)"
 
 printf 'PASS: Updates wait for work\n'
