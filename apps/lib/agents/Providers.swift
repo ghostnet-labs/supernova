@@ -1,3 +1,4 @@
+import CoreServices
 import Foundation
 
 enum ProviderHealth: String { case ok, unavailable, error, loading }
@@ -140,6 +141,40 @@ extension SessionSource {
     }
 }
 
+/// Calls back on `queue` within a second of a change inside any of the folders, until `stop`.
+final class FolderWatch {
+    private let onChange: () -> Void
+    private var stream: FSEventStreamRef?
+
+    init(_ folders: [URL], queue: DispatchQueue, onChange: @escaping () -> Void) {
+        self.onChange = onChange
+        // The stream holds the watch until it's released, so a late event never finds it gone.
+        var context = FSEventStreamContext(version: 0, info: Unmanaged.passRetained(self).toOpaque(), retain: nil,
+                                           release: { Unmanaged<FolderWatch>.fromOpaque($0!).release() }, copyDescription: nil)
+        stream = FSEventStreamCreate(nil, { _, info, _, _, _, _ in Unmanaged<FolderWatch>.fromOpaque(info!).takeUnretainedValue().onChange() },
+                                     &context, folders.map(Self.realPath) as CFArray,
+                                     FSEventStreamEventId(kFSEventStreamEventIdSinceNow), 1, FSEventStreamCreateFlags(kFSEventStreamCreateFlagNone))
+        guard let stream else { return }
+        FSEventStreamSetDispatchQueue(stream, queue)
+        FSEventStreamStart(stream)
+    }
+
+    /// Changes are reported by real path, also in a folder that doesn't exist yet. Foundation leaves out /private.
+    private static func realPath(_ folder: URL) -> String {
+        guard let path = realpath(folder.path, nil) else {
+            return folder.path == "/" ? "/" : realPath(folder.deletingLastPathComponent()) + "/" + folder.lastPathComponent
+        }
+        defer { free(path) }
+        return String(cString: path)
+    }
+
+    func stop() {
+        guard let stream else { return }
+        FSEventStreamStop(stream); FSEventStreamInvalidate(stream); FSEventStreamRelease(stream)
+        self.stream = nil
+    }
+}
+
 /// One owned, persistent child per provider. All transport state lives on this queue.
 final class ProviderClient: @unchecked Sendable {
     private let source: SessionSource
@@ -151,7 +186,13 @@ final class ProviderClient: @unchecked Sendable {
     private var cachedModified: [URL: String] = [:]
     private var reads: [String: (CodexSession, (Result<RemoteTranscriptUpdate, Error>) -> Void)] = [:]
     private var stderr = ""
+    /// The least time between two looks at the sessions.
     private let interval: Int
+    /// How often the helper looks by itself. A local one is told about changes, so its own looks are only for an agent
+    /// that ended without writing anything.
+    private var pace: Int { host.isEmpty ? interval * 3 : interval }
+    private var watch: FolderWatch?
+    private var changeWaiting = false
     private let queue = DispatchQueue(label: "AgentControlCenter.provider", qos: .utility)
     private let writer = DispatchQueue(label: "AgentControlCenter.provider.input", qos: .utility)
     private var process: Process?
@@ -170,7 +211,27 @@ final class ProviderClient: @unchecked Sendable {
         self.source = source; self.interval = interval; self.host = host; self.sshExecutable = sshExecutable
     }
 
-    func start() { queue.async { self.registered = self.host.isEmpty ? CodexData.projectRoots() : []; self.launch() } }
+    func start() {
+        queue.async {
+            self.registered = self.host.isEmpty ? CodexData.projectRoots() : []
+            if self.host.isEmpty, !self.stopped {
+                let folders = self.source == .codex ? [CodexData.sessionsDirectory, CodexData.archiveDirectory]
+                    : ["projects", "sessions"].map { ClaudeData.home.appendingPathComponent($0) }
+                self.watch = FolderWatch(folders, queue: self.queue) { [weak self] in self?.sessionsChanged() }
+            }
+            self.launch()
+        }
+    }
+
+    /// An agent at work writes all the time, so its changes are read together, once per interval.
+    private func sessionsChanged() {
+        guard !changeWaiting else { return }
+        changeWaiting = true
+        queue.asyncAfter(deadline: .now() + max(0, Double(interval) - Date().timeIntervalSince(receivedAt))) { [weak self] in
+            self?.changeWaiting = false
+            self?.refresh()
+        }
+    }
 
     func refresh(requestID: String = "refresh") {
         queue.async {
@@ -185,6 +246,7 @@ final class ProviderClient: @unchecked Sendable {
     func stop() {
         queue.sync {
             stopped = true
+            watch?.stop()
             failReads("Session monitoring stopped")
             generation += 1
             if let process, process.isRunning {
@@ -218,7 +280,7 @@ final class ProviderClient: @unchecked Sendable {
             var bootstrap: Data?
             if host.isEmpty {
                 child.executableURL = try source.commandURL()
-                child.arguments = ["--stream-json", "--interval", String(interval)]
+                child.arguments = ["--stream-json", "--interval", String(pace)]
             } else {
                 guard try RemoteSessions.hosts(host) == [host] else { throw ProviderError("Invalid SSH host") }
                 try FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
@@ -273,7 +335,7 @@ final class ProviderClient: @unchecked Sendable {
                     return true
                 }) {}
             }
-            watch(token: token)
+            watchForSilence(token: token)
             if let bootstrap { write(bootstrap) }
             write(Data(#"{"command":"changes_only"}"#.utf8) + [10])
         } catch { failed(error.localizedDescription) }
@@ -294,6 +356,8 @@ final class ProviderClient: @unchecked Sendable {
             baseline = snapshot.health != .ok
             retry = 1
             onSnapshot?(snapshot, isBaseline)
+            // Codex keeps a running session's file open, and macOS reports a change only once a file is closed.
+            if source == .codex, host.isEmpty, snapshot.sessions.contains(where: \.isLive) { sessionsChanged() }
         } catch {
             baseline = true
             onFailure?(error.localizedDescription)
@@ -301,14 +365,14 @@ final class ProviderClient: @unchecked Sendable {
         }
     }
 
-    private func watch(token: Int) {
-        queue.asyncAfter(deadline: .now() + Double(interval) + 30) { [weak self] in
+    private func watchForSilence(token: Int) {
+        queue.asyncAfter(deadline: .now() + Double(pace) + 30) { [weak self] in
             guard let self, token == self.generation, !self.stopped else { return }
-            if Date().timeIntervalSince(self.receivedAt) > Double(self.interval) + 30 {
+            if Date().timeIntervalSince(self.receivedAt) > Double(self.pace) + 30 {
                 self.onFailure?("\(self.source.command) stopped responding")
                 self.baseline = true
                 if let process = self.process { self.signal(process, SIGKILL) }
-            } else { self.watch(token: token) }
+            } else { self.watchForSilence(token: token) }
         }
     }
 

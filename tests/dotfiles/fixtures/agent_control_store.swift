@@ -138,10 +138,12 @@ import Foundation
         import json,os,pathlib,sys,time
         os.setpgid(0,0) if os.getpgrp()!=os.getpid() else None
         path=pathlib.Path(\(String(reflecting: attempts.path)))
+        live=path.with_name('live')
         count=int(path.read_text())+1 if path.exists() else 1
         path.write_text(str(count))
         def emit(ids=[]):
-            print(json.dumps({'version':1,'provider':'codex','health':'ok','sessions':[],'active_subagents':[],'refresh_ids':ids}),flush=True)
+            sessions=json.loads(live.read_text()) if live.exists() else []
+            print(json.dumps({'version':1,'provider':'codex','health':'ok','sessions':sessions,'active_subagents':[],'refresh_ids':ids}),flush=True)
         emit()
         if count==1:
             print('malformed',flush=True)
@@ -175,12 +177,25 @@ import Foundation
         check(baselines.prefix(2).allSatisfy { $0 }, "restarted provider establishes a baseline")
         client.refresh(requestID: "manual")
         check(wait { refreshed }, "manual refresh round-trip")
+        // This helper answers only when asked, so another snapshot means that the client saw the change. The folder
+        // didn't exist when the client started, as on a computer that hasn't run Codex yet.
+        lock.lock(); let answered = baselines.count; lock.unlock()
+        try FileManager.default.createDirectory(at: CodexData.sessionsDirectory, withIntermediateDirectories: true)
+        try Data("{}\n".utf8).write(to: CodexData.sessionsDirectory.appendingPathComponent("rollout-new.jsonl"))
+        check(wait(seconds: 5) { baselines.count > answered }, "a changed session is read without waiting for the timer")
+        // macOS doesn't report changes to a file that stays open, as a running Codex session's does.
+        try JSONSerialization.data(withJSONObject: [["session_id": "running", "transcript_path": "/tmp/absent-agent-fixture.jsonl",
+            "cwd": "/tmp", "liveness": "OPEN", "live_pid": 1]]).write(to: scratch.appendingPathComponent("live"))
+        client.refresh()
+        lock.lock(); let running = baselines.count; lock.unlock()
+        check(wait(seconds: 9) { baselines.count >= running + 3 }, "a running Codex session is read every interval")
+        try FileManager.default.removeItem(at: CodexData.sessionsDirectory)
         client.stop()
         let count = try String(contentsOf: attempts, encoding: .utf8)
         RunLoop.main.run(until: Date().addingTimeInterval(1.2))
         let stoppedCount = try String(contentsOf: attempts, encoding: .utf8)
         check(count == stoppedCount, "stopping cancels restarts")
-        print("PASS: provider framing, restart baseline, manual refresh, and shutdown")
+        print("PASS: provider framing, restart baseline, manual refresh, changed sessions, and shutdown")
 
         // The real in-memory bootstrap and reader run behind a local SSH transport
         // fixture. No configured host, credentials, or user's history is touched.
