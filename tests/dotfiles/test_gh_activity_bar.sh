@@ -265,7 +265,8 @@ func checkRepositories() async throws {
 
 @MainActor
 func checkBackgroundPulls(root: String) async throws {
-    let suite = "gh-activity-background-test-\(UUID().uuidString)"
+    // A full path keeps the settings in the folder of this test, not in ~/Library/Preferences.
+    let suite = root + "/settings"
     let defaults = UserDefaults(suiteName: suite)!
     defer { defaults.removePersistentDomain(forName: suite) }
     func stub(number: Int, feedStatus: Int = 200) {
