@@ -48,6 +48,7 @@ fi
 # only reproduces with optimization enabled.
 sed '/^@main$/d' "$APP_SOURCE" >"$TMP_ROOT/App.swift"
 printf '%s\n' 'import AppKit
+import Combine
 
 final class EventPages: URLProtocol {
     typealias Reply = (status: Int, headers: [String: String], data: Data)
@@ -323,6 +324,41 @@ func checkBackgroundPulls(root: String) async throws {
     precondition(model.errorMessage != nil && model.pullsError == nil)
     precondition(model.pulls.map { $0.event.pullNumber } == [3] && EventPages.count == 2,
                  "A failed activity feed must not prevent the PR refresh")
+    model.panelIsOpen = false
+    now = now.addingTimeInterval(59)
+    model.panelIsOpen = true
+    precondition(!model.isRefreshing && !model.isRefreshingPulls, "Opening again within a minute must not check again")
+    model.panelIsOpen = false
+    now = now.addingTimeInterval(1)
+    stub(number: 4)
+    model.panelIsOpen = true
+    try await settled(model)
+    precondition(model.errorMessage == nil && model.pulls.map { $0.event.pullNumber } == [4] && EventPages.count == 2,
+                 "Opening the panel must refresh what is over a minute old")
+
+    // Each list is two pages of one PR: 1 and 9, then 2 and 9.
+    var newest = 1
+    EventPages.stub { request in
+        guard request.url!.path == "/graphql" else { return (200, [:], Data("[]".utf8)) }
+        let sent = try! JSONSerialization.jsonObject(with: Data(reading: request.httpBodyStream!)) as! [String: Any]
+        let first = (sent["variables"] as! [String: String])["after"] == nil, number = first ? newest : 9
+        let list: [String: Any] = ["totalCount": 2, "pageInfo": ["hasNextPage": first, "endCursor": "next"],
+            "nodes": [["number": number, "title": "Fixture", "html_url": "https://github.com/acme/rocket/pull/\(number)",
+                       "updated_at": "2026-10-0\(first ? newest + 1 : 1)T12:00:00Z"]]]
+        return (200, [:], try! JSONSerialization.data(withJSONObject: ["data": ["repository": ["pullRequests": list]]]))
+    }
+    let listing = ActivityModel(repositoryRoot: root, defaults: defaults, client: GitHubClient(token: { _ in "fixture" }), now: { now })
+    listing.pullsAreSelected = true
+    listing.panelIsOpen = true
+    try await settled(listing)
+    var lists: [[Int?]] = []
+    let updates = listing.$pulls.dropFirst().sink { lists.append($0.map { $0.event.pullNumber }) }
+    newest = 2
+    now = now.addingTimeInterval(900)
+    listing.refresh()
+    try await settled(listing)
+    updates.cancel()
+    precondition(lists == [[2, 1, 9], [2, 9]], "New PRs must join the last list at once, then the full list replaces it: \(lists)")
 
     EventPages.stub { request in
         guard request.url!.path.hasSuffix("/events") else { return (200, [:], Data(#"{"total_count":0,"items":[]}"#.utf8)) }
@@ -500,6 +536,33 @@ func checkFeeds() async throws {
     precondition(Array(mixed.failures.keys) == ["acme/rocket"] && EventPages.count == 2)
     _ = try await accounts.fetch(repos: ["alice/private"])
     precondition(EventPages.count == 3)
+
+    // Each login lookup starts gh, so its answer is kept until GitHub refuses it.
+    var time = Date(), asked: [String] = [], status = 200
+    EventPages.stub { _ in (status, [:], Data("[]".utf8)) }
+    let logins = GitHubClient(now: { time }, token: { user in asked.append(user ?? "active"); return user == nil ? "work" : nil })
+    for _ in 0..<2 {
+        _ = try await logins.fetch(repos: ["acme/rocket", "acme/website"])
+        time = time.addingTimeInterval(3_600)
+    }
+    precondition(asked == ["acme", "active"], "Keep logins between refreshes, also the answer that there is none: \(asked)")
+    for refused in [401, 403, 404] {
+        status = refused
+        _ = try? await logins.fetch(repos: ["acme/rocket"])
+        (status, asked) = (200, [])
+        _ = try await logins.fetch(repos: ["acme/rocket"])
+        precondition(asked == ["acme", "active"], "Ask gh again after HTTP \(refused): \(asked)")
+    }
+    var login: String?
+    EventPages.stub { request in
+        request.value(forHTTPHeaderField: "Authorization") == nil
+            ? (403, ["X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "4000000000"], Data("{}".utf8)) : (200, [:], Data("[]".utf8))
+    }
+    let late = GitHubClient(token: { _ in login })
+    _ = try? await late.fetch(repos: ["acme/rocket"])
+    login = "fixture"
+    let loggedIn = try? await late.fetch(repos: ["acme/rocket"])
+    precondition(loggedIn != nil, "A login saved once the requests without one are used up must be found")
 }
 
 @MainActor
@@ -589,7 +652,7 @@ printf '%s\n' '[
   {"type":"PushEvent"}
 ]' >"$TMP_ROOT/events.json"
 swiftc -j4 -O -parse-as-library -swift-version 5 -target "$(uname -m)-apple-macos14.0" \
-  -o "$TMP_ROOT/check-gh-activity-bar" "$TMP_ROOT/App.swift" "$REPO_DIR/apps/lib/octicons/Octicons.swift" "$TMP_ROOT/Check.swift" 2>"$TMP_ROOT/build.log" ||
+  -o "$TMP_ROOT/check-gh-activity-bar" "$TMP_ROOT/App.swift" "$REPO_DIR/apps/lib/GitStatus.swift" "$REPO_DIR/apps/lib/octicons/Octicons.swift" "$TMP_ROOT/Check.swift" 2>"$TMP_ROOT/build.log" ||
   fail_test "GitHub Activity app does not build: $(cat "$TMP_ROOT/build.log")"
 # Repository case differs on purpose: search and events name repos alike, but keys ignore case.
 printf '%s\n' '{"total_count":3,"items":[

@@ -32,14 +32,14 @@ enum LocalRepositories {
         try await Task.detached(priority: .utility) {
             let fm = FileManager.default
             let children = try fm.contentsOfDirectory(atPath: root).sorted()
+            let paths = children.filter { !$0.hasPrefix(".") }.map { "\(root)/\($0)" }.filter { path in
+                fm.fileExists(atPath: "\(path)/.git")
+                    || (fm.fileExists(atPath: "\(path)/HEAD") && fm.fileExists(atPath: "\(path)/objects"))
+            }
             var hosts: [String: String] = [:]
             var repos: [String: LocalRepository] = [:]
-            for child in children where !child.hasPrefix(".") {
-                let path = "\(root)/\(child)"
-                guard fm.fileExists(atPath: "\(path)/.git")
-                    || (fm.fileExists(atPath: "\(path)/HEAD") && fm.fileExists(atPath: "\(path)/objects"))
-                else { continue }
-                guard let remote = output("/usr/bin/git", ["-C", path, "remote", "get-url", "origin"]),
+            for (path, remote) in zip(paths, origins(of: paths)) {
+                guard let remote,
                       let repo = name(remote: remote, resolveHost: { host in
                           if let cached = hosts[host] { return cached }
                           let resolved = output("/usr/bin/ssh", ["-G", host])?
@@ -53,6 +53,20 @@ enum LocalRepositories {
             }
             return repos.values.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
         }.value
+    }
+
+    // Up to eight at a time.
+    private static func origins(of paths: [String]) -> [String?] {
+        var origins = [String?](repeating: nil, count: paths.count)
+        let workers = min(8, paths.count)
+        let lock = NSLock()
+        DispatchQueue.concurrentPerform(iterations: workers) { worker in
+            for index in stride(from: worker, to: paths.count, by: workers) {
+                let origin = output(GitProgram.path, ["-C", paths[index], "remote", "get-url", "origin"])
+                lock.withLock { origins[index] = origin }
+            }
+        }
+        return origins
     }
 
     static func name(remote: String, resolveHost: (String) -> String = { $0 }) -> String? {
@@ -553,7 +567,7 @@ final class GitHubClient {
 
     // Core, search, and GraphQL quotas are separate, as are anonymous and login quotas.
     // Check every request so page fetches and optional lookups share backoff.
-    private func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+    private func data(for request: URLRequest, repo: String) async throws -> (Data, HTTPURLResponse) {
         let authorization = request.value(forHTTPHeaderField: "Authorization")
         let authenticated = authorization != nil
         let path = request.url!.path
@@ -578,6 +592,11 @@ final class GitHubClient {
             : ""
         let limited = [403, 429].contains(http.statusCode)
             && (exhausted || retry != nil || http.statusCode == 429 || message.localizedCaseInsensitiveContains("rate limit"))
+        // GitHub refused this login, or the few requests it allows without one are used up: gh may have another by now.
+        if limited ? !authenticated : [401, 403, 404].contains(http.statusCode) {
+            credentials[owner(of: repo)] = nil
+            credentials["active"] = nil
+        }
         if exhausted || limited {
             let scope = exhausted ? key : "secondary"
             let reset = exhausted ? http.value(forHTTPHeaderField: "X-RateLimit-Reset").flatMap(TimeInterval.init) : nil
@@ -594,21 +613,23 @@ final class GitHubClient {
         return (result.0, http)
     }
 
+    // Kept for hours, "no login" included, because each lookup starts gh. In memory only.
     private func credential(user: String?) async -> String? {
         let key = user ?? "active"
-        if let cached = credentials[key], now().timeIntervalSince(cached.loaded) < 900 { return await cached.token.value }
+        if let cached = credentials[key], now().timeIntervalSince(cached.loaded) < 6 * 3_600 { return await cached.token.value }
         // Requests running at once share this lookup.
         let lookup = Task { [token] in await token(user) }
         credentials[key] = (now(), lookup)
         return await lookup.value
     }
 
+    private func owner(of repo: String) -> String { String(repo.prefix { $0 != "/" }) }
+
     private func request(url: URL, repo: String) async -> URLRequest {
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         request.setValue("2022-11-28", forHTTPHeaderField: "X-GitHub-Api-Version")
-        let owner = repo.split(separator: "/").first.map(String.init)
-        let personal = await credential(user: owner)
+        let personal = await credential(user: owner(of: repo))
         let value = personal != nil ? personal : await credential(user: nil)
         if let value {
             request.setValue("Bearer \(value)", forHTTPHeaderField: "Authorization")
@@ -616,7 +637,7 @@ final class GitHubClient {
         return request
     }
 
-    // Eight repositories or result pages at a time, with results in the given order.
+    // Sixteen repositories or result pages at a time, with results in the given order.
     private func batched<Item: Sendable, Value: Sendable>(
         _ items: [Item], _ work: @escaping @MainActor (Item) async throws -> Value
     ) async -> [(Item, Result<Value, Error>)] {
@@ -624,7 +645,7 @@ final class GitHubClient {
         var next = 0
         // Keep explicit task handles alive until every request finishes.
         // Task-group completion crashes in the optimized build.
-        let workers = (0..<min(8, items.count)).map { _ in
+        let workers = (0..<min(16, items.count)).map { _ in
             Task { @MainActor in
                 while next < items.count {
                     let index = next
@@ -658,7 +679,7 @@ final class GitHubClient {
         guard let number = event.pullNumber,
               let url = URL(string: "https://api.github.com/repos/\(event.repo)/pulls/\(number)") else { return nil }
         let request = await request(url: url, repo: event.repo)
-        guard let result = try? await data(for: request), result.1.statusCode == 200 else { return nil }
+        guard let result = try? await data(for: request, repo: event.repo), result.1.statusCode == 200 else { return nil }
         return MergeActor.verified(fromPR: result.0, eventDate: event.createdAt)
     }
 
@@ -703,7 +724,7 @@ final class GitHubClient {
         let key = "\(original.value(forHTTPHeaderField: "Authorization")?.hashValue ?? 0) \(original.url!)"
         var request = original
         if let etag = cache[key]?.etag { request.setValue(etag, forHTTPHeaderField: "If-None-Match") }
-        let (data, http) = try await data(for: request)
+        let (data, http) = try await data(for: request, repo: repo)
         switch http.statusCode {
         case 200:
             guard let array = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
@@ -774,7 +795,7 @@ final class GitHubClient {
     // includes private PRs, and avoids GitHub's query-length limit.
     private func openPulls(repo: String, page: Int) async throws -> PullSearchResult {
         let url = URL(string: "https://api.github.com/search/issues?q=repo:\(repo)+is:pr+is:open&sort=updated&order=desc&per_page=\(Self.pageSize)&page=\(page)")!
-        let (data, http) = try await data(for: await request(url: url, repo: repo))
+        let (data, http) = try await data(for: await request(url: url, repo: repo), repo: repo)
         guard http.statusCode == 200 else { throw responseError(data, http) }
         let result = try PullSearchResult(data: data)
         return PullSearchResult(pulls: result.pulls.filter { $0.event.repo.caseInsensitiveCompare(repo) == .orderedSame },
@@ -785,7 +806,7 @@ final class GitHubClient {
         var titles: [String: String] = [:]
         let searches = await batched(repos) { repo in
             let url = URL(string: "https://api.github.com/search/issues?q=repo:\(repo)+is:pr&sort=updated&order=desc&per_page=100")!
-            let (data, response) = try await self.data(for: await self.request(url: url, repo: repo))
+            let (data, response) = try await self.data(for: await self.request(url: url, repo: repo), repo: repo)
             return response.statusCode == 200 ? Self.titles(fromSearch: data) : [:]
         }
         for (_, result) in searches {
@@ -811,7 +832,7 @@ final class GitHubClient {
             "query": "query($owner: String!, $name: String!\(cursor == nil ? "" : ", $after: String")) { repository(owner: $owner, name: $name) { \(selection) } }",
             "variables": ["owner": name[0], "name": name[1], "after": cursor].compactMapValues { $0 }
         ])
-        let (data, http) = try await data(for: request)
+        let (data, http) = try await data(for: request, repo: repo)
         guard http.statusCode == 200, let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             throw responseError(data, http)
         }
@@ -933,17 +954,19 @@ final class GitHubClient {
 
 struct RefreshCooldown {
     let interval: TimeInterval
-    private(set) var nextAttempt = Date.distantPast
+    private var lastAttempt = Date.distantPast
+    var nextAttempt: Date { lastAttempt.addingTimeInterval(interval) }
 
     init(interval: TimeInterval = 900) { self.interval = interval }
 
-    mutating func begin(at now: Date = Date()) -> Bool {
-        guard now >= nextAttempt else { return false }
-        nextAttempt = now.addingTimeInterval(interval)
+    /// Allows an attempt once the last one is `age` seconds old, or the whole interval without one.
+    mutating func begin(at now: Date = Date(), age: TimeInterval? = nil) -> Bool {
+        guard now >= lastAttempt.addingTimeInterval(age ?? interval) else { return false }
+        lastAttempt = now
         return true
     }
 
-    mutating func reset() { nextAttempt = .distantPast }
+    mutating func reset() { lastAttempt = .distantPast }
 }
 
 /// The last feed that was loaded, shown at launch until the first refresh is done.
@@ -1002,7 +1025,8 @@ final class ActivityModel: ObservableObject {
 
     /// Open PRs load only while their tab is on screen, at most once a refresh cycle: busy repositories have
     /// thousands, which took seconds every cycle for a list nobody was looking at.
-    var panelIsOpen = false { didSet { refreshPulls() } }
+    /// Opening the panel also checks for new activity, unless the last check was under a minute ago.
+    var panelIsOpen = false { didSet { if panelIsOpen { refresh(age: 60) }; refreshPulls() } }
     var pullsAreSelected = false { didSet { refreshPulls() } }
     private var pullsAreStale = true
 
@@ -1073,10 +1097,10 @@ final class ActivityModel: ObservableObject {
         Task {
             do {
                 let result = try await client.openPulls(repos: requested) { newest in
-                    // Later refreshes keep showing the full list until the next one is complete.
-                    guard self.pullsFetchedAt == nil, requested == self.repos else { return }
-                    let shown = Set(self.pulls.map(\.id))
-                    self.pulls = (self.pulls + newest.filter { !shown.contains($0.id) }).sorted { $0.event.createdAt > $1.event.createdAt }
+                    // Closed ones stay in the list until the full one replaces it.
+                    guard requested == self.repos else { return }
+                    let arrived = Set(newest.map(\.id))
+                    self.pulls = (self.pulls.filter { !arrived.contains($0.id) } + newest).sorted { $0.event.createdAt > $1.event.createdAt }
                 }
                 if requested == repos {
                     pulls = result.pulls
@@ -1099,8 +1123,8 @@ final class ActivityModel: ObservableObject {
         return visibleEvents.lazy.filter { $0.createdAt > lastSeen }.count
     }
 
-    func refresh() {
-        guard !isRefreshing, feedCooldown.begin(at: now()) else { return }
+    func refresh(age: TimeInterval? = nil) {
+        guard !isRefreshing, feedCooldown.begin(at: now(), age: age) else { return }
         timer?.invalidate()
         isRefreshing = true
         pullsAreStale = true
@@ -1285,7 +1309,7 @@ struct ActivityPanel: View {
             let index = tabs.firstIndex(of: tab) ?? 0
             tab = tabs[min(max(index + (direction == .summary ? 1 : -1), 0), tabs.count - 1)]
         })
-        .onAppear { model.refresh(); model.pullsAreSelected = tab == .pulls }
+        .onAppear { model.pullsAreSelected = tab == .pulls }
         .onChange(of: tab) { model.pullsAreSelected = tab == .pulls }
     }
 
