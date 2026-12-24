@@ -16,6 +16,7 @@ import tempfile
 import termios
 import time
 import unittest
+import uuid
 
 ROOT = Path(__file__).resolve().parents[2]
 ZSH = shutil.which("zsh")
@@ -311,6 +312,18 @@ class AtuinSavedRowsTests(ShellFixture, unittest.TestCase):
                 output = self.shell(f"{setup}; {show}")
                 self.assertIn("id=$(ATUIN_SHELL=zsh atuin history start", output)
                 self.assertIn("HOOKS:_atuin_precmd\n", output)
+
+    def test_session_ids_are_new_uuids_of_the_current_time(self):
+        before = time.time() - 1
+        output = self.shell("atuin() { [[ $1 != uuid ]] || print -u2 Error: uuid; command atuin $@ }; "
+                            "_setup_atuin_init; print $ATUIN_SESSION; "
+                            "repeat 300 { _setup_atuin_session; print $ATUIN_SESSION }")
+        sessions = output.split()
+        self.assertEqual(len(set(sessions)), 301)
+        for session in sessions:
+            self.assertEqual(uuid.UUID(session).hex, session)
+            self.assertEqual((uuid.UUID(session).version, uuid.UUID(session).variant), (7, uuid.RFC_4122))
+            self.assertTrue(before <= int(session[:12], 16) / 1000 <= time.time() + 1, session)
 
 
 if __name__ == "__main__":
