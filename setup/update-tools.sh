@@ -154,17 +154,29 @@ update_plugins() {
   done < <(jq -r 'to_entries[] | "\(.key) \(.value.commit)"' "$lock")
 }
 
+# The tested tools, and what Homebrew installed because they need it.
+managed_formulas() {
+  local names
+  names="$(tested_versions | awk '$1 == "formula" { print $2 }')"
+  [[ -n "$names" ]] || return 0
+  printf '%s\n' "$names"
+  # shellcheck disable=SC2086
+  "$SETUP_BREW_BIN" deps --union --formula $names
+}
+
 # Remove the old versions that nothing uses anymore.
 clean_up() {
-  local running name versions version old=()
+  local running installed name versions version old=()
   running="$(setup_running_files)"
+  installed="$(installed_versions)"
   while read -r name versions; do
     for version in $versions; do
+      ! grep -qFx "formula $name $version" <<<"$installed" || continue
       ! grep -qF "/Cellar/$name/$version/" <<<"$running" || continue 2
     done
     old+=("$name")
   done < <("$SETUP_BREW_BIN" list --formula --versions --multiple |
-    awk 'NR == FNR { managed[$2]; next } $1 in managed' <(tested_versions) -)
+    awk 'NR == FNR { managed[$1]; next } $1 in managed' <(managed_formulas) -)
   ((${#old[@]} == 0)) || "$SETUP_BREW_BIN" cleanup "${old[@]}"
 }
 

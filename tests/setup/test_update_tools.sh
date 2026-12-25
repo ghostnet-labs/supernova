@@ -24,6 +24,7 @@ printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' \
   '  packages "$HOME/outdated" | jq --arg pinned "$(cat "$HOME/pinned" 2>/dev/null)" "[.[] | map({name: .[1], current_version: .[2], pinned: (.[1] == \$pinned)})] | {formulae: .[0], casks: .[1]}" ;;' \
   '"info --json=v2 --cask"*) printf "{\"casks\":[{\"artifacts\":[{\"app\":[\"%s.app\"]}]}]}" "$4" ;;' \
   '"list --formula --versions --multiple") cat "$HOME/multiple" 2>/dev/null || true ;;' \
+  '"deps --union --formula"*) echo library ;;' \
   '*) echo "brew $*" >>"$CALLS" ;;' \
   'esac' \
   '[[ "$1" != upgrade ]] || for name in "$@"; do' \
@@ -124,15 +125,16 @@ update_tools
 assert_equals "$output" $'updated\tNeovim\'s plugins\t'
 assert_equals "$(<"$LOCK")" "$lock"
 
-# Old versions go once nothing uses them.
-echo 'fzf 2.0 3.0' >"$HOME/multiple"
+# Old versions go once nothing uses them, also those of what the tools need, but
+# not those of a tool of one's own.
+printf '%s\n' 'fzf 2.0 3.0' 'library 1.0 2.0' 'own 1.0 2.0' >"$HOME/multiple"
 update_tools
-assert_contains "$(calls)" 'brew cleanup fzf'
+assert_equals "$(calls)" 'brew cleanup fzf library'
 
 if [[ "$(uname -s)" == Darwin ]]; then
-  echo /opt/homebrew/Cellar/fzf/2.0/bin/fzf >"$HOME/files"
+  printf '/opt/homebrew/Cellar/%s\n' fzf/3.0/bin/fzf library/1.0/lib/library.dylib >"$HOME/files"
   update_tools
-  assert_not_contains "$(calls)" cleanup
+  assert_equals "$(calls)" 'brew cleanup fzf'
 
   # An app that is open waits, one that updated itself is done, and Rectangle,
   # which is always open, starts again.
