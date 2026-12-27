@@ -8,6 +8,9 @@
 	prune = true
 [pull]
 	ff = only
+[checkout]
+	# Write files in parallel. More workers than this cost more than they save.
+	workers = 4
 [push]
 	autoSetupRemote = true
 [rebase]
