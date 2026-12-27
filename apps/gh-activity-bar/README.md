@@ -29,15 +29,18 @@ or at the next refresh once GitHub refuses one.
 Activity loads at startup and refreshes in the background every 15 minutes,
 regardless of the selected tab or whether the panel is open. Wake and failed
 checks share that cooldown. Opening the panel and the refresh button check sooner,
-once the last check is a minute old. Open PRs load with each refresh while their tab
-is open, and otherwise once an hour, because busy repositories have thousands. Set
+once the last check is a minute old. Open PRs load with each refresh too. Without a
+login they do so only while their tab is open, and otherwise once an hour. Set
 `GH_ACTIVITY_BAR_INTERVAL` when installing to change the interval.
 Each repository requests one page of up to 50 events,
 with at most 16 requests in flight. ETags reuse unchanged responses.
 Open PRs, missing PR titles, and who merged a PR come from GitHub's GraphQL API.
 Without a login they come from its search API, which allows few requests a minute.
 Each repository's newest 100 PRs show as they arrive. The previous list stays
-beside them until the new one is complete.
+beside them until the new one is complete. Later refreshes ask only for the number and
+update time of every open PR, in one request per repository, and then for the details
+of those that differ. The complete list loads again once a day, for new avatars and
+logins, and whenever GitHub counts more or fewer open PRs than this finds.
 Rate limits pause requests per account and API quota; secondary limits pause
 all requests.
 

@@ -310,12 +310,14 @@ struct PullSearchResult {
     let total: Int
     let incomplete: Bool
     var warnings: [String] = []
+    var searched = false
 
-    init(pulls: [OpenPullRequest], total: Int, incomplete: Bool, warnings: [String] = []) {
+    init(pulls: [OpenPullRequest], total: Int, incomplete: Bool, warnings: [String] = [], searched: Bool = false) {
         self.pulls = pulls
         self.total = total
         self.incomplete = incomplete
         self.warnings = warnings
+        self.searched = searched
     }
 
     init(data: Data) throws {
@@ -552,6 +554,8 @@ final class GitHubClient {
     nonisolated static let eventLimit = 50
     private var cache: [String: (etag: String, events: [ActivityEvent])] = [:]
     private var mergers: [String: MergeActor] = [:]
+    // Each repository's open PRs, and where the pages of its last complete list began.
+    private var pullLists: [String: (loaded: Date, cursors: [String], pulls: [OpenPullRequest])] = [:]
     private var retryAfter: [String: Date] = [:]
     private var backoff: [String: TimeInterval] = [:]
     private let now: () -> Date
@@ -759,6 +763,7 @@ final class GitHubClient {
         var pulls: [OpenPullRequest] = []
         var total = 0
         var incomplete = false
+        var searched = false
         var failures: [String] = []
         let repos = canonicalRepositories(repos)
         for (repo, result) in await batched(repos, { try await self.openPulls(repo: $0, firstPage: firstPage) }) {
@@ -767,15 +772,17 @@ final class GitHubClient {
                 pulls += found.pulls
                 total += found.total
                 incomplete = incomplete || found.incomplete
+                searched = searched || found.searched
             case .failure(let error): failures.append("\(repo): \(error.localizedDescription)")
             }
         }
         if !repos.isEmpty, failures.count == repos.count { throw FetchError(failures.joined(separator: "\n")) }
         let sorted = pulls.sorted { $0.event.createdAt > $1.event.createdAt }
-        return PullSearchResult(pulls: sorted, total: total, incomplete: incomplete, warnings: failures)
+        return PullSearchResult(pulls: sorted, total: total, incomplete: incomplete, warnings: failures, searched: searched)
     }
 
     private func openPulls(repo: String, firstPage: ([OpenPullRequest]) -> Void) async throws -> PullSearchResult {
+        if let found = try? await refreshedPulls(repo: repo, firstPage: firstPage) { return found }
         if let found = try await listOpenPulls(repo: repo, firstPage: firstPage) { return found }
         // The first page says how many there are; GitHub serves at most 1,000 results.
         var pages = [try await openPulls(repo: repo, page: 1)]
@@ -788,7 +795,7 @@ final class GitHubClient {
         let incomplete = pages.contains(where: \.incomplete)
         var seen = Set<String>()
         pulls = pulls.filter { seen.insert($0.id).inserted }
-        return PullSearchResult(pulls: pulls, total: total, incomplete: incomplete || pulls.count < total)
+        return PullSearchResult(pulls: pulls, total: total, incomplete: incomplete || pulls.count < total, searched: true)
     }
 
     // One repo qualifier per search keeps every tab within the discovered set,
@@ -823,14 +830,14 @@ final class GitHubClient {
     private static let actorFields = "{ __typename login html_url: url avatar_url: avatarUrl(size: 48) }"
 
     // The fields asked for, renamed to match the REST API's JSON; nil without a login.
-    private func query(_ selection: String, repo: String, after cursor: String? = nil) async throws -> [String: Any]? {
+    private func query(_ selection: String, repo: String) async throws -> [String: Any]? {
         var request = await request(url: URL(string: "https://api.github.com/graphql")!, repo: repo)
         guard request.value(forHTTPHeaderField: "Authorization") != nil else { return nil }
         let name = repo.split(separator: "/", maxSplits: 1).map(String.init)
         request.httpMethod = "POST"
         request.httpBody = try JSONSerialization.data(withJSONObject: [
-            "query": "query($owner: String!, $name: String!\(cursor == nil ? "" : ", $after: String")) { repository(owner: $owner, name: $name) { \(selection) } }",
-            "variables": ["owner": name[0], "name": name[1], "after": cursor].compactMapValues { $0 }
+            "query": "query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { \(selection) } }",
+            "variables": ["owner": name[0], "name": name[1]]
         ])
         let (data, http) = try await data(for: request, repo: repo)
         guard http.statusCode == 200, let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
@@ -851,34 +858,88 @@ final class GitHubClient {
         return actor
     }
 
+    private static let pullFields = "state number title draft: isDraft html_url: url updated_at: updatedAt user: author \(actorFields)"
+
+    private static func pullPage(after cursor: String?, _ fields: String) -> String {
+        """
+        pullRequests(states: OPEN, first: \(pageSize)\(cursor.map { ", after: \"\($0)\"" } ?? ""), orderBy: {field: UPDATED_AT, direction: DESC}) {
+          totalCount pageInfo { hasNextPage startCursor endCursor } nodes { \(fields) }
+        }
+        """
+    }
+
+    private static func openPull(_ node: [String: Any], repo: String) -> OpenPullRequest? {
+        var node = node
+        node["user"] = actor(node["user"])
+        node["state"] = (node["state"] as? String)?.lowercased()
+        node["pull_request"] = [String: Any]()
+        node["repository_url"] = "https://api.github.com/repos/\(repo)"
+        return OpenPullRequest(json: node)
+    }
+
     private func listOpenPulls(repo: String, firstPage: ([OpenPullRequest]) -> Void) async throws -> PullSearchResult? {
         var pulls: [OpenPullRequest] = []
         var seen = Set<String>()
-        var cursor: String?
+        var cursors: [String] = []
         while true {
-            guard let answer = try await query("""
-                pullRequests(states: OPEN, first: \(Self.pageSize)\(cursor == nil ? "" : ", after: $after"), orderBy: {field: UPDATED_AT, direction: DESC}) {
-                  totalCount pageInfo { hasNextPage endCursor }
-                  nodes { number title draft: isDraft html_url: url updated_at: updatedAt user: author \(Self.actorFields) }
-                }
-                """, repo: repo, after: cursor) else { return nil }
+            guard let answer = try await query(Self.pullPage(after: cursors.last, Self.pullFields), repo: repo) else { return nil }
             guard let page = answer["pullRequests"] as? [String: Any], let nodes = page["nodes"] as? [[String: Any]],
                   let total = page["totalCount"] as? Int, let next = page["pageInfo"] as? [String: Any]
             else { throw FetchError("GitHub sent an unexpected PR list") }
-            pulls += nodes.compactMap { node in
-                var node = node
-                node["user"] = Self.actor(node["user"])
-                node["state"] = "open"
-                node["pull_request"] = [String: Any]()
-                node["repository_url"] = "https://api.github.com/repos/\(repo)"
-                return OpenPullRequest(json: node)
-            }.filter { seen.insert($0.id).inserted }
-            if cursor == nil { firstPage(pulls) }
-            cursor = next["endCursor"] as? String
-            guard next["hasNextPage"] as? Bool == true, cursor != nil, pulls.count < Self.pullLimit else {
+            pulls += nodes.compactMap { Self.openPull($0, repo: repo) }.filter { seen.insert($0.id).inserted }
+            if cursors.isEmpty { firstPage(pulls) }
+            guard next["hasNextPage"] as? Bool == true, let start = next["startCursor"] as? String,
+                  let end = next["endCursor"] as? String, pulls.count < Self.pullLimit else {
+                pullLists[repo] = (now(), cursors, pulls)
                 return PullSearchResult(pulls: pulls, total: total, incomplete: total > Self.pullLimit)
             }
+            cursors += cursors.isEmpty ? [start, end] : [end]
         }
+    }
+
+    // After a complete list, one request names every open PR with its time, and a second gets those that differ.
+    // Asking only for the newest changes would miss some: GitHub sorts by a time that a few comments don't move,
+    // and the REST API's `since` skips the same PRs. nil asks for a complete list: once a day, because new avatars
+    // and logins don't change a PR's time, and whenever PRs are missing here.
+    private func refreshedPulls(repo: String, firstPage: ([OpenPullRequest]) -> Void) async throws -> PullSearchResult? {
+        guard let last = pullLists[repo], now().timeIntervalSince(last.loaded) < 86_400 else { return nil }
+        let known = Dictionary(uniqueKeysWithValues: last.pulls.map { ($0.event.pullNumber!, $0) })
+        func details(_ numbers: [Int]) -> String {
+            numbers.map { "p\($0): pullRequest(number: \($0)) { \(Self.pullFields) }" }.joined(separator: " ")
+        }
+        // The newest one can have changed again within the same second, so it is always asked for.
+        let newest = last.pulls.map(\.event.createdAt).max()
+        let again = details(last.pulls.filter { $0.event.createdAt == newest }.map { $0.event.pullNumber! })
+        let cursors = [nil] + last.cursors
+        let list = cursors.indices.map { "page\($0): " + Self.pullPage(after: cursors[$0], "number updated_at: updatedAt") }
+        guard var answer = try await query("\(again) \(list.joined(separator: " "))", repo: repo) else { return nil }
+        let pages: [[(number: Int, updated: Date)]] = cursors.indices.map {
+            ((answer["page\($0)"] as? [String: Any])?["nodes"] as? [[String: Any]] ?? []).compactMap { node in
+                guard let number = node["number"] as? Int, let time = node["updated_at"] as? String,
+                      let updated = try? Date(time, strategy: .iso8601) else { return nil }
+                return (number, updated)
+            }
+        }
+        var seen = Set<Int>()
+        let listed = pages.joined().filter { seen.insert($0.number).inserted }.prefix(Self.pullLimit)
+        // Changed PRs come before the complete list's newest one, where the second page starts. The first page must
+        // reach that far, or some are in neither.
+        guard let total = (answer["page0"] as? [String: Any])?["totalCount"] as? Int, listed.count == min(total, Self.pullLimit),
+              pages.count == 1 || pages[1].contains(where: { $0.number == pages[0].last?.number }) else { return nil }
+        let changed = listed.filter { known[$0.number]?.event.createdAt != $0.updated }.map(\.number)
+        if !changed.isEmpty {
+            guard let found = try await query(details(changed), repo: repo),
+                  changed.allSatisfy({ found["p\($0)"] is [String: Any] }) else { return nil }
+            answer.merge(found) { $1 }
+        }
+        func pull(_ number: Int) -> OpenPullRequest? {
+            guard let node = answer["p\(number)"] as? [String: Any] else { return known[number] }
+            return Self.openPull(node, repo: repo)
+        }
+        if !changed.isEmpty { firstPage(changed.compactMap(pull)) }
+        let pulls = listed.compactMap { pull($0.number) }
+        pullLists[repo]?.pulls = pulls
+        return PullSearchResult(pulls: pulls, total: total, incomplete: total > Self.pullLimit)
     }
 
     // What events leave out of the PRs they name: titles by pullKey, and who merged them by event ID.
@@ -1025,12 +1086,13 @@ final class ActivityModel: ObservableObject {
         didSet { defaults.set(hideBots, forKey: "hideBots") }
     }
 
-    /// Open PRs load once a refresh cycle while their tab is on screen, and once an hour otherwise: busy
-    /// repositories have thousands, which took seconds every cycle for a list nobody was looking at.
+    /// Open PRs load once a refresh cycle. Without a login that takes searches, which GitHub limits, so then they
+    /// load once an hour unless their tab is on screen.
     /// Opening the panel also checks for new activity, unless the last check was under a minute ago.
     var panelIsOpen = false { didSet { if panelIsOpen { refresh(age: 60) }; refreshPulls() } }
     var pullsAreSelected = false { didSet { refreshPulls() } }
     private var pullsAreStale = true
+    private var pullsAreSearched = false
 
     private let defaults: UserDefaults
     private let client: GitHubClient
@@ -1092,7 +1154,8 @@ final class ActivityModel: ObservableObject {
 
     private func refreshPulls() {
         guard pullsAreStale, !repos.isEmpty, !isRefreshingPulls,
-              panelIsOpen && pullsAreSelected || now().timeIntervalSince(pullsFetchedAt ?? .distantPast) >= 3_600 else { return }
+              !pullsAreSearched || panelIsOpen && pullsAreSelected
+                || now().timeIntervalSince(pullsFetchedAt ?? .distantPast) >= 3_600 else { return }
         isRefreshingPulls = true
         pullsAreStale = false
         let requested = repos
@@ -1106,6 +1169,7 @@ final class ActivityModel: ObservableObject {
                 }
                 if requested == repos {
                     pulls = result.pulls
+                    pullsAreSearched = result.searched
                     pullsFetchedAt = now()
                     pullsError = result.warnings.isEmpty ? nil : result.warnings.joined(separator: "\n")
                     pullsNotice = result.incomplete
