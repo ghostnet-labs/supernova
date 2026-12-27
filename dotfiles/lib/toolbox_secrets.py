@@ -257,7 +257,7 @@ def main(argv=None):
     try:
         scan_staged(args.staged)
     except SecretScanError as exc:
-        print("pre-commit: " + str(exc), file=sys.stderr)
+        print(f"✗  pre-commit: {exc}", file=sys.stderr)
         return 1
     return 0
 

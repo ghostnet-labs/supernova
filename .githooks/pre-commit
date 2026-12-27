@@ -1,7 +1,7 @@
 #!/bin/sh
 # Block commits without a successful scan. setup.sh --fix sets core.hooksPath.
 if ! command -v python3 >/dev/null 2>&1; then
-  echo "pre-commit: python3 is not installed; required secret scan cannot run" >&2
+  echo "✗  pre-commit: python3 is not installed, so nothing can look for secrets" >&2
   exit 1
 fi
 hook_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd) || exit 1
