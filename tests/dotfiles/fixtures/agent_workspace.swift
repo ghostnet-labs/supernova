@@ -157,19 +157,23 @@ private final class Lookups: @unchecked Sendable { var count = 0 }
         worktrees.pullRefreshInterval = 0
         worktrees.refresh(quietly: true); try await pause()
         check(lookups.count == 1, "a closed window looks up pull requests once, not on every refresh: \(lookups.count)")
-        workspace.setVisible(true); try await pause { lookups.count == 2 }
-        check(lookups.count == 2, "opening the window catches up: \(lookups.count)")
+        worktrees.slowPullRefreshInterval = 0
+        worktrees.refresh(quietly: true); try await pause { lookups.count == 2 }
+        check(lookups.count == 2, "a closed window still looks up pull requests now and then: \(lookups.count)")
+        worktrees.slowPullRefreshInterval = 295
+        workspace.setVisible(true); try await pause { lookups.count == 3 }
+        check(lookups.count == 3, "opening the window catches up: \(lookups.count)")
         workspace.setOnScreen(false)
         worktrees.refresh(quietly: true); try await pause()
-        check(lookups.count == 2, "a window nobody can see looks up no pull requests: \(lookups.count)")
-        workspace.setOnScreen(true); try await pause { lookups.count == 3 }
-        check(lookups.count == 3, "a window that shows again catches up: \(lookups.count)")
+        check(lookups.count == 3, "a window nobody can see doesn't look up pull requests on every refresh: \(lookups.count)")
+        workspace.setOnScreen(true); try await pause { lookups.count == 4 }
+        check(lookups.count == 4, "a window that shows again catches up: \(lookups.count)")
         worktrees.pullRefreshInterval = 55
         workspace.setOnScreen(false); workspace.setOnScreen(true); try await pause()
-        check(lookups.count == 3, "showing again right after a lookup starts no other: \(lookups.count)")
+        check(lookups.count == 4, "showing again right after a lookup starts no other: \(lookups.count)")
         workspace.setVisible(false); workspace.setOnScreen(true)
-        check(worktrees.pausesPulls, "a closed window stays paused")
-        print("PASS: pull request lookups wait for a window that can be seen")
+        check(worktrees.slowsPulls, "a closed window stays slow")
+        print("PASS: pull request lookups slow down while no window can be seen")
 
         // The next launch opens with these lists, but offers to change nothing until it has looked for itself.
         try await pause { defaults.data(forKey: "Workspace.repositories") != nil }

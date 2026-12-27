@@ -1025,8 +1025,8 @@ final class ActivityModel: ObservableObject {
         didSet { defaults.set(hideBots, forKey: "hideBots") }
     }
 
-    /// Open PRs load only while their tab is on screen, at most once a refresh cycle: busy repositories have
-    /// thousands, which took seconds every cycle for a list nobody was looking at.
+    /// Open PRs load once a refresh cycle while their tab is on screen, and once an hour otherwise: busy
+    /// repositories have thousands, which took seconds every cycle for a list nobody was looking at.
     /// Opening the panel also checks for new activity, unless the last check was under a minute ago.
     var panelIsOpen = false { didSet { if panelIsOpen { refresh(age: 60) }; refreshPulls() } }
     var pullsAreSelected = false { didSet { refreshPulls() } }
@@ -1091,7 +1091,8 @@ final class ActivityModel: ObservableObject {
     }
 
     private func refreshPulls() {
-        guard panelIsOpen, pullsAreSelected, pullsAreStale, !repos.isEmpty, !isRefreshingPulls else { return }
+        guard pullsAreStale, !repos.isEmpty, !isRefreshingPulls,
+              panelIsOpen && pullsAreSelected || now().timeIntervalSince(pullsFetchedAt ?? .distantPast) >= 3_600 else { return }
         isRefreshingPulls = true
         pullsAreStale = false
         let requested = repos
@@ -1105,7 +1106,7 @@ final class ActivityModel: ObservableObject {
                 }
                 if requested == repos {
                     pulls = result.pulls
-                    pullsFetchedAt = Date()
+                    pullsFetchedAt = now()
                     pullsError = result.warnings.isEmpty ? nil : result.warnings.joined(separator: "\n")
                     pullsNotice = result.incomplete
                         ? "Showing \(result.pulls.count) of \(result.total) PRs."

@@ -54,7 +54,7 @@ final class WorkspaceModel: ObservableObject {
         sessions.acceptedSchemes = ["agent-workspace"]
         sessions.onChooseSession = { [weak self] id in self?.navigate(WorkspacePage(kind: .conversation, key: id)) }
         worktrees.pullRefreshInterval = 55
-        worktrees.pausesPulls = true
+        worktrees.slowsPulls = true
         worktrees.scan = { [weak self] in
             guard let self else { return ([], [:]) }
             return await WorktreeScanner.scan(projectRoot: Self.projectRoot,
@@ -257,14 +257,14 @@ final class WorkspaceModel: ObservableObject {
     }
     func setVisible(_ value: Bool) {
         visible = value
-        worktrees.pausesPulls = !value
+        worktrees.slowsPulls = !value
         sessions.setBrowserVisible(value && page.kind == .conversation)
         if value { worktrees.refresh(quietly: true) }
     }
     /// Whether any part of the open window can be seen: not while it's minimized, hidden, or covered.
     func setOnScreen(_ value: Bool) {
         guard visible else { return }
-        if value { worktrees.resumePulls() } else { worktrees.pausesPulls = true }
+        if value { worktrees.resumePulls() } else { worktrees.slowsPulls = true }
     }
     func showDiff(_ source: DiffSource) {
         differences[source.id] = source
