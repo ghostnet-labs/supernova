@@ -42,6 +42,7 @@ status() {
     what=Work
   fi
   setup_status_title "supernova $(git -C "$repo_dir" describe --tags --always)" "$what"
+  printf '\n'
   "$updater"
   output="$(mktemp)"
   # shellcheck disable=SC2064
@@ -68,6 +69,7 @@ status() {
 tour() {
   rm -f -- "${XDG_STATE_HOME:-$HOME/.local/state}/supernova/tour"
   setup_status_title "Your new terminal"
+  printf '\n'
   row "Control-R" "finds anything you typed before"
   row "Control-T" "picks a file, and puts its name in your command"
   row "Tab" "lists what fits; type to narrow it down"

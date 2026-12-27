@@ -95,9 +95,9 @@ for shell in /bin/bash zsh; do
       setup_status_summary "0 failure(s), 0 warning(s)" pass "All good"
     ' _ "$STATUS_OUTPUT")"
     if [[ $terminal == true ]]; then
-      [[ "$counts" == $'\n✦  Checking  now\n\n✗  Tools — 1 failure, 12 manual follow-ups\n!  10 warnings\n\n✓  All good' ]]
+      [[ "$counts" == $'\n✦  Checking  now\n✗  Tools — 1 failure, 12 manual follow-ups\n!  10 warnings\n\n✓  All good' ]]
     else
-      [[ "$counts" == $'\n✦  Checking  now\n\n✗  Tools — 1 failure(s), 0 warning(s), 12 manual follow-up(s)\n!  10 warning(s), 0 manual follow-up(s)\n\n[SUMMARY] 0 failure(s), 0 warning(s)' ]]
+      [[ "$counts" == $'\n✦  Checking  now\n✗  Tools — 1 failure(s), 0 warning(s), 12 manual follow-up(s)\n!  10 warning(s), 0 manual follow-up(s)\n\n[SUMMARY] 0 failure(s), 0 warning(s)' ]]
     fi || fail_test "$shell printed counts in another way (terminal: $terminal): $counts"
   done
 done
