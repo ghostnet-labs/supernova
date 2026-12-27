@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # toolbox: setup update | Keep this machine on the newest supernova release.
-# toolbox-args: [--status|--now|--undo|--install [--report URL]|--uninstall|--tools on|off]
+# toolbox-args: [--status|--now|--undo|--asked|--install [--report URL]|--uninstall|--tools on|off]
 # toolbox-example: supernova-update
 # toolbox-example: supernova-update --now
 # Move this checkout to the newest release, apply it, and go back if it breaks.
@@ -39,11 +39,14 @@ Options:
                 release that needs your password is not kept.
   --undo        Go back to the release before this one. Updates by itself then
                 stay there until there is a newer release than the undone one.
+  --asked       Do what another computer asked of this one in the report
+                repository, if anything: update, or go back one release.
   --install     Update every day at 5:00 and 17:00, or once the machine is awake
                 again.
                 Results also go to a private GitHub repository named machines
                 with the same owner as supernova, if this machine can write to
-                it. A work machine keeps its results to itself.
+                it. It then runs --asked every five minutes too. A work machine
+                keeps its results to itself, and takes no requests.
   --report URL  With --install, record results in this Git repository instead,
                 as a machines/NAME branch. Use a private one: results name the
                 machine, what is installed on it, and what failed.
@@ -70,8 +73,7 @@ readonly waiting_since="$state_dir/waiting-since"
 # The release that --undo went back from.
 readonly undone="$state_dir/undone"
 readonly reports="$state_dir/reports.git"
-readonly label="local.supernova-update"
-readonly agent_plist="$HOME/Library/LaunchAgents/$label.plist"
+readonly agents_dir="$HOME/Library/LaunchAgents"
 readonly units_dir="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
 readonly env_file="${SETUP_LOCAL_ENV_FILE:-$repo_dir/.local/.env.zsh}"
 # Files that an app rewrites without being asked, so that a change in one is nobody's
@@ -98,10 +100,18 @@ rewritten=()
 tools=() open=()
 rebuild_apps=false
 reported=false
+asked=false
 
 is_macos() { [[ "$(uname -s)" == Darwin ]]; }
 version_of() { git -C "$1" describe --tags --always; }
 report_remote() { git -C "$repo_dir" config --local supernova.reportRemote; }
+updates_by_itself() { [[ -f "$agents_dir/local.supernova-update.plist" || -f "$units_dir/supernova-update.timer" ]]; }
+# Requests come through the report repository, and never to a work machine.
+takes_requests() { report_remote >/dev/null && ! is_work_machine; }
+# Git that fails instead of asking for a password, which a scheduled run can't type.
+unattended_git() {
+  GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=/bin/false GIT_SSH_COMMAND="ssh -o BatchMode=yes -o ConnectTimeout=8" git "$@"
+}
 join() { local text; text="$(printf '%s; ' "$@")"; printf '%s' "${text%; }"; }
 
 # Right after waking, a machine may not be online yet. Without --force, a release
@@ -203,6 +213,7 @@ facts() {
   if is_macos; then version="$(sw_vers -productVersion)"; else version="$(source /etc/os-release && printf '%s' "$PRETTY_NAME")"; fi
   [[ -z "$version" ]] || printf 'os\t%s\n' "$version"
   df -Pk "$HOME" | awk 'NR == 2 { printf "disk\t%.0f\t%.0f\n", $4 / 1048576, $2 / 1048576 }'
+  ! updates_by_itself || ! takes_requests || printf 'asks\tyes\n'
   tested="$(tested_with)"
   [[ -n "$tested" ]] || return 0
   while IFS=$'\t' read -r kind name version app; do
@@ -319,6 +330,11 @@ update() {
   finish "Updated to $(join "${versions[@]}")"
 }
 
+# Say why nothing can be undone. Who asked for it from elsewhere only sees results.
+not_undone() {
+  if [[ "$asked" == true ]]; then report failed "Not undone: $1"; else setup_status_fail "$1"; fi
+}
+
 # Go back to the release before the one this checkout is on.
 undo() {
   local tag old="" name="${repo_dir##*/}" from
@@ -328,7 +344,7 @@ undo() {
   if [[ "$(git -C "$repo_dir" branch --show-current)" != main ]] ||
     [[ -n "$(work_in "$repo_dir")" ]] ||
     ! git -C "$repo_dir" merge-base --is-ancestor HEAD origin/main; then
-    setup_status_fail "$name has work of your own in it. Commit it to a branch, and go back to main first"
+    not_undone "$name has work of your own in it. Commit it to a branch, and go back to main first"
     return 1
   fi
   while IFS= read -r tag; do
@@ -336,7 +352,7 @@ undo() {
     old="$tag"
     break
   done < <(git -C "$repo_dir" tag --list 'v[0-9]*' --merged HEAD --sort=-v:refname | grep -v -- -)
-  [[ -n "$old" ]] || { setup_status_fail "There is no release before $from"; return 1; }
+  [[ -n "$old" ]] || { not_undone "There is no release before $from"; return 1; }
   reported=false
   # After a second undo, the first one is still the newest release to leave out.
   [[ -e "$undone" ]] || printf '%s\n' "$from" >"$undone"
@@ -353,14 +369,40 @@ on_exit() {
   rm -rf -- "$state_dir/lock"
 }
 
-# Run update or undo, which can't both run at once.
-run() {
+# Only one update or undo can run at once. Fails when another one is running.
+take_lock() {
   mkdir -p "$state_dir"
   if ! mkdir "$state_dir/lock" 2>/dev/null && kill -0 "$(cat "$state_dir/lock/pid" 2>/dev/null)" 2>/dev/null; then
-    setup_status_fail "Another update is running"
     return 1
   fi
   printf '%s\n' "$$" >"$state_dir/lock/pid"
+}
+
+# Do what another computer asked for: the commit on requests/NAME in the report
+# repository has "update" or "undo", a tab and the time as its subject. This looks
+# every five minutes, so it says nothing until there is something to do.
+take_request() {
+  local remote ref="refs/heads/requests/$machine" request commit
+  takes_requests || return 0
+  remote="$(report_remote)"
+  git init -q --bare "$reports"
+  unattended_git -C "$reports" fetch -q "$remote" "+$ref:$ref" 2>/dev/null || return 0
+  request="$(git -C "$reports" for-each-ref --format='%(contents:subject)' "$ref")"
+  commit="$(git -C "$reports" rev-parse "$ref")"
+  take_lock || return 0
+  # It goes first, so that it is taken once however the update ends.
+  if unattended_git -C "$reports" push -q --force-with-lease="$ref:$commit" "$remote" ":$ref" 2>/dev/null &&
+    [[ "$request" =~ ^(update|undo)$'\t'[0-9]{4}-[0-9]{2}-[0-9]{2}\ [0-9]{2}:[0-9]{2}$ ]]; then
+    asked=true
+    run "${BASH_REMATCH[1]}"
+  else
+    rm -rf -- "$state_dir/lock"
+  fi
+}
+
+# Run update or undo.
+run() {
+  [[ "$asked" == true ]] || take_lock || { setup_status_fail "Another update is running"; return 1; }
   trap on_exit EXIT
   [[ -t 1 ]] || setup_status_section "supernova-update $(date '+%Y-%m-%d %H:%M')"
 
@@ -406,7 +448,7 @@ show_status() {
     IFS=$'\t' read -r when message <"$state_dir/tools"
     setup_status_info "Tools last updated here $(days_ago "$when"): $message"
   fi
-  if [[ -f "$agent_plist" || -f "$units_dir/supernova-update.timer" ]]; then
+  if updates_by_itself; then
     setup_status_info "This computer updates every day at 5:00 and 17:00"
   else
     setup_status_info "This computer doesn't update by itself. To turn that on: supernova setup"
@@ -415,19 +457,11 @@ show_status() {
 
 xml_escape() { sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g' <<<"$1"; }
 
+# The LaunchAgent of job $1: update, or asked.
 agent() {
-  printf '%s\n' "<?xml version=\"1.0\" encoding=\"UTF-8\"?>
-<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">
-<plist version=\"1.0\">
-<dict>
-	<key>Label</key>
-	<string>$label</string>
-	<key>ProgramArguments</key>
-	<array>
-		<string>$(xml_escape "$repo_dir/dotfiles/.bin/supernova-update")</string>
-		<string>--now</string>
-	</array>
-	<key>StartCalendarInterval</key>
+  local action=--asked schedule='	<key>StartInterval</key>
+	<integer>300</integer>'
+  [[ "$1" == asked ]] || action=--now schedule='	<key>StartCalendarInterval</key>
 	<array>
 		<dict>
 			<key>Hour</key>
@@ -443,7 +477,19 @@ agent() {
 		</dict>
 	</array>
 	<key>RunAtLoad</key>
-	<true/>
+	<true/>'
+  printf '%s\n' "<?xml version=\"1.0\" encoding=\"UTF-8\"?>
+<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">
+<plist version=\"1.0\">
+<dict>
+	<key>Label</key>
+	<string>local.supernova-$1</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>$(xml_escape "$repo_dir/dotfiles/.bin/supernova-update")</string>
+		<string>$action</string>
+	</array>
+$schedule
 	<key>StandardOutPath</key>
 	<string>$(xml_escape "$state_dir/update.log")</string>
 	<key>StandardErrorPath</key>
@@ -453,44 +499,58 @@ agent() {
 }
 
 install_agent() {
-  mkdir -p "${agent_plist%/*}"
-  agent >"$agent_plist"
-  plutil -lint "$agent_plist" >/dev/null
-  unload_agent "$label"
-  launchctl bootstrap "gui/$(id -u)" "$agent_plist"
+  local plist="$agents_dir/local.supernova-$1.plist"
+  mkdir -p "$agents_dir"
+  agent "$1" >"$plist"
+  plutil -lint "$plist" >/dev/null
+  unload_agent "local.supernova-$1"
+  launchctl bootstrap "gui/$(id -u)" "$plist"
 }
 
+# The systemd timer of job $1: update, or asked.
 timer() {
-  printf '%s\n' '[Unit]' 'Description=Update supernova every day' '' \
-    '[Timer]' 'OnCalendar=*-*-* 05,17:00' 'Persistent=true' '' \
-    '[Install]' 'WantedBy=timers.target'
+  if [[ "$1" == asked ]]; then
+    printf '%s\n' '[Unit]' 'Description=Look for a request to update supernova' '' '[Timer]' 'OnCalendar=*:0/5'
+  else
+    printf '%s\n' '[Unit]' 'Description=Update supernova every day' '' \
+      '[Timer]' 'OnCalendar=*-*-* 05,17:00' 'Persistent=true'
+  fi
+  printf '%s\n' '' '[Install]' 'WantedBy=timers.target'
 }
 
 install_timer() {
+  local action=--now
+  [[ "$1" != asked ]] || action=--asked
   mkdir -p "$units_dir"
   printf '%s\n' '[Unit]' 'Description=Update supernova to its newest release' '' \
-    '[Service]' 'Type=oneshot' "ExecStart=\"$repo_dir/dotfiles/.bin/supernova-update\" --now" \
-    >"$units_dir/supernova-update.service"
-  timer >"$units_dir/supernova-update.timer"
+    '[Service]' 'Type=oneshot' "ExecStart=\"$repo_dir/dotfiles/.bin/supernova-update\" $action" \
+    >"$units_dir/supernova-$1.service"
+  timer "$1" >"$units_dir/supernova-$1.timer"
   systemctl --user daemon-reload
-  systemctl --user enable --now supernova-update.timer
+  systemctl --user enable --now "supernova-$1.timer"
   [[ -e "/var/lib/systemd/linger/$(id -un)" ]] || loginctl enable-linger 2>/dev/null ||
     setup_status_warning "Updates run only while you're logged in; to change that, run: sudo loginctl enable-linger $(id -un)"
 }
+
+# The jobs that a machine which updates by itself has.
+scheduled() { printf 'update\n'; ! takes_requests || printf 'asked\n'; }
 
 # Take over the schedule of a release that changed it, on a machine that updates by
 # itself. launchd ends a job that it unloads, so that waits until this run is over,
 # in a process group of its own.
 refresh_schedule() {
-  if is_macos; then
-    [[ -f "$agent_plist" ]] && ! agent | cmp -s - "$agent_plist" || return 0
-    set -m
-    { while kill -0 "$$" 2>/dev/null; do sleep 1; done; install_agent; } </dev/null >/dev/null 2>&1 &
-    set +m
-  else
-    [[ -f "$units_dir/supernova-update.timer" ]] && ! timer | cmp -s - "$units_dir/supernova-update.timer" || return 0
-    install_timer
-  fi
+  local job
+  updates_by_itself || return 0
+  for job in $(scheduled); do
+    if is_macos; then
+      ! agent "$job" | cmp -s - "$agents_dir/local.supernova-$job.plist" || continue
+      set -m
+      { while kill -0 "$$" 2>/dev/null; do sleep 1; done; install_agent "$job"; } </dev/null >/dev/null 2>&1 &
+      set +m
+    else
+      timer "$job" | cmp -s - "$units_dir/supernova-$job.timer" || install_timer "$job"
+    fi
+  done
 }
 
 is_work_machine() (
@@ -503,8 +563,7 @@ is_work_machine() (
 # Whether this machine can record results in repository $1, without asking for a
 # password: the scheduled run can't type one. Nothing is sent.
 can_send() {
-  GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=/bin/false GIT_SSH_COMMAND="ssh -o BatchMode=yes -o ConnectTimeout=8" \
-    git -C "$repo_dir" -c core.hooksPath=/dev/null push -q --dry-run --force "$1" "HEAD:refs/heads/machines/$machine"
+  unattended_git -C "$repo_dir" -c core.hooksPath=/dev/null push -q --dry-run --force "$1" "HEAD:refs/heads/machines/$machine"
 }
 
 # Without --report, a personal machine's results go to the private repository
@@ -536,6 +595,7 @@ connect() {
 }
 
 install() {
+  local job
   if [[ -n "$1" ]]; then
     can_send "$1" || { setup_status_fail "Can't write to the report repository $1"; return 1; }
     git -C "$repo_dir" config --local supernova.reportRemote "$1"
@@ -543,19 +603,24 @@ install() {
     connect
   fi
   mkdir -p "$state_dir"
-  if is_macos; then install_agent; else install_timer; fi
+  for job in $(scheduled); do
+    if is_macos; then install_agent "$job"; else install_timer "$job"; fi
+  done
   setup_status_pass "This machine updates every day at 5:00 and 17:00"
 }
 
 uninstall() {
-  if is_macos; then
-    unload_agent "$label"
-    rm -f -- "$agent_plist"
-  else
-    systemctl --user disable --now supernova-update.timer 2>/dev/null || true
-    rm -f -- "$units_dir/supernova-update.timer" "$units_dir/supernova-update.service"
-    systemctl --user daemon-reload
-  fi
+  local job
+  for job in update asked; do
+    if is_macos; then
+      unload_agent "local.supernova-$job"
+      rm -f -- "$agents_dir/local.supernova-$job.plist"
+    else
+      systemctl --user disable --now "supernova-$job.timer" 2>/dev/null || true
+      rm -f -- "$units_dir/supernova-$job.timer" "$units_dir/supernova-$job.service"
+      systemctl --user daemon-reload
+    fi
+  done
   setup_status_pass "This machine no longer updates by itself"
 }
 
@@ -585,6 +650,7 @@ main() {
     --status) show_status ;;
     --now) run update ;;
     --undo) run undo ;;
+    --asked) take_request ;;
     --install) install "$report_url" ;;
     --uninstall) uninstall ;;
     *) printf 'error: unknown option: %s\n' "$action" >&2; usage >&2; return 2 ;;
