@@ -139,6 +139,39 @@ class TranscriptParsingTests(unittest.TestCase):
             self.assertEqual(messages[0].phase, "final_answer")
             self.assertEqual(new_offset, path.stat().st_size)
 
+    def test_reads_completed_items_and_shows_no_message_twice(self) -> None:
+        def item(kind: str, text: str, **values: object) -> bytes:
+            content = [{"type": "Text" if kind == "AgentMessage" else "text", "text": text}, {"type": "image", "image_url": "data:"}]
+            return record("2026-12-01T12:00:00Z", "event_msg",
+                          {"type": "item_completed", "item": {"type": kind, "id": "1", "content": content, **values}})
+
+        def event(kind: str, text: str) -> bytes:
+            return record("2026-12-01T12:00:00Z", "event_msg", {"type": kind, "message": text})
+
+        def response(role: str, text: str) -> bytes:
+            return record("2026-12-01T12:00:00Z", "response_item",
+                          {"type": "message", "role": role, "content": [{"type": "input_text", "text": text}]})
+
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "rollout-root.jsonl"
+            path.write_bytes(
+                session_metadata("root", temporary)
+                # An older Codex began the session.
+                + event("user_message", "First") + event("agent_message", "Answer")
+                + response("user", "<environment_context>") + response("user", "Second") + item("UserMessage", "Second")
+                + item("CommandExecution", "ls") + response("assistant", "Reply") + item("AgentMessage", "Reply", phase="final_answer")
+                # In both formats, and the user really sent it twice.
+                + item("UserMessage", "continue") + event("user_message", "continue")
+                + item("UserMessage", "continue") + event("user_message", "continue")
+            )
+            messages, _ = READ_TRANSCRIPT(path)
+        self.assertEqual(
+            [(message.role, message.text) for message in messages],
+            [("user", "First"), ("assistant", "Answer"), ("user", "Second"), ("assistant", "Reply"),
+             ("user", "continue"), ("user", "continue")],
+        )
+        self.assertEqual(messages[3].phase, "final_answer")
+
 
 class TranscriptDiscoveryTests(unittest.TestCase):
     def test_defaults_to_root_sessions_and_marks_exact_open_rollout_live(self) -> None:
@@ -490,6 +523,23 @@ class TranscriptCliTests(unittest.TestCase):
         for incompatible in ("--watch", "--json", "--verbose"):
             with self.subTest(incompatible=incompatible), self.assertRaises(USAGE_ERROR):
                 PARSE_OPTIONS(["--tui", incompatible])
+
+    def test_tui_starts_with_another_python_that_has_textual(self) -> None:
+        run_tui = SCRIPT_GLOBALS["run_tui"]
+        with tempfile.TemporaryDirectory() as temporary:
+            for name, status in {"python3.99": 1, "python3.98": 0, "python3.9": 0, "python3.98-config": 0}.items():
+                (Path(temporary) / name).write_text(f"#!/bin/sh\nexit {status}\n")
+                (Path(temporary) / name).chmod(0o755)
+            with (
+                mock.patch.dict(run_tui.__globals__, {"build_tui_app": mock.Mock(side_effect=RuntimeError("Textual is unavailable"))}),
+                mock.patch.dict(os.environ, {"PATH": temporary}),
+                mock.patch.object(sys, "argv", ["/bin/codex-sessions", "--tui"]),
+                mock.patch("os.execv", side_effect=SystemExit) as execute,
+                self.assertRaises(SystemExit),
+            ):
+                run_tui(REPORT_OPTIONS(tui=True))
+            python = temporary + "/python3.98"
+            execute.assert_called_once_with(python, [python, "/bin/codex-sessions", "--tui"])
 
     @unittest.skipUnless(TEXTUAL_AVAILABLE, "Textual is installed only in the work Python environment")
     def test_textual_app_mounts_with_a_real_transcript(self) -> None:

@@ -476,6 +476,12 @@ def discover_transcript_sessions(codex_home: Path, include_subagents: bool = Fal
     return sessions
 
 
+# Newer Codex versions (0.162 does) complete an item where older ones wrote an event. Their response_item records also
+# hold what Codex adds to a request by itself, so those aren't read.
+MESSAGE_ROLES = {"user_message": "user", "agent_message": "assistant", "UserMessage": "user", "AgentMessage": "assistant"}
+MESSAGE_MARKS = [f'"{name}"'.encode() for name in MESSAGE_ROLES]
+
+
 def transcript_message(record: object, fallback_time: float) -> Optional[TranscriptMessage]:
     """Extract one user-visible message from a JSONL record."""
     if not isinstance(record, dict) or record.get("type") != "event_msg":
@@ -483,9 +489,12 @@ def transcript_message(record: object, fallback_time: float) -> Optional[Transcr
     payload = record.get("payload")
     if not isinstance(payload, dict):
         return None
-    event_type = payload.get("type")
-    role = "user" if event_type == "user_message" else "assistant" if event_type == "agent_message" else ""
     message = payload.get("message")
+    if payload.get("type") == "item_completed" and isinstance(payload.get("item"), dict):
+        payload = payload["item"]
+        content = payload.get("content") if isinstance(payload.get("content"), list) else []
+        message = "".join(str(part["text"]) for part in content if isinstance(part, dict) and part.get("text"))
+    role = MESSAGE_ROLES.get(str(payload.get("type")), "")
     if not role or not isinstance(message, str) or not message.strip():
         return None
     return TranscriptMessage(
@@ -513,18 +522,23 @@ def read_transcript(path: Path, offset: int = 0) -> tuple[list[TranscriptMessage
     complete_size = len(data) if data.endswith(b"\n") else data.rfind(b"\n") + 1
     messages: list[TranscriptMessage] = []
     fallback_time = rollout_stat.st_mtime
+    last_is_item = False
     for raw_line in data[:complete_size].splitlines():
-        if b'"event_msg"' not in raw_line or (
-            b'"user_message"' not in raw_line and b'"agent_message"' not in raw_line
-        ):
+        if b'"event_msg"' not in raw_line or not any(mark in raw_line for mark in MESSAGE_MARKS):
             continue
         try:
             record = json.loads(raw_line)
         except (UnicodeDecodeError, json.JSONDecodeError):
             continue
         message = transcript_message(record, fallback_time)
-        if message:
-            messages.append(message)
+        if not message:
+            continue
+        is_item = record["payload"]["type"] == "item_completed"
+        # The same message right after itself in the other format is one message that was written twice.
+        if messages and is_item != last_is_item and (messages[-1].role, messages[-1].text) == (message.role, message.text):
+            continue
+        messages.append(message)
+        last_is_item = is_item
     return messages, offset + complete_size
 
 
@@ -2168,7 +2182,8 @@ def build_tui_app(options: ReportOptions):
             if isinstance(event.item, SessionItem):
                 self.unread_messages = 0
                 self.set_session_unread(event.item.session.session_id, 0)
-                self.load_session(event.item.session)
+                if event.item.session is not self.selected:  # A new list has loaded it already.
+                    self.load_session(event.item.session)
                 self.update_footer()
 
         def on_list_view_selected(self, event: ListView.Selected) -> None:
@@ -2250,10 +2265,26 @@ def build_tui_app(options: ReportOptions):
     return CodexTranscriptApp()
 
 
+def textual_python() -> Optional[str]:
+    """Another Python on PATH that has Textual: after an update, `python3` is a new version without it."""
+    found = {path.name: path for folder in reversed(os.get_exec_path()) for path in Path(folder).glob("python3.*")
+             if re.fullmatch(r"python3\.\d+", path.name)}
+    for name in sorted(found, key=lambda name: int(name.split(".")[1]), reverse=True):
+        try:
+            check = subprocess.run([found[name], "-c", "from textual.widgets import RichLog"], capture_output=True, timeout=20)
+        except (OSError, subprocess.TimeoutExpired):
+            continue
+        if check.returncode == 0:
+            return str(found[name])
+    return None
+
+
 def run_tui(options: ReportOptions) -> int:
     try:
         app = build_tui_app(options)
     except RuntimeError as error:
+        if python := textual_python():
+            os.execv(python, [python, *sys.argv])
         print(f"Error: {error}", file=sys.stderr)
         return 1
     app.run()
