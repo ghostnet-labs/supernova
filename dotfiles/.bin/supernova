@@ -35,7 +35,7 @@ source "$repo_dir/setup/ui.sh"
 row() { printf '   %s%s%s %s\n' "$UI_BOLD" "$(ui_pad "$1" 18)" "$UI_END" "$2"; }
 
 status() {
-  local env_file="${SETUP_LOCAL_ENV_FILE:-$repo_dir/.local/.env.zsh}" what=Personal output count
+  local env_file="${SETUP_LOCAL_ENV_FILE:-$repo_dir/.local/.env.zsh}" what=Personal output check count
   if [[ ! -r "$env_file" ]]; then
     what="not set up yet"
   elif (unset WORK_ENV; source "$env_file"; [[ "${WORK_ENV:-false}" == true ]]); then
@@ -43,12 +43,15 @@ status() {
   fi
   setup_status_title "supernova $(git -C "$repo_dir" describe --tags --always)" "$what"
   printf '\n'
-  "$updater"
   output="$(mktemp)"
   # shellcheck disable=SC2064
   trap "rm -f -- '$output'" EXIT
+  # The check needs nothing from the status of the computers, which waits for GitHub.
+  "$repo_dir/setup.sh" --check >"$output" 2>&1 &
+  check=$!
+  "$updater"
   setup_status_start "Checking this computer" "$output"
-  "$repo_dir/setup.sh" --check >"$output" 2>&1 || true
+  wait "$check" || true
   count="$(sed -n 's/^\[SUMMARY\] \([0-9]*\) failure(s).*/\1/p' "$output")"
   case "$count" in
     0) setup_status_pass "Everything works here" ;;
