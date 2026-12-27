@@ -1046,7 +1046,7 @@ configure_git_hooks() {
 
   header "Configuring repository Git hooks"
   current="$(git -C "$SETUP_DIR" config --local --get core.hooksPath 2>/dev/null || true)"
-  if [[ "$current" == "$SETUP_GIT_HOOKS_PATH" ]]; then
+  if [[ "${current#"$SETUP_DIR/"}" == "$SETUP_GIT_HOOKS_PATH" ]]; then
     info "Git hooks already use $SETUP_GIT_HOOKS_PATH"
     return 0
   fi

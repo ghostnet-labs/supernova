@@ -420,7 +420,8 @@ check_git_hooks() {
 
   setup_state_check "repository Git hooks"
   hooks_path="$(git -C "$REPO_DIR" config --local --get core.hooksPath 2>/dev/null || true)"
-  if [[ "$hooks_path" == "$SETUP_GIT_HOOKS_PATH" ]]; then
+  # Claude Code writes the full path when it makes a worktree.
+  if [[ "${hooks_path#"$REPO_DIR/"}" == "$SETUP_GIT_HOOKS_PATH" ]]; then
     setup_state_complete "commits and pushes run the tracked Git hooks"
   else
     setup_state_warn "Git hooks path is ${hooks_path:-unset}; expected $SETUP_GIT_HOOKS_PATH"
