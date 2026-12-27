@@ -35,6 +35,17 @@ PATH=/usr/bin:/bin zsh -f -c '
 ' zsh "$repo_dir/dotfiles/functions" || fallback_status=$?
 [[ "$fallback_status" == 0 ]] || fail_test "ll fallback did not load as a function"
 
+# Like the real one, this eza reads paths from its input when it is given none.
+eza_dir="$(mktemp -d)"
+print -r -- '#!/bin/sh
+for last; do :; done
+case "$last" in -*) cat >/dev/null ;; esac' >"$eza_dir/eza"
+chmod +x "$eza_dir/eza"
+next_line="$(print 'one\ntwo' | PATH="$eza_dir:/usr/bin:/bin" zsh -f -c '
+  source "$1/shell.zsh"; cd /; read -r line; print -r -- "$line"' zsh "$repo_dir/dotfiles/functions")"
+rm -rf "$eza_dir"
+[[ "$next_line" == one ]] || fail_test "the listing after cd read the input of a loop"
+
 large_dir="$(mktemp -d)"
 for index in {1..501}; do : > "$large_dir/file-$index"; done
 large_listing="$(cd -q "$large_dir" && _setup_chpwd_list 2>&1)"
