@@ -24,7 +24,8 @@ Description:
   installers live in WORK_ROOT/JOB/bin-JOB.
 
   Each successful install records the committed source it was built from (its
-  apps/ directory, apps/lib, and its installer) in .local/app-builds/. --stale
+  apps/ directory, its installer, and what that uses of apps/lib) in
+  .local/app-builds/. --stale
   rebuilds only apps whose committed source has changed since, or that have no
   record yet, and skips one whose installer exits 3 because a tool it needs
   isn'\''t installed. A build from uncommitted edits is not recorded, so the app stays
@@ -80,35 +81,35 @@ if [[ -n "${WORK_ROOT:-}" && -n "${JOB:-}" && -d "$WORK_ROOT/apps" ]]; then
   bin_dirs+=("$WORK_ROOT/$JOB/bin-$JOB")
 fi
 
-# source_of PATH... prints the committed Git object of each path ("none" for a
-# path that doesn't exist), or nothing when an existing path isn't committed, so
-# such an app always counts as stale.
-source_of() {
-  local path ids=() id
-  for path in "$@"; do
-    if [[ ! -e "$path" ]]; then ids+=(none); continue; fi
-    id="$(git -C "$(dirname -- "$path")" rev-parse --verify --quiet "HEAD:./$(basename -- "$path")" 2>/dev/null)" || return 0
-    ids+=("$id")
-  done
-  printf '%s\n' "${ids[*]}"
+# paths_of DIR NAME COMMAND sets own to the paths of app NAME relative to DIR, and
+# shared to what it uses of apps/lib, relative to apps: the ../lib/PATH that its
+# installer and its scripts name, or everything if they name nothing there.
+paths_of() {
+  local path
+  own=("$2" "../${3#"${1%/*}/"}") shared=()
+  [[ "$1" != "${app_dirs[0]}" ]] || while IFS= read -r path; do shared+=("${path#../}"); done < <(
+    grep -ohE '\.\./lib/[A-Za-z0-9._/-]*[A-Za-z0-9]' "$3" "$1/$2"/*.sh 2>/dev/null | sort -u)
+  ((${#shared[@]})) || shared=(lib)
 }
 
-# dirty_of PATH... prints something when any existing path has uncommitted or
-# untracked changes.
-dirty_of() {
-  local path
-  for path in "$@"; do
-    [[ -e "$path" ]] || continue
-    git -C "$(dirname -- "$path")" status --porcelain -- "$(basename -- "$path")" 2>/dev/null
-  done
+# source_of DIR PATH... prints the committed Git object of each path that exists, or
+# fails when one isn't committed, so that such an app always counts as stale.
+source_of() {
+  local dir="$1" path objects=()
+  shift
+  for path in "$@"; do [[ ! -e "$dir/$path" ]] || objects+=("HEAD:./$path"); done
+  ((${#objects[@]} == 0)) || git -C "$dir" rev-parse "${objects[@]}" 2>/dev/null
 }
+
+# dirty_of DIR PATH... prints something when a path has uncommitted or untracked changes.
+dirty_of() { git -C "$1" status --porcelain -- "${@:2}" 2>/dev/null; }
 
 # An app's installer is the command of the same name in its bin directory, or
 # NAME-app when a CLI already has the bare name.
 names=()
 commands=()
 sources=()
-stamps=()
+dirs=()
 selected=" ${apps[*]-} "
 left_out=" ${SETUP_SKIP-$(git -C "$bin_dir" config --local supernova.skip 2>/dev/null || true)} "
 for i in "${!app_dirs[@]}"; do
@@ -131,11 +132,10 @@ for i in "${!app_dirs[@]}"; do
     fi
     names+=("$name")
     commands+=("$command")
-    source="$(source_of "${app_dirs[i]}/$name" "$lib_dir" "$command")"
-    sources+=("$source")
-    # A build from a dirty tree is stamped empty, which drops its record.
-    [[ -z "$(dirty_of "${app_dirs[i]}/$name" "$lib_dir" "$command")" ]] || source=""
-    stamps+=("$source")
+    dirs+=("${app_dirs[i]}")
+    paths_of "${app_dirs[i]}" "$name" "$command"
+    source="$(source_of "${app_dirs[i]}" "${own[@]}" && source_of "${app_dirs[0]}" "${shared[@]}")" || source=""
+    sources+=("${source//$'\n'/ }")
   done
 done
 for name in ${apps[@]+"${apps[@]}"}; do
@@ -166,15 +166,15 @@ if [[ "$stale" == true ]]; then
     recorded="$(cat -- "$builds/${names[i]}" 2>/dev/null || true)"
     if [[ -z "${sources[i]}" || "$recorded" != "${sources[i]}" ]]; then keep+=("$i"); fi
   done
-  stale_names=() stale_commands=() stale_sources=() stale_stamps=()
+  stale_names=() stale_commands=() stale_sources=() stale_dirs=()
   for i in ${keep[@]+"${keep[@]}"}; do
     stale_names+=("${names[i]}") stale_commands+=("${commands[i]}") stale_sources+=("${sources[i]}")
-    stale_stamps+=("${stamps[i]}")
+    stale_dirs+=("${dirs[i]}")
   done
   names=(${stale_names[@]+"${stale_names[@]}"})
   commands=(${stale_commands[@]+"${stale_commands[@]}"})
   sources=(${stale_sources[@]+"${stale_sources[@]}"})
-  stamps=(${stale_stamps[@]+"${stale_stamps[@]}"})
+  dirs=(${stale_dirs[@]+"${stale_dirs[@]}"})
   if ((${#names[@]} == 0)); then
     [[ "$list" == true ]] || printf 'All %d apps match their source\n' "$total"
     exit 0
@@ -199,6 +199,12 @@ record() {
   mkdir -p -- "$builds" && printf '%s\n' "$2" >"$builds/$1.tmp" && mv -f -- "$builds/$1.tmp" "$builds/$1"
 }
 
+# A build from a dirty tree drops the app's record.
+for i in "${!names[@]}"; do
+  paths_of "${dirs[i]}" "${names[i]}" "${commands[i]}"
+  [[ -z "$(dirty_of "${dirs[i]}" "${own[@]}")$(dirty_of "${app_dirs[0]}" "${shared[@]}")" ]] || sources[i]=""
+done
+
 logs="$(mktemp -d "${TMPDIR:-/tmp}/reinstall-apps.XXXXXX")"
 trap 'rm -rf -- "$logs"' EXIT
 printf '→ Rebuilding %d apps in parallel\n' "${#names[@]}"
@@ -211,7 +217,7 @@ for i in "${!names[@]}"; do
     status=0
     "${commands[i]}" --install </dev/null >"$logs/${names[i]}" 2>&1 || status=$?
     if ((status == 0)); then
-      record "${names[i]}" "${stamps[i]}"
+      record "${names[i]}" "${sources[i]}"
       printf '%s %s (%ds)\n' "$ok" "${names[i]}" "$((SECONDS - started))"
     elif ((status == 3)) && [[ "$stale" == true ]]; then
       printf '– %s skipped: %s\n' "${names[i]}" "$(tail -n 1 "$logs/${names[i]}" | sed 's/^error: //')"
