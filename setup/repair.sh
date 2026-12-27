@@ -1183,11 +1183,12 @@ install_fonts_linux() {
 
   mkdir -p "$font_dir"
 
-  local base_url="https://github.com/romkatv/powerlevel10k-media/raw/master"
+  # github.com/…/raw redirects here, and sometimes answers 503 for a while.
+  local base_url="https://raw.githubusercontent.com/romkatv/powerlevel10k-media/master"
   for font in "${missing_fonts[@]}"; do
     encoded_font="${font// /%20}"
     if ! run_spinner "Downloading $font" \
-      curl -fsSL --retry 3 -o "$font_dir/$font" "$base_url/$encoded_font"; then
+      curl -fsSL --retry 5 -o "$font_dir/$font" "$base_url/$encoded_font"; then
       fail "Failed to download $font"
     fi
   done
