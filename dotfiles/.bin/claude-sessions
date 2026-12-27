@@ -370,26 +370,44 @@ def session_row(path: Path, live: Optional[LiveSession], cache=None, archived: b
     }
 
 
+def kept_row(cache, path: Path, basis: object, build, *sources: Path) -> Optional[dict[str, object]]:
+    """The row that BUILD makes, reused for a finished session until its BASIS, transcript or another source changes."""
+    if not for_app(cache):
+        return build()
+    stamps = []
+    for source in (path, *sources):
+        try:
+            info = source.stat()
+            stamps.append((info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns))
+        except OSError:
+            stamps.append(None)
+    kept = cache.rows.get(path)
+    if not kept or kept[0] != (basis, stamps):
+        row = build()
+        if row and row["liveness"] == "CLOSED":
+            cache.rows[path] = (basis, stamps), dict(row)
+        return row
+    elapsed = time.time() - kept[1]["state_started_at"]
+    return {**kept[1], "state_elapsed_seconds": elapsed, "state_elapsed": duration_text(elapsed)}
+
+
 def subagent_rows(root: dict[str, object], now: float, seen: set[str], cache=None, include_finished: bool = False) -> list[dict[str, object]]:
     """Return children of a session, optionally retaining completed child history.
 
     Resuming a session can copy its children into the new one, so skip those SEEN under a newer session.
     """
     directory = Path(str(root["transcript_path"])).with_suffix("") / "subagents"
-    rows: list[dict[str, object]] = []
-    for path in directory.glob("agent-*.jsonl"):
-        session_id = path.stem.removeprefix("agent-")
-        if session_id in seen:
-            continue
+    inherited = {key: root[key] for key in ("agent", "cwd", "git_branch", "liveness", "herdr_socket", "herdr_pane", "tmux_socket", "tmux_pane", "live_pid")}
+
+    def build() -> Optional[dict[str, object]]:
         try:
             modified = path.stat().st_mtime
         except OSError:
-            continue
+            return None
         summary = scan_transcript(path, cache)
         live = root["liveness"] == "OPEN" and summary["stop"] != "end_turn"
         if not live and not include_finished:
-            continue
-        seen.add(session_id)
+            return None
         status = ("BUSY" if now - modified <= SUBAGENT_ACTIVE_SECONDS else "IDLE") if live else "CLOSED"
         try:
             meta = json.loads(path.with_suffix(".meta.json").read_text(encoding="utf-8"))
@@ -399,9 +417,9 @@ def subagent_rows(root: dict[str, object], now: float, seen: set[str], cache=Non
             meta = {}
         description = str(meta.get("description") or summary["first"] or "-")
         agent_type = str(meta.get("agentType") or "subagent")
-        rows.append({
+        return {
             **session_row(path, None, cache),
-            **{key: root[key] for key in ("agent", "cwd", "git_branch", "liveness", "herdr_socket", "herdr_pane", "tmux_socket", "tmux_pane", "live_pid")},
+            **inherited,
             "session_id": session_id,
             "root_session_id": root["session_id"],
             "parent_thread_id": root["session_id"],
@@ -425,7 +443,14 @@ def subagent_rows(root: dict[str, object], now: float, seen: set[str], cache=Non
             "reasoning_effort": summary["effort"] or "-",
             "table_detail": agent_type,
             "transcript_path": str(path),
-        })
+        }
+
+    rows: list[dict[str, object]] = []
+    for path in directory.glob("agent-*.jsonl"):
+        session_id = path.stem.removeprefix("agent-")
+        if session_id not in seen and (row := kept_row(cache, path, inherited, build, path.with_suffix(".meta.json"))):
+            seen.add(session_id)
+            rows.append(row)
     return rows
 
 
@@ -458,7 +483,8 @@ def collect_rows(home: Path, live_only: bool, include_subagents: bool, limit: Op
             continue
         seen.add(path.stem)
         try:
-            row = session_row(path, live.get(path.stem), cache, archived=archive_flags.get(path.stem, False))
+            running, archived = live.get(path.stem), archive_flags.get(path.stem, False)
+            row = kept_row(cache, path, (running, archived), lambda: session_row(path, running, cache, archived=archived))
         except OSError:
             continue
         rows.append(row)
