@@ -156,6 +156,9 @@ if command -v eza &>/dev/null; then
     # toolbox-example: ll
     # toolbox-example: ll ~/dev
     ll() {
+        # Without a path, eza reads paths from an input that is no terminal, such as
+        # the rest of a loop that uses cd.
+        [[ -n "${(M)@:#[^-]*}" ]] || set -- "$@" .
         if [[ "$PWD" == "$HOME" ]]; then
             eza -almh --icons=always --no-user --git --git-repos "$@"
         else
