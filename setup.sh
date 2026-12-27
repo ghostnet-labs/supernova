@@ -1113,6 +1113,7 @@ run_fix_mode() {
   done
 
   declare -F setup_repair_apply >/dev/null || source "$REPO_DIR/setup/repair.sh"
+  ! setup_status_is_interactive || setup_status_section "Repairs"
   SETUP_REPAIR_WORK_ROOT="$FIX_WORK_ROOT" SETUP_REPAIR_UNATTENDED="$UNATTENDED" \
     setup_repair_apply "$FIX_WORK_ENV" "$FIX_JOB" "${SETUP_PLAN_ACTION_IDS[@]}" || repair_status=$?
 
@@ -1147,7 +1148,10 @@ run_fix_mode() {
       esac
     done
   fi
-  if ((remaining_count == 0)); then
+  if ((remaining_count == 0 && repair_status != 0)); then
+    setup_status_summary "$resolved_count resolved, $remaining_count remaining, $new_count new." warning \
+      "$resolved_count repaired, but something above went wrong"
+  elif ((remaining_count == 0)); then
     setup_status_summary "$resolved_count resolved, $remaining_count remaining, $new_count new." pass "Everything is repaired"
   else
     setup_status_summary "$resolved_count resolved, $remaining_count remaining, $new_count new." warning \
