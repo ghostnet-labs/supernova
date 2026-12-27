@@ -19,6 +19,7 @@ struct AgentWorkspaceApp {
             rootView: { AnyView(WorkspaceView(model: workspace)) }, visibility: workspace.setVisible,
             windowSize: NSSize(width: 1320, height: 820), keepsDockIconWhenClosed: true)
         delegate.onRefresh = { workspace.worktrees.refreshAll() }
+        delegate.onScreen = workspace.setOnScreen
         delegate.configureBrowserWindow = WorkspaceWindowChrome.configure
         delegate.browserFrameAutosaveName = "AgentWorkspace.mainWindow"
         app.delegate = delegate

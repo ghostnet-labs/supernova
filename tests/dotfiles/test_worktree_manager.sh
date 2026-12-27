@@ -26,6 +26,8 @@ grep -q 'Clear search' "$src"
 grep -q 'struct BranchRecord' "$src"
 grep -q '@AppStorage("collapsedRepositories")' "$src"
 grep -q 'FocusReleaser.install()' "$root/apps/agent-workspace/Main.swift"
+# Without it, a covered window goes on looking up pull requests every minute.
+grep -q 'delegate.onScreen = workspace.setOnScreen' "$root/apps/agent-workspace/Main.swift"
 grep -q 'struct ActionBar: View' "$src"
 grep -q 'struct SelectionActions' "$src"
 grep -q 'struct RefreshControl' "$src"

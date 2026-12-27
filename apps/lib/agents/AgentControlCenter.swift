@@ -147,6 +147,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var onRefresh: (() -> Void)?
     var shutdownOwnedWork: (() async -> Void)?
     var configureBrowserWindow: ((NSWindow) -> Void)?
+    /// Told whether any part of the open browser window can be seen: not while it's minimized, hidden, or covered.
+    var onScreen: ((Bool) -> Void)?
     var browserFrameAutosaveName: NSWindow.FrameAutosaveName?
 
     init(store: SessionStore, title: String = "Agent Control Center", rootView: (() -> AnyView)? = nil,
@@ -216,6 +218,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         updateActivationPolicy()
     }
 
+    func windowDidChangeOcclusionState(_ notification: Notification) {
+        if notification.object as? NSWindow === mainWindow { reportOnScreen() }
+    }
+
+    private func reportOnScreen() {
+        if let mainWindow { onScreen?(mainWindow.occlusionState.contains(.visible)) }
+    }
+
     /// Applies the Dock policy. Window tests replace it so their windows never reach
     /// the Dock of the person logged in, and check `dockPolicy` instead.
     static var applyActivationPolicy: (NSApplication.ActivationPolicy) -> Void = { policy in
@@ -273,6 +283,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         activate(mainWindow!)
         setVisible(true)
+        reportOnScreen()
         if Bundle.main.bundleIdentifier != nil && UserDefaults.standard.bool(forKey: "CodexSessions.notifications") { NotificationManager.shared.requestAuthorization() }
     }
 

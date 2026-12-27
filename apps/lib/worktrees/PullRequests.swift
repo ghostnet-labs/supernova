@@ -72,8 +72,9 @@ enum PullRequestClient {
     static let signInMessage = "gh isn't signed in; run gh auth login"
 
     /// Looks up every query concurrently, off the main thread. Repositories whose origin isn't on github.com are skipped.
-    static func lookup(_ queries: [PullRequestQuery]) async -> PullRequestLookup {
-        let repositories = await resolve(queries)
+    /// Git runs only for repositories whose origin the cache doesn't know.
+    static func lookup(_ queries: [PullRequestQuery], cache: RepositoryCache = RepositoryCache()) async -> PullRequestLookup {
+        let repositories = await resolve(queries, cache: cache)
         guard !repositories.isEmpty else { return PullRequestLookup() }
         let results = await withTaskGroup(of: BatchResult.self) { group in
             for batch in batches(repositories) { group.addTask { await fetch(batch) } }
@@ -103,15 +104,18 @@ enum PullRequestClient {
         return parts.count == 2 ? (parts[0], parts[1]) : nil
     }
 
-    private static func resolve(_ queries: [PullRequestQuery]) async -> [Repository] {
+    private static func resolve(_ queries: [PullRequestQuery], cache: RepositoryCache) async -> [Repository] {
         await withTaskGroup(of: Repository?.self) { group in
             for query in queries where !query.heads.isEmpty {
                 group.addTask {
                     await offload {
-                        guard let remote = try? GitTool.run(["-C", query.repositoryRoot, "remote", "get-url", "origin"], timeout: 5),
-                              let slug = slug(fromRemote: remote, resolveHost: hosts.resolve) else { return nil }
-                        let base = (try? WorktreeActions.defaultBranch(query.repositoryRoot))
-                            .map { $0.hasPrefix("origin/") ? String($0.dropFirst("origin/".count)) : $0 }
+                        let origin = cache.origin(of: query.repositoryRoot) {
+                            // Without an origin git fails and prints nothing, which is worth keeping too; a timeout isn't.
+                            (try? GitTool.run(["-C", query.repositoryRoot, "remote", "get-url", "origin"], allowFailure: true, timeout: 5))
+                                .map { ($0, $0.isEmpty ? nil : try? WorktreeActions.defaultBranch(query.repositoryRoot)) }
+                        }
+                        guard let origin, let slug = slug(fromRemote: origin.address, resolveHost: hosts.resolve) else { return nil }
+                        let base = origin.defaultBranch.map { $0.hasPrefix("origin/") ? String($0.dropFirst("origin/".count)) : $0 }
                         return Repository(root: query.repositoryRoot, owner: slug.owner, name: slug.name,
                                           branches: Dictionary(grouping: query.heads, by: \.value).mapValues { $0.map(\.key).sorted() },
                                           defaultBranch: base.flatMap { query.heads.values.contains($0) ? $0 : nil })

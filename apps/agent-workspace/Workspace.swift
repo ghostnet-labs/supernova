@@ -261,6 +261,11 @@ final class WorkspaceModel: ObservableObject {
         sessions.setBrowserVisible(value && page.kind == .conversation)
         if value { worktrees.refresh(quietly: true) }
     }
+    /// Whether any part of the open window can be seen: not while it's minimized, hidden, or covered.
+    func setOnScreen(_ value: Bool) {
+        guard visible else { return }
+        if value { worktrees.resumePulls() } else { worktrees.pausesPulls = true }
+    }
     func showDiff(_ source: DiffSource) {
         differences[source.id] = source
         navigate(WorkspacePage(kind: .diff, key: source.id))

@@ -812,8 +812,8 @@ final class WorktreeModel: ObservableObject {
     }
 
     /// Tests pass a stub lookup so they never contact GitHub.
-    init(autoRefresh: Bool = true, lookupPulls: @escaping @Sendable ([PullRequestQuery]) async -> PullRequestLookup = { await PullRequestClient.lookup($0) }) {
-        self.lookupPulls = lookupPulls
+    init(autoRefresh: Bool = true, lookupPulls: (@Sendable ([PullRequestQuery]) async -> PullRequestLookup)? = nil) {
+        self.lookupPulls = lookupPulls ?? { [cache] in await PullRequestClient.lookup($0, cache: cache) }
         if autoRefresh { refresh() }
     }
 
@@ -923,6 +923,12 @@ final class WorktreeModel: ObservableObject {
             if pullsError != result.error { pullsError = result.error }
             loadingPulls = false
         }
+    }
+
+    /// Someone can see the window again, so a lookup that is due by now runs at once. The first one waits for a scan.
+    func resumePulls() {
+        pausesPulls = false
+        if lastPullRefresh != .distantPast { lookUpPulls() }
     }
 
     struct Job {
