@@ -165,7 +165,7 @@ enum GitTool {
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = out
         process.standardError = err
-        try process.run()
+        let exited = try process.runSignalingExit()
         let timedOut = TimeoutFlag()
         if let timeout {
             DispatchQueue.global().asyncAfter(deadline: .now() + timeout) {
@@ -180,7 +180,7 @@ enum GitTool {
         DispatchQueue.global().async { errData = err.fileHandleForReading.readDataToEndOfFile(); errDone.signal() }
         let outData = out.fileHandleForReading.readDataToEndOfFile()
         errDone.wait()
-        process.waitUntilExit()
+        exited.wait()
         if timedOut.isSet {
             throw WorktreeError("\((executable as NSString).lastPathComponent) timed out after \(Int(timeout ?? 0))s")
         }
@@ -692,9 +692,9 @@ enum WorktreeActions {
         process.standardOutput = pipe
         process.standardError = FileHandle.nullDevice
         process.standardInput = FileHandle.nullDevice
-        guard (try? process.run()) != nil else { return alias }
+        guard let exited = try? process.runSignalingExit() else { return alias }
         let output = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
-        process.waitUntilExit()
+        exited.wait()
         return output.split(separator: "\n").first { $0.hasPrefix("hostname ") }.map { String($0.dropFirst(9)) } ?? alias
     }
 

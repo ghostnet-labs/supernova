@@ -53,14 +53,10 @@ enum Shell {
         process.standardError = FileHandle.nullDevice
         defer { output.fileHandleForReading.readabilityHandler = nil }
         do {
-            try process.run()
-            let deadline = Date().addingTimeInterval(timeout)
-            while process.isRunning && Date() < deadline {
-                Thread.sleep(forTimeInterval: 0.02)
-            }
-            if process.isRunning {
+            let exited = try process.runSignalingExit()
+            if exited.wait(wallTimeout: .now() + timeout) == .timedOut {
                 process.terminate()
-                process.waitUntilExit()
+                exited.wait()
                 return nil
             }
             guard process.terminationStatus == 0 else { return nil }
