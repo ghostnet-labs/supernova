@@ -182,6 +182,7 @@ struct WorktreeManagerCases {
         try worktreeBadgeCases()
         print("PASS: pull request parsing, request bodies, batching, and GitHub slugs")
         try await checkPullRequestWiring(repo: repo)
+        try checkChanges(in: root + "/changes")
         try await checkCachedScan(in: root + "/cached")
         try await gitCountsCases(root: root)
         try await removalSafetyCases(root: root)
@@ -597,6 +598,26 @@ struct WorktreeManagerCases {
                   "secondary rate limits need a distinct message")
         try check(message(403, #"{"message":"Forbidden"}"#) == "GitHub returned HTTP 403" && message(502) == "GitHub returned HTTP 502",
                   "other failures report their status")
+    }
+
+    /// Git runs for many new files at once, and they still show in its order, after the changes to tracked ones.
+    static func checkChanges(in repo: String) throws {
+        try FileManager.default.createDirectory(atPath: repo, withIntermediateDirectories: true)
+        func write(_ text: String, to file: String) throws { try text.write(toFile: repo + "/" + file, atomically: true, encoding: .utf8) }
+        try write("base\n", to: "tracked")
+        for args in [["init", "-b", "main"], ["add", "."], ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                      "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", "commit", "-m", "base"]] {
+            _ = try GitTool.run(["-C", repo] + args)
+        }
+        try write("changed\n", to: "tracked")
+        for index in 10..<62 { try write(String(repeating: "new \(index)\n", count: index == 12 ? 100_000 : 1), to: "new file \(index)") }
+        let changes = try WorktreeActions.diff(repo)
+        let shown = changes.text.split(separator: "\n").filter { $0.hasPrefix("diff --git ") }.map(String.init)
+        try check(shown == (["tracked"] + (10..<60).map { "new file \($0)" }).map { "diff --git a/\($0) b/\($0)" }, "changes out of order: \(shown)")
+        try check(changes.text.contains("b/new file 12\nnew file mode 100644\n(untracked file not shown: 683 KB)\n"), "a large new file must show its size instead")
+        try check(changes.branch == "main" && changes.untracked.count == 52 && changes.text.hasSuffix("\n… 2 more untracked files not shown"),
+                  "the changes must name the branch and count the files left out")
+        print("PASS: changes list tracked files and then new ones in order")
     }
 
     /// A scan that keeps what it learned matches a full one, and rereads only the repository macOS says changed.

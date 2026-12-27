@@ -340,7 +340,7 @@ enum WorktreeScanner {
     }
 
     /// The result of each call in order, running as many at once as the Mac has cores.
-    private static func concurrently<Input, Output>(_ inputs: [Input], _ work: (Input) -> Output) -> [Output] {
+    static func concurrently<Input, Output>(_ inputs: [Input], _ work: (Input) -> Output) -> [Output] {
         var results = [Output?](repeating: nil, count: inputs.count)
         results.withUnsafeMutableBufferPointer { results in
             DispatchQueue.concurrentPerform(iterations: inputs.count) { results[$0] = work(inputs[$0]) }
@@ -626,21 +626,24 @@ enum WorktreeActions {
 
     /// Uncommitted changes against HEAD, plus untracked files shown as new-file diffs.
     static func diff(_ path: String) throws -> (branch: String, text: String, untracked: Set<String>) {
-        let status = try GitTool.run(["-C", path, "status", "--short", "--branch"])
-        let branch = status.split(separator: "\n").first.map { String($0.dropFirst(3)) } ?? ""
-        var sections = [try GitTool.run(["-C", path, "-c", "color.ui=false", "diff", "HEAD", "--no-ext-diff"])]
-        let untracked = try GitTool.run(["-C", path, "ls-files", "-z", "--others", "--exclude-standard"])
-            .split(separator: "\0").map(String.init)
-        for file in untracked.prefix(maxUntrackedDiffs) {
-            let size = (try? FileManager.default.attributesOfItem(atPath: "\(path)/\(file)")[.size] as? Int) ?? 0
-            if size > maxUntrackedBytes {
-                sections.append("diff --git a/\(file) b/\(file)\nnew file mode 100644\n(untracked file not shown: \(size / 1024) KB)")
-            } else {
+        let parts = try WorktreeScanner.concurrently([
+            ["status", "--short", "--branch"], ["-c", "color.ui=false", "diff", "HEAD", "--no-ext-diff"],
+            ["ls-files", "-z", "--others", "--exclude-standard"]
+        ]) { args in Result { try GitTool.run(["-C", path] + args) } }.map { try $0.get() }
+        let branch = parts[0].split(separator: "\n").first.map { String($0.dropFirst(3)) } ?? ""
+        let untracked = parts[2].split(separator: "\0").map(String.init)
+        let additions = try WorktreeScanner.concurrently(Array(untracked.prefix(maxUntrackedDiffs))) { file in
+            Result<String, Error> {
+                let size = (try? FileManager.default.attributesOfItem(atPath: "\(path)/\(file)")[.size] as? Int) ?? 0
+                if size > maxUntrackedBytes {
+                    return "diff --git a/\(file) b/\(file)\nnew file mode 100644\n(untracked file not shown: \(size / 1024) KB)"
+                }
                 // --no-index exits 1 when the files differ, which they always do here.
-                sections.append(try GitTool.run(["-C", path, "-c", "color.ui=false", "diff", "--no-index", "--no-ext-diff",
-                                                 "--", "/dev/null", file], allowFailure: true))
+                return try GitTool.run(["-C", path, "-c", "color.ui=false", "diff", "--no-index", "--no-ext-diff",
+                                        "--", "/dev/null", file], allowFailure: true)
             }
-        }
+        }.map { try $0.get() }
+        var sections = [parts[1]] + additions
         if untracked.count > maxUntrackedDiffs {
             sections.append("… \(untracked.count - maxUntrackedDiffs) more untracked files not shown")
         }
