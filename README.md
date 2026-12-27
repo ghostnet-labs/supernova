@@ -343,7 +343,7 @@ loads.
 | `dotfiles/.zprofile` | `zprofile.zsh` |
 | `dotfiles/.tmux.conf` | `tmux.conf`; it can add a status bar dashboard by setting `@setup_dashboard` and `command-alias[108]` |
 | `dotfiles/git/config` | `git/config`, through the `dotfiles/git/work.config` link fix mode creates |
-| `toolbox` | Functions and commands from the overlay files above |
+| `toolbox` | Functions, commands and aliases from the overlay files above |
 | `setup/dependencies.sh` | `dependencies.sh`, which appends rows to `SETUP_DEPENDENCIES` |
 | `./setup.sh --test` | `$WORK_ROOT/tests/$JOB/test_*` as Work scope, plus Syntax and Help rows for `bin-$JOB/` and the overlay functions |
 | `./setup.sh --check`, `--fix` | Work checks and scaffolding in `$WORK_DIR` |
@@ -391,7 +391,10 @@ Kubernetes contexts, nodes and pods, and Codex usage, plus a work overlay's
 helpers) are listed by `toolbox` with a one-line description each. Filter with
 any word: `toolbox git`, `toolbox network`, `toolbox kubernetes`, or the job
 name (work helpers appear in a work shell). The description and filter words come
-from a contiguous metadata comment block above each function. Executables in
+from a contiguous metadata comment block above each function; without one, the first
+sentence of the comment there is the description. Aliases, `git` aliases such as
+`git lg`, and functions in `.local/zshrc.zsh` are listed too, so there is nothing
+to register: what a shell can run from these files is what it shows. Executables in
 the managed command directories appear when their directory is on PATH and
 the command is usable. Work commands require `WORK_ENV=true` and the selected
 `JOB`; discovery never loads another environment or executes a command. With

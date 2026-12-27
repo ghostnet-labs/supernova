@@ -41,6 +41,14 @@ untagged_home() { return 1; }
 _private_home() { return 1; }
 precmd() { return 1; }
 EOF
+mkdir -p "$SETUP_DIR/.local" "$tmp_root/git"
+print -r -- "alias fresh-alias='print -r -- fresh'" >"$SETUP_DIR/dotfiles/.aliases"
+print -rl -- '# Only on this computer. More words.' 'function here_only { return 1; }' >"$SETUP_DIR/.local/zshrc.zsh"
+print -r -- "alias work-alias='print -r -- work'" >"$WORK_DIR/.aliases-example-job"
+print -r -- 'work_late() { return 1; }' >"$WORK_DIR/zshrc.zsh"
+export XDG_CONFIG_HOME="$tmp_root" HOME="$tmp_root" GIT_CONFIG_NOSYSTEM=1
+unset SETUP_LOCAL_ENV_FILE GIT_CONFIG_GLOBAL
+git config --file "$tmp_root/git/config" alias.fresh 'log -1'
 cat >"$work_file" <<'EOF'
 fresh_work() { print invoked >>"$tmp_root/invocations"; }
 _private_work() { return 1; }
@@ -50,7 +58,10 @@ cat >"$overlay_file" <<'EOF'
 overlay_work() { return 1; }
 EOF
 for functions_file in "$SETUP_DIR"/dotfiles/functions/*.zsh; do source "$functions_file"; done
+source "$SETUP_DIR/dotfiles/.aliases"
+source "$SETUP_DIR/.local/zshrc.zsh"
 unrelated() { return 1; }
+alias unrelated-alias=true
 WORK_ENV=false JOB=example-job
 output="$(toolbox)" || fail_test "personal listing failed"
 assert_row fresh_home home
@@ -68,7 +79,15 @@ untagged="$(print -r -- "$output" | command grep -v -e '^untagged_home ' | comma
 assert_row homebrew_update home
 assert_row pull_repos home
 assert_row port home
-for name in _private_home precmd chpwd run_spinner unrelated fresh_work; do
+# So does every command, or the picker can't say what it is for.
+untagged="$(command grep -L '^# toolbox: .* | ' "$repo_dir"/dotfiles/.bin/*)"
+[[ -z "$untagged" ]] || fail_test "commands without a toolbox tag: $untagged"
+for row in "fresh-alias +home +Short for: print -r -- fresh" "here_only +local +Only on this computer\\." \
+  "git fresh +home +Short for: git log -1"; do
+  print -r -- "$output" | command grep -Eq "^$row$" || fail_test "missing: $row"
+done
+assert_contains "$(toolbox --describe 'git fresh')" $'Examples:\ngit fresh'
+for name in _private_home precmd chpwd run_spinner unrelated unrelated-alias fresh_work; do
   assert_absent "$name"
 done
 
@@ -77,7 +96,11 @@ output="$(toolbox)" || fail_test "unloaded work listing failed"
 assert_absent fresh_work
 source "$work_file"
 source "$overlay_file"
+source "$WORK_DIR/.aliases-example-job"
+source "$WORK_DIR/zshrc.zsh"
 output="$(toolbox)" || fail_test "work listing failed"
+assert_row work-alias example-job
+assert_row work_late example-job
 assert_row fresh_home home
 assert_row fresh_work example-job
 assert_row overlay_work example-job
@@ -107,6 +130,8 @@ source "$work_file"
 WORK_ENV=false
 output="$(toolbox)" || fail_test "disabled work listing failed"
 assert_absent fresh_work
+assert_absent work-alias
+assert_absent work_late
 WORK_ENV=true JOB=another-job
 output="$(toolbox)" || fail_test "different job listing failed"
 assert_absent fresh_work

@@ -68,6 +68,7 @@ toolbox_output="${on_output#*toolbox:}"
 assert_contains "$toolbox_output" 'acme_fn'
 assert_contains "$toolbox_output" 'acme_widget'
 assert_contains "$toolbox_output" 'acme-hello'
+assert_contains "$toolbox_output" 'acme-alias'
 assert_not_contains "$(cat "$TMP_ROOT/on.err")" 'acme'
 assert_not_contains "$on_output" 'Warning'
 
