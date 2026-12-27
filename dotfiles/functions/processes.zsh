@@ -37,14 +37,12 @@ ports() {
       return 0
       ;;
     -*)
-      print -u2 -r -- "ports: invalid port: $1"
-      print -u2 -r -- "Run 'ports --help' for usage."
+      _say usage ports "invalid port: $1"
       return 2
       ;;
   esac
   (( $# <= 1 )) || {
-    print -u2 -r -- "ports: at most one port is accepted"
-    print -u2 -r -- "Run 'ports --help' for usage."
+    _say usage ports "at most one port is accepted"
     return 2
   }
 
@@ -52,19 +50,19 @@ ports() {
   local -i port_number
   if [[ -n "$port_filter" ]]; then
     if [[ "$port_filter" != <-> ]]; then
-      print -u2 -r -- "ports: invalid port: $port_filter"
+      _say usage ports "invalid port: $port_filter"
       return 2
     fi
     port_number=$(( 10#$port_filter ))
     if (( port_number < 1 || port_number > 65535 )); then
-      print -u2 -r -- "ports: port must be between 1 and 65535"
+      _say usage ports "port must be between 1 and 65535"
       return 2
     fi
     port_filter="$port_number"
   fi
 
   (( $+commands[ss] )) || {
-    print -u2 -r -- "ports: ss is required"
+    _say error "ports: ss is required"
     return 1
   }
 
@@ -72,7 +70,7 @@ ports() {
   if ! ss_output="$(command ss -H -lntup 2>&1)"; then
     ss_error="${ss_output%%$'\n'*}"
     [[ -n "$ss_error" ]] || ss_error="unknown error"
-    print -u2 -r -- "ports: ss failed: $ss_error"
+    _say error "ports: ss failed: $ss_error"
     return 1
   fi
 
@@ -111,15 +109,15 @@ ports() {
 
   if (( row_index == 0 )); then
     if [[ -n "$port_filter" ]]; then
-      print -r -- "No listeners found on port $port_filter."
+      _say info "No listeners found on port $port_filter."
     else
-      print -r -- "No listening TCP or UDP sockets found."
+      _say info "No listening TCP or UDP sockets found."
     fi
     return 0
   fi
 
-  local row_format="%-${proto_width}s %-${address_width}s %${port_width}s %${pid_width}s %-${process_width}s\n"
-  printf "$row_format" "PROTO" "ADDRESS" "PORT" "PID" "PROCESS"
+  local row_format="%-${proto_width}s  %-${address_width}s  %${port_width}s  %${pid_width}s  %-${process_width}s\n"
+  _say head "$row_format" "PROTO" "ADDRESS" "PORT" "PID" "PROCESS"
   for (( row_index = 1; row_index <= ${#protos}; row_index++ )); do
     printf "$row_format" \
       "${protos[$row_index]}" "${addresses[$row_index]}" \
@@ -171,8 +169,7 @@ killport() {
         force=true
         ;;
       -*)
-        print -u2 -r -- "killport: unknown option: $argument"
-        print -u2 -r -- "Run 'killport --help' for usage."
+        _say usage killport "unknown option: $argument"
         return 2
         ;;
       *)
@@ -182,20 +179,19 @@ killport() {
   done
 
   if (( ${#positional} != 1 )); then
-    print -u2 -r -- "killport: exactly one port is required"
-    print -u2 -r -- "Run 'killport --help' for usage."
+    _say usage killport "exactly one port is required"
     return 2
   fi
 
   local port="${positional[1]}"
   local -i port_number
   if [[ "$port" != <-> ]]; then
-    print -u2 -r -- "killport: invalid port: $port"
+    _say usage killport "invalid port: $port"
     return 2
   fi
   port_number=$(( 10#$port ))
   if (( port_number < 1 || port_number > 65535 )); then
-    print -u2 -r -- "killport: port must be between 1 and 65535"
+    _say usage killport "port must be between 1 and 65535"
     return 2
   fi
   port="$port_number"
@@ -203,7 +199,7 @@ killport() {
   local tool
   for tool in ss kill sleep; do
     if (( ! $+commands[$tool] )); then
-      print -u2 -r -- "killport: $tool is required"
+      _say error "killport: $tool is required"
       return 1
     fi
   done
@@ -212,11 +208,11 @@ killport() {
   if ! ss_output="$("$commands[ss]" -H -lntup "sport = :$port" 2>&1)"; then
     ss_error="${ss_output%%$'\n'*}"
     [[ -n "$ss_error" ]] || ss_error="unknown error"
-    print -u2 -r -- "killport: ss failed: $ss_error"
+    _say error "killport: ss failed: $ss_error"
     return 1
   fi
   if [[ -z "$ss_output" ]]; then
-    print -r -- "No listeners found on port $port."
+    _say info "No listeners found on port $port."
     return 0
   fi
 
@@ -234,7 +230,7 @@ killport() {
   done < <(print -rn -- "$ss_output" | command grep -oE '"[^"]+",pid=[0-9]+')
 
   if (( ${#pids} == 0 )); then
-    print -u2 -r -- "killport: a listener exists on port $port, but its process details are unavailable"
+    _say error "killport: a listener exists on port $port, but its process details are unavailable"
     return 1
   fi
 
@@ -243,23 +239,24 @@ killport() {
     (( ${#pids[$row_index]} > pid_width )) && pid_width=${#pids[$row_index]}
     (( ${#processes[$row_index]} > process_width )) && process_width=${#processes[$row_index]}
   done
-  local row_format="%${pid_width}s %-${process_width}s\n"
+  local row_format="%${pid_width}s  %-${process_width}s\n"
   print -r -- "Listeners on port $port:"
-  printf "$row_format" "PID" "PROCESS"
+  _say head "$row_format" "PID" "PROCESS"
   for (( row_index = 1; row_index <= ${#pids}; row_index++ )); do
     printf "$row_format" "${pids[$row_index]}" "${processes[$row_index]}"
   done
 
   local signal="TERM" reply
   [[ "$force" == true ]] && signal="KILL"
-  if ! read -r "reply?Send SIG${signal} to ${#pids} process(es)? [y/N] "; then
-    print -r -- "Canceled."
+  _say prompt "Send SIG${signal} to ${#pids} process${pids[2]:+es}? [y/N] " >&2
+  if ! read -r reply; then
+    _say info "Canceled."
     return 1
   fi
   case "${reply:l}" in
     y|yes) ;;
     *)
-      print -r -- "Canceled."
+      _say info "Canceled."
       return 1
       ;;
   esac
@@ -267,7 +264,7 @@ killport() {
   local -i failure_count=0
   for pid in "${pids[@]}"; do
     if ! "$commands[kill]" "-$signal" -- "$pid"; then
-      print -u2 -r -- "killport: could not send SIG${signal} to PID $pid"
+      _say error "killport: could not send SIG${signal} to PID $pid"
       (( failure_count++ ))
     fi
   done
@@ -277,17 +274,17 @@ killport() {
   local -i attempt
   for (( attempt = 1; attempt <= 10; attempt++ )); do
     if ! remaining="$("$commands[ss]" -H -lntup "sport = :$port" 2>/dev/null)"; then
-      print -u2 -r -- "killport: could not verify whether port $port was released"
+      _say error "killport: could not verify whether port $port was released"
       return 1
     fi
     if [[ -z "$remaining" ]]; then
-      print -r -- "Released port $port."
+      _say pass "Released port $port."
       return 0
     fi
     "$commands[sleep]" 0.1
   done
 
-  print -u2 -r -- "killport: port $port is still in use"
+  _say error "killport: port $port is still in use"
   return 1
 }
 
@@ -331,18 +328,16 @@ psg() {
       shift
       ;;
     -*)
-      print -u2 -r -- "psg: unknown option: $1"
-      print -u2 -r -- "Use 'psg -- QUERY' to search for text beginning with a dash."
+      _say usage psg "unknown option: $1; use 'psg -- QUERY' to search for text beginning with a dash"
       return 2
       ;;
   esac
   (( $# )) || {
-    print -u2 -r -- "psg: a search query is required"
-    print -u2 -r -- "Run 'psg --help' for usage."
+    _say usage psg "a search query is required"
     return 2
   }
   (( $+commands[ps] )) || {
-    print -u2 -r -- "psg: ps is required"
+    _say error "psg: ps is required"
     return 1
   }
 
@@ -352,7 +347,7 @@ psg() {
   if ! ps_output="$(command ps -eo pid=,ppid=,user:32=,%cpu=,%mem=,etime=,args= 2>&1)"; then
     ps_error="${ps_output%%$'\n'*}"
     [[ -n "$ps_error" ]] || ps_error="unknown error"
-    print -u2 -r -- "psg: ps failed: $ps_error"
+    _say error "psg: ps failed: $ps_error"
     return 1
   fi
 
@@ -383,12 +378,12 @@ psg() {
   done <<<"$ps_output"
 
   if (( row_index == 0 )); then
-    print -r -- "No processes found matching: $query"
+    _say info "No processes found matching: $query"
     return 1
   fi
 
-  local row_format="%${pid_width}s %-${user_width}s %${cpu_width}s %${mem_width}s %${elapsed_width}s %s\n"
-  printf "$row_format" "PID" "USER" "CPU" "MEM" "ELAPSED" "COMMAND"
+  local row_format="%${pid_width}s  %-${user_width}s  %${cpu_width}s  %${mem_width}s  %${elapsed_width}s  %s\n"
+  _say head "$row_format" "PID" "USER" "CPU" "MEM" "ELAPSED" "COMMAND"
   for (( row_index = 1; row_index <= ${#pids}; row_index++ )); do
     printf "$row_format" \
       "${pids[$row_index]}" "${users[$row_index]}" \
@@ -435,23 +430,20 @@ hot() {
     cpu|mem)
       ;;
     -*)
-      print -u2 -r -- "hot: unknown option: $1"
-      print -u2 -r -- "Run 'hot --help' for usage."
+      _say usage hot "unknown option: $1"
       return 2
       ;;
     *)
-      print -u2 -r -- "hot: expected cpu or mem, got: $1"
-      print -u2 -r -- "Run 'hot --help' for usage."
+      _say usage hot "expected cpu or mem, got: $1"
       return 2
       ;;
   esac
   if (( $# > 1 )); then
-    print -u2 -r -- "hot: at most one sort mode is accepted"
-    print -u2 -r -- "Run 'hot --help' for usage."
+    _say usage hot "at most one sort mode is accepted"
     return 2
   fi
   (( $+commands[ps] )) || {
-    print -u2 -r -- "hot: ps is required"
+    _say error "hot: ps is required"
     return 1
   }
 
@@ -463,7 +455,7 @@ hot() {
   if ! ps_output="$(command ps -eo pid=,ppid=,user:32=,%cpu=,%mem=,etime=,args= --sort="-$sort_field" 2>&1)"; then
     ps_error="${ps_output%%$'\n'*}"
     [[ -n "$ps_error" ]] || ps_error="unknown error"
-    print -u2 -r -- "hot: ps failed: $ps_error"
+    _say error "hot: ps failed: $ps_error"
     return 1
   fi
 
@@ -494,12 +486,12 @@ hot() {
   done <<<"$ps_output"
 
   if (( row_index == 0 )); then
-    print -r -- "No processes found."
+    _say info "No processes found."
     return 1
   fi
 
-  local row_format="%${pid_width}s %-${user_width}s %${cpu_width}s %${mem_width}s %${elapsed_width}s %s\n"
-  printf "$row_format" "PID" "USER" "CPU" "MEM" "ELAPSED" "COMMAND"
+  local row_format="%${pid_width}s  %-${user_width}s  %${cpu_width}s  %${mem_width}s  %${elapsed_width}s  %s\n"
+  _say head "$row_format" "PID" "USER" "CPU" "MEM" "ELAPSED" "COMMAND"
   for (( row_index = 1; row_index <= ${#pids}; row_index++ )); do
     printf "$row_format" \
       "${pids[$row_index]}" "${users[$row_index]}" \
@@ -543,20 +535,19 @@ pinfo() {
       ;;
   esac
   if (( $# != 1 )); then
-    print -u2 -r -- "pinfo: exactly one PID is required"
-    print -u2 -r -- "Run 'pinfo --help' for usage."
+    _say usage pinfo "exactly one PID is required"
     return 2
   fi
 
   local requested_pid="$1"
   local -i pid_number
   if [[ "$requested_pid" != <-> ]]; then
-    print -u2 -r -- "pinfo: invalid PID: $requested_pid"
+    _say usage pinfo "invalid PID: $requested_pid"
     return 2
   fi
   pid_number=$(( 10#$requested_pid ))
   if (( pid_number < 1 )); then
-    print -u2 -r -- "pinfo: PID must be greater than zero"
+    _say usage pinfo "PID must be greater than zero"
     return 2
   fi
   requested_pid="$pid_number"
@@ -564,7 +555,7 @@ pinfo() {
   local tool
   for tool in ps readlink; do
     if (( ! $+commands[$tool] )); then
-      print -u2 -r -- "pinfo: $tool is required"
+      _say error "pinfo: $tool is required"
       return 1
     fi
   done
@@ -574,9 +565,9 @@ pinfo() {
       [[ -z "$ps_output" ]]; then
     ps_error="${ps_output%%$'\n'*}"
     if [[ -n "$ps_error" ]]; then
-      print -u2 -r -- "pinfo: could not inspect PID $requested_pid: $ps_error"
+      _say error "pinfo: could not inspect PID $requested_pid: $ps_error"
     else
-      print -u2 -r -- "pinfo: process not found: $requested_pid"
+      _say error "pinfo: process not found: $requested_pid"
     fi
     return 1
   fi
@@ -585,7 +576,7 @@ pinfo() {
   local start_day_name start_month start_day start_time start_year command_line
   read -r pid ppid user state cpu mem elapsed start_day_name start_month start_day start_time start_year command_line <<<"$ps_output"
   if [[ "$pid" != "$requested_pid" || -z "$command_line" ]]; then
-    print -u2 -r -- "pinfo: could not parse process information for PID $requested_pid"
+    _say error "pinfo: could not parse process information for PID $requested_pid"
     return 1
   fi
 
@@ -626,20 +617,20 @@ pinfo() {
   fi
 
   local started="$start_day_name $start_month $start_day $start_time $start_year"
-  printf '%-10s %s\n' "FIELD" "VALUE"
-  printf '%-10s %s\n' "PID" "$pid"
-  printf '%-10s %s\n' "PPID" "$ppid"
-  printf '%-10s %s\n' "USER" "$user"
-  printf '%-10s %s\n' "STATE" "$state"
-  printf '%-10s %s\n' "CPU" "${cpu}%"
-  printf '%-10s %s\n' "MEMORY" "${mem}%"
-  printf '%-10s %s\n' "STARTED" "$started"
-  printf '%-10s %s\n' "ELAPSED" "$elapsed"
-  printf '%-10s %s\n' "COMMAND" "$command_line"
-  printf '%-10s %s\n' "EXECUTABLE" "$executable"
-  printf '%-10s %s\n' "CWD" "$working_directory"
-  printf '%-10s %s\n' "OPEN FILES" "$open_files"
-  printf '%-10s %s\n' "LISTENING" "$listening"
+  _say head '%-10s  %s\n' "FIELD" "VALUE"
+  printf '%-10s  %s\n' "PID" "$pid"
+  printf '%-10s  %s\n' "PPID" "$ppid"
+  printf '%-10s  %s\n' "USER" "$user"
+  printf '%-10s  %s\n' "STATE" "$state"
+  printf '%-10s  %s\n' "CPU" "${cpu}%"
+  printf '%-10s  %s\n' "MEMORY" "${mem}%"
+  printf '%-10s  %s\n' "STARTED" "$started"
+  printf '%-10s  %s\n' "ELAPSED" "$elapsed"
+  printf '%-10s  %s\n' "COMMAND" "$command_line"
+  printf '%-10s  %s\n' "EXECUTABLE" "$executable"
+  printf '%-10s  %s\n' "CWD" "$working_directory"
+  printf '%-10s  %s\n' "OPEN FILES" "$open_files"
+  printf '%-10s  %s\n' "LISTENING" "$listening"
 }
 
 _vitals_help() {
@@ -674,8 +665,7 @@ vitals() {
     '')
       ;;
     *)
-      print -u2 -r -- "vitals: does not accept arguments"
-      print -u2 -r -- "Run 'vitals --help' for usage."
+      _say usage vitals "does not accept arguments"
       return 2
       ;;
   esac
@@ -683,34 +673,34 @@ vitals() {
   local tool
   for tool in uptime nproc free df ps numfmt; do
     if (( ! $+commands[$tool] )); then
-      print -u2 -r -- "vitals: $tool is required"
+      _say error "vitals: $tool is required"
       return 1
     fi
   done
   [[ -r /proc/loadavg ]] || {
-    print -u2 -r -- "vitals: /proc/loadavg is unavailable"
+    _say error "vitals: /proc/loadavg is unavailable"
     return 1
   }
 
   local uptime_output cpu_count free_output df_output ps_output
   uptime_output="$(command uptime -p 2>/dev/null)" || {
-    print -u2 -r -- "vitals: could not read system uptime"
+    _say error "vitals: could not read system uptime"
     return 1
   }
   cpu_count="$(command nproc 2>/dev/null)" || {
-    print -u2 -r -- "vitals: could not read online CPU count"
+    _say error "vitals: could not read online CPU count"
     return 1
   }
   free_output="$(command free -b 2>/dev/null)" || {
-    print -u2 -r -- "vitals: could not read memory utilization"
+    _say error "vitals: could not read memory utilization"
     return 1
   }
   df_output="$(command df -B1 --output=size,used,pcent / 2>/dev/null)" || {
-    print -u2 -r -- "vitals: could not read root-disk utilization"
+    _say error "vitals: could not read root-disk utilization"
     return 1
   }
   ps_output="$(command ps -e -o stat= 2>/dev/null)" || {
-    print -u2 -r -- "vitals: could not read process counts"
+    _say error "vitals: could not read process counts"
     return 1
   }
 
@@ -733,7 +723,7 @@ vitals() {
   done <<<"$free_output"
   if [[ "$mem_total" != <-> || "$mem_used" != <-> ||
         "$swap_total" != <-> || "$swap_used" != <-> ]]; then
-    print -u2 -r -- "vitals: could not parse memory utilization"
+    _say error "vitals: could not parse memory utilization"
     return 1
   fi
 
@@ -746,7 +736,7 @@ vitals() {
     fi
   done <<<"$df_output"
   if [[ "$disk_total" != <-> || "$disk_used" != <-> || "$disk_percent" != <->% ]]; then
-    print -u2 -r -- "vitals: could not parse root-disk utilization"
+    _say error "vitals: could not parse root-disk utilization"
     return 1
   fi
 
@@ -762,7 +752,7 @@ vitals() {
   sizes=("${(@f)$(printf '%s\n' "$mem_total" "$mem_used" "$swap_total" "$swap_used" "$disk_total" "$disk_used" |
     command numfmt --to=iec-i --suffix=B --format='%.1f')}")
   if (( ${#sizes} != 6 )); then
-    print -u2 -r -- "vitals: could not format utilization values"
+    _say error "vitals: could not format utilization values"
     return 1
   fi
 
@@ -775,14 +765,14 @@ vitals() {
   fi
 
   uptime_output="${uptime_output#up }"
-  printf '%-9s %s\n' "METRIC" "VALUE"
-  printf '%-9s %s\n' "UPTIME" "$uptime_output"
-  printf '%-9s %s\n' "LOAD" "$load_one $load_five $load_fifteen"
-  printf '%-9s %s\n' "CPUS" "$cpu_count online"
-  printf '%-9s %s\n' "MEMORY" "${sizes[2]} / ${sizes[1]} (${mem_percent}%)"
-  printf '%-9s %s\n' "SWAP" "$swap_detail"
-  printf '%-9s %s\n' "ROOT DISK" "${sizes[6]} / ${sizes[5]} ($disk_percent)"
-  printf '%-9s %s\n' "PROCESSES" "$process_total total, $process_running running"
+  _say head '%-9s  %s\n' "METRIC" "VALUE"
+  printf '%-9s  %s\n' "UPTIME" "$uptime_output"
+  printf '%-9s  %s\n' "LOAD" "$load_one $load_five $load_fifteen"
+  printf '%-9s  %s\n' "CPUS" "$cpu_count online"
+  printf '%-9s  %s\n' "MEMORY" "${sizes[2]} / ${sizes[1]} (${mem_percent}%)"
+  printf '%-9s  %s\n' "SWAP" "$swap_detail"
+  printf '%-9s  %s\n' "ROOT DISK" "${sizes[6]} / ${sizes[5]} ($disk_percent)"
+  printf '%-9s  %s\n' "PROCESSES" "$process_total total, $process_running running"
 }
 
 # toolbox: network process | Inspect connections on a port with sudo lsof.
@@ -790,7 +780,7 @@ vitals() {
 # toolbox-example: port 8080
 port() {
     if [ -z "$1" ]; then
-        echo "Usage: port <port_number>"
+        _say error "port: a port number is required, such as: port 8080"
         return 1
     fi
     sudo lsof -i :$1

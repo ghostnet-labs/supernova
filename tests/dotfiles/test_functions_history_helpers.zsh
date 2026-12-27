@@ -27,6 +27,7 @@ for executable in git rg fd curl ssh wc; do
 done
 original_path=("${path[@]}")
 path=("$tmp_root/bin" "${path[@]}")
+source "$repo_dir/dotfiles/functions/output.zsh"
 source "$repo_dir/dotfiles/functions/history_helpers.zsh"
 [[ ! -e "$HISTORY_HELPER_TRACE" ]] || fail_test 'sourcing invoked an external command'
 
@@ -119,7 +120,7 @@ rm -f "$HISTORY_HELPER_TRACE"
 for helper in "${helpers[@]}"; do expect_status 2 "$helper" --unknown; done
 for helper in gfilelog rfind rcontext rcount ffind httpstatus httpjson sshproxy sshtunnel; do
   expect_status 2 "$helper"
-  assert_contains "$(<"$tmp_root/output")" Usage:
+  assert_equals "$(<"$tmp_root/output")" "✗  $helper: wrong number of arguments"$'\n'"   Run '$helper --help' for usage."
 done
 for count in 0 -1 10001 999999999999999999999 '1+1' '2; touch NEVER'; do expect_status 2 glog "$count"; done
 for helper in gahead gbehind gfiles; do expect_status 2 "$helper" -- '--output=unsafe'; done

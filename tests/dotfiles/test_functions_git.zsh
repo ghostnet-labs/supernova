@@ -100,8 +100,8 @@ assert_contains "$changes_output" "tracked.txt"
 assert_contains "$changes_output" "untracked file.txt"
 
 changes_stat_output="$(cd "$changes_repo" >/dev/null && changes --stat 2>&1)" || fail_test "changes stat report failed"
-assert_contains "$changes_stat_output" "Staged diff:"
-assert_contains "$changes_stat_output" "Unstaged diff:"
+assert_contains "$changes_stat_output" "── Staged diff"
+assert_contains "$changes_stat_output" "── Unstaged diff"
 assert_contains "$changes_stat_output" "staged file.txt"
 assert_contains "$changes_stat_output" "tracked.txt"
 
@@ -141,11 +141,11 @@ command git -C "$names_repo" mv "déjà vu.txt" "über menü.txt"
 print -r -- "edited" >>"$names_repo/café menu.txt"
 print -r -- "new" >"$names_repo/señal ñ.txt"
 names_output="$(cd "$names_repo" >/dev/null && changes 2>&1)" || fail_test "changes names report failed"
-assert_contains "$names_output" $'\n  R.   old.txt -> new.txt\n'
-assert_contains "$names_output" $'\n  R.   déjà vu.txt -> über menü.txt\n'
-assert_contains "$names_output" $'\n  .M   café menu.txt\n'
-assert_contains "$names_output" $'\n  UU   naïve clash.txt\n'
-assert_contains "$names_output" $'\n  ??   señal ñ.txt'
+assert_contains "$names_output" $'\n  R.    old.txt -> new.txt\n'
+assert_contains "$names_output" $'\n  R.    déjà vu.txt -> über menü.txt\n'
+assert_contains "$names_output" $'\n  .M    café menu.txt\n'
+assert_contains "$names_output" $'\n  UU    naïve clash.txt\n'
+assert_contains "$names_output" $'\n  ??    señal ñ.txt'
 assert_contains "$names_output" "Changes: 2 staged, 1 unstaged, 1 untracked, 1 conflicted"
 assert_not_contains "$names_output" '\'
 assert_not_contains "$names_output" '"'
@@ -163,8 +163,8 @@ print -r -- "staged" >>"$stat_names_repo/café menu.txt"
 command git -C "$stat_names_repo" add .
 print -r -- "unstaged" >>"$stat_names_repo/café menu.txt"
 stat_names_output="$(cd "$stat_names_repo" >/dev/null && changes --stat 2>&1)" || fail_test "changes stat names report failed"
-assert_contains "$stat_names_output" $'Staged diff:\n café menu.txt |'
-assert_contains "$stat_names_output" $'Unstaged diff:\n café menu.txt |'
+assert_contains "$stat_names_output" $'── Staged diff\n café menu.txt |'
+assert_contains "$stat_names_output" $'── Unstaged diff\n café menu.txt |'
 assert_not_contains "$stat_names_output" '\'
 assert_not_contains "$stat_names_output" '"'
 
@@ -229,7 +229,7 @@ worktrees_cached_main_row="$(print -r -- "$worktrees_cached_output" | command aw
 assert_contains "$worktrees_cached_main_row" "synced"
 
 worktrees_output="$(cd "$worktrees_repo" >/dev/null && worktrees 2>&1)" || fail_test "worktrees report failed"
-assert_contains "$worktrees_output" "Refreshing origin metadata..."
+assert_contains "$worktrees_output" "✓  Refreshed origin metadata"
 assert_contains "$worktrees_output" "Stashes: 1 (shared by repository)"
 assert_contains "$worktrees_output" "CHANGES"
 print -r -- "$worktrees_output" | command grep -Eq '^STATE +CHANGES +ORIGIN +MAIN +BRANCH +PATH$' || fail_test "worktrees table header is missing"
@@ -293,7 +293,7 @@ assert_contains "$branches_retired_row" "merged"
 assert_contains "$branches_retired_row" "gone"
 
 branches_output="$(cd "$worktrees_repo" >/dev/null && branches 2>&1)" || fail_test "branches refreshed report failed"
-assert_contains "$branches_output" "Refreshing origin metadata..."
+assert_contains "$branches_output" "✓  Refreshed origin metadata"
 assert_contains "$branches_output" "behind:1"
 assert_contains "$branches_output" "gone"
 
@@ -360,7 +360,7 @@ repos_cached_main_row="$(print -r -- "$repos_cached_output" | command awk -v pat
 assert_contains "$repos_cached_main_row" "synced"
 
 repos_output="$(repos "$repos_root" 2>&1)" || fail_test "repos report failed"
-assert_contains "$repos_output" "Refreshing origin metadata..."
+assert_contains "$repos_output" "✓  Refreshed origin metadata"
 print -r -- "$repos_output" | command grep -Eq '^STATE +CHANGES +ORIGIN +AGE +' || fail_test "repos table header is missing"
 assert_contains "$repos_output" "$repos_repo_display"
 assert_contains "$repos_output" "$repos_linked_display"

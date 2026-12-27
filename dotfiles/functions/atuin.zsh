@@ -125,7 +125,7 @@ _setup_atuin_init() {
   if [[ -e "$config_dir/config.toml" ]]; then
     IFS= read -r marker < "$config_dir/config.toml"
     if [[ "$marker" != '# Managed by setup: local Atuin history.' ]]; then
-      print -u2 -r -- "Atuin disabled: $config_dir/config.toml is not setup-managed; move it aside to enable scoped history."
+      _say warning "Atuin disabled: $config_dir/config.toml is not setup-managed; move it aside to enable scoped history." >&2
       return 0
     fi
   fi

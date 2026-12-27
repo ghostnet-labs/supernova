@@ -38,12 +38,14 @@ trap cleanup EXIT INT TERM
   pull_status=0
   pull_output="$(pull_repos)" || pull_status=$?
   [[ "$pull_status" == 1 ]] || fail_test "a pull that failed returned $pull_status"
-  assert_contains "$pull_output" $'[RUNNING] dev/current\n[SKIP] dev/current — Already up to date.'
-  assert_contains "$pull_output" $'[RUNNING] dev/behind\n[COMPLETE] dev/behind'
-  assert_contains "$pull_output" $'[RUNNING] dev/diverged\n[FAIL] dev/diverged — fatal: Not possible to fast-forward, aborting.'
-  assert_contains "$pull_output" "[SKIP] dev/changed — tracked local changes"
-  assert_contains "$pull_output" "[INFO] Repositories: 1 updated, 1 up to date, 1 skipped, 1 failed."
+  assert_contains "$pull_output" "•  dev/current — up to date"
+  assert_contains "$pull_output" "✓  dev/behind — updated"
+  assert_contains "$pull_output" "✗  dev/diverged — fatal: Not possible to fast-forward, aborting."
+  assert_contains "$pull_output" "!  dev/changed — skipped: tracked local changes"
+  assert_contains "$pull_output" $'\n\n[SUMMARY] 1 updated, 1 up to date, 1 skipped, 1 failed\n   dev/diverged — fatal: Not possible to'
   assert_equals "$(command git -C "$HOME/dev/behind" log -1 --format=%s)" two
+  HOME="$tmp_root/empty"
+  assert_contains "$(pull_repos)" "•  No Git repositories found beneath $HOME/dev."
 ) || exit 1
 
 mkdir -p "$tmp_root/dev/good/.git" "$tmp_root/dev/dirty/.git"
@@ -68,10 +70,9 @@ git() {
 run_spinner() {
   local label="$1"
 
-  print -r -- "[RUNNING] $label"
   if [[ "$test_mode" == failure && "$label" == "brew upgrade --cask" ]]; then
     run_spinner_status=1
-    run_spinner_output="Error: simulated cask failure"
+    run_spinner_output=$'Downloading\nError: simulated cask failure'
   elif [[ "$label" == "dev/good" ]]; then
     run_spinner_status=0
     run_spinner_output="Already up to date."
@@ -84,27 +85,22 @@ run_spinner() {
 failure_status=0
 failure_output="$(newdev --verbose)" || failure_status=$?
 [[ "$failure_status" == 1 ]] || fail_test "failure scenario returned $failure_status"
-assert_contains "$failure_output" "[FAIL] brew upgrade --cask — simulated cask failure"
-assert_contains "$failure_output" "[SKIP] dev/good — Already up to date."
-assert_contains "$failure_output" "[SKIP] dev/dirty — tracked local changes"
-assert_contains "$failure_output" $'\n\n[SUMMARY] 1 failure(s)\n'
-summary_output="${failure_output#*$'\n\n[SUMMARY]'}"
-assert_contains "$summary_output" "[FAIL] Homebrew — brew upgrade --cask"
-assert_not_contains "$summary_output" "dev/good"
-assert_not_contains "$summary_output" "dev/dirty"
+assert_contains "$failure_output" "✗  brew upgrade --cask — simulated cask failure"
+assert_contains "$failure_output" "•  dev/good — up to date"
+assert_contains "$failure_output" "!  dev/dirty — skipped: tracked local changes"
+assert_equals "${failure_output#*$'\n\n[SUMMARY] '}" $'0 updated, 1 up to date, 1 skipped, 1 failed\n   brew upgrade --cask — simulated cask failure\n     Downloading\n     Error: simulated cask failure'
 
 test_mode="success"
 skip_status=0
 skip_output="$(newdev)" || skip_status=$?
 [[ "$skip_status" == 0 ]] || fail_test "skip-only scenario returned $skip_status"
-assert_contains "$skip_output" "[SKIP] dev/good — Already up to date."
-assert_contains "$skip_output" "[SKIP] dev/dirty — tracked local changes"
-assert_not_contains "$skip_output" "[SUMMARY]"
-assert_contains "$skip_output" "[COMPLETE] All the things updated"
+assert_contains "$skip_output" "•  dev/good — up to date"
+assert_contains "$skip_output" "!  dev/dirty — skipped: tracked local changes"
+assert_equals "${skip_output#*$'\n\n[SUMMARY] '}" "0 updated, 1 up to date, 1 skipped"
 
 SETUP_DIR="$tmp_root/setup"
-homebrew_update() { print -r -- homebrew >>"$tmp_root/update-order"; }
-pull_repos() { print -r -- repos >>"$tmp_root/update-order"; }
+_newdev_homebrew() { print -r -- homebrew >>"$tmp_root/update-order"; }
+_newdev_repositories() { print -r -- repos >>"$tmp_root/update-order"; }
 # Direct history search must not create a separate review queue on updates.
 mkdir -p "$SETUP_DIR/dotfiles/lib"
 printf '%s\n' 'raise RuntimeError("newdev must not collect review candidates")' \

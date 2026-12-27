@@ -157,7 +157,9 @@ class PickerTests(unittest.TestCase):
         self.marker = self.directory / "executed"
         helpers = self.repository / "dotfiles/functions"
         helpers.mkdir(parents=True)
-        shutil.copy(ROOT / "dotfiles/functions/shell.zsh", helpers)
+        for file in "dotfiles/functions/shell.zsh", "dotfiles/functions/output.zsh", "setup/status_output.sh":
+            (self.repository / file).parent.mkdir(exist_ok=True)
+            shutil.copy(ROOT / file, self.repository / file)
         shutil.copytree(ROOT / "dotfiles/lib", self.repository / "dotfiles/lib")
         (self.repository / "dotfiles/toolbox").mkdir()
         self.catalog_example = "printf '%s\\n' 'multilinefixture' \\\n  '$(touch NEVER)'\n\n"
@@ -190,6 +192,7 @@ class PickerTests(unittest.TestCase):
         fcntl.ioctl(self.fd, termios.TIOCSWINSZ, struct.pack("HHHH", 40, 160, 0, 0))
         self.send(
             f"SETUP_DIR={shlex.quote(str(self.repository))}; WORK_ENV=false; "
+            f"source {shlex.quote(str(helpers / 'output.zsh'))}; "
             f"source {shlex.quote(str(helpers / 'shell.zsh'))}; "
             f"source {shlex.quote(str(helpers / 'fixture.zsh'))}; "
             "bindkey -e; _toolbox_init; _toolbox_init; "

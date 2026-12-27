@@ -79,10 +79,13 @@ assert_equals "$(CODEX_BAL_TEST_PLAN=pro codex_bal)" $'5-hour limit: 100% used (
 assert_equals "$(CODEX_BAL_TEST_PLAN=free codex_bal)" $'No usage limits reported for this plan\n1,234,567 tokens used MTD'
 for codex_plan codex_error in apikey "signed in with an API key" signedout "not signed in to Codex"; do
   codex_status=0
-  codex_output="$(CODEX_BAL_TEST_PLAN=$codex_plan codex_bal 2>&1)" || codex_status=$?
+  codex_output="$(CODEX_BAL_TEST_PLAN=$codex_plan codex_bal 2>&1 >/dev/null)" || codex_status=$?
   [[ "$codex_status" == 1 ]] || fail_test "codex_bal $codex_plan returned $codex_status"
+  assert_contains "$codex_output" "✗  codex_bal: "
   assert_contains "$codex_output" "$codex_error"
 done
+# Errors went to stdout once, where a pipe hid them.
+assert_equals "$(token_usage --bad 2>&1 >/dev/null)" "✗  token_usage: unknown argument: --bad"$'\n'"   Run 'token_usage --help' for usage."
 path=("${original_path[@]}")
 rehash
 

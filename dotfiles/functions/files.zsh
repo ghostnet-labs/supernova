@@ -35,15 +35,14 @@ _space_utilization() {
   local target="$1"
 
   print
-  command df -h "$target" || return $?
-  print
+  command df -h "$target"
 }
 
 _space_summary() {
   local target="$1"
 
   _space_utilization "$target" || return $?
-  print -r -- "Allocated disk usage (immediate children): $target"
+  _say section "Allocated disk usage (immediate children): $target"
 
   # BSD du rejects -a with -d, so size each child on the target's filesystem.
   local device
@@ -62,7 +61,7 @@ _space_files() {
   local target="$1"
 
   _space_utilization "$target" || return $?
-  print -r -- "Largest individual files (allocated; top 50): $target"
+  _say section "Largest individual files (allocated; top 50): $target"
   command find "$target" -xdev -type f -exec du -h {} + 2>/dev/null |
     command sort -hr |
     command sed -n '1,50p'
@@ -89,8 +88,7 @@ space() {
       mode="$1"
       shift
       (( $# <= 1 )) || {
-        print -u2 -r -- "space: $mode accepts at most one path"
-        print -u2 -r -- "Run 'space --help' for usage."
+        _say usage space "$mode accepts at most one path"
         return 2
       }
       target="${1:-$PWD}"
@@ -98,21 +96,18 @@ space() {
     vm)
       shift
       (( $# == 0 )) || {
-        print -u2 -r -- "space: vm does not accept a path"
-        print -u2 -r -- "Run 'space --help' for usage."
+        _say usage space "vm does not accept a path"
         return 2
       }
       target="/"
       ;;
     -*)
-      print -u2 -r -- "space: unknown option: $1"
-      print -u2 -r -- "Run 'space --help' for usage."
+      _say usage space "unknown option: $1"
       return 2
       ;;
     *)
       (( $# <= 1 )) || {
-        print -u2 -r -- "space: expected at most one path"
-        print -u2 -r -- "Run 'space --help' for usage."
+        _say usage space "expected at most one path"
         return 2
       }
       target="${1:-$PWD}"
@@ -120,7 +115,7 @@ space() {
   esac
 
   [[ -d "$target" ]] || {
-    print -u2 -r -- "space: not a directory: $target"
+    _say usage space "not a directory: $target"
     return 2
   }
   target="${target:A}"
@@ -131,7 +126,7 @@ space() {
       ;;
     browse)
       command -v ncdu >/dev/null 2>&1 || {
-        print -u2 -r -- "space: ncdu is required for browse mode"
+        _say error "space: ncdu is required for browse mode"
         return 127
       }
       command ncdu -x -rr "$target"
@@ -173,8 +168,7 @@ mounts() {
       ;;
   esac
   (( $# == 0 )) || {
-    print -u2 -r -- "mounts: this command does not accept arguments"
-    print -u2 -r -- "Run 'mounts --help' for usage."
+    _say usage mounts "this command does not accept arguments"
     return 2
   }
 
@@ -191,18 +185,19 @@ mounts() {
       exclusion_args+=(-x "$filesystem_type")
     done
     df_output="$(command df -hPT "${exclusion_args[@]}" 2>/dev/null)" || {
-      print -u2 -r -- "mounts: could not read filesystem utilization"
+      _say error "mounts: could not read filesystem utilization"
       return 1
     }
     has_type=true
   else
     df_output="$(command df -hP 2>/dev/null)" || {
-      print -u2 -r -- "mounts: could not read filesystem utilization"
+      _say error "mounts: could not read filesystem utilization"
       return 1
     }
   fi
 
-  command awk -v has_type="$has_type" '
+  local table
+  table="$(command awk -v has_type="$has_type" '
     BEGIN {
       device_width = 6
       type_width = 4
@@ -253,21 +248,19 @@ mounts() {
       if (length(use) > use_width) use_width = length(use)
     }
     END {
-      if (row_count == 0) {
-        print "No mounted filesystems found."
-        exit
-      }
-      printf "%-*s %-*s %*s %*s %*s %*s %s\n", device_width, "DEVICE",
+      if (row_count == 0) exit
+      printf "%-*s  %-*s  %*s  %*s  %*s  %*s  %s\n", device_width, "DEVICE",
         type_width, "TYPE", size_width, "SIZE", used_width, "USED",
         avail_width, "AVAIL", use_width, "USE", "MOUNT"
       for (row_index = 1; row_index <= row_count; row_index++) {
-        printf "%-*s %-*s %*s %*s %*s %*s %s\n", device_width,
+        printf "%-*s  %-*s  %*s  %*s  %*s  %*s  %s\n", device_width,
           devices[row_index], type_width, types[row_index], size_width,
           sizes[row_index], used_width, used_values[row_index], avail_width,
           available[row_index], use_width, uses[row_index], mounts[row_index]
       }
     }
-  ' <<<"$df_output"
+  ' <<<"$df_output")"
+  if [[ -n "$table" ]]; then _say table "$table"; else _say info "No mounted filesystems found."; fi
 }
 
 _compress_help() {
@@ -328,8 +321,7 @@ compress() {
         break
         ;;
       -*)
-        print -u2 -r -- "compress: unknown option: $1"
-        print -u2 -r -- "Run 'compress --help' for usage."
+        _say usage compress "unknown option: $1"
         return 2
         ;;
       *)
@@ -340,19 +332,18 @@ compress() {
   done
 
   if (( ${#positional} < 1 || ${#positional} > 2 )); then
-    print -u2 -r -- "compress: a source and optional archive are required"
-    print -u2 -r -- "Run 'compress --help' for usage."
+    _say usage compress "a source and optional archive are required"
     return 2
   fi
 
   local source="${~positional[1]}"
   source="${source:A}"
   [[ -f "$source" || -d "$source" ]] || {
-    print -u2 -r -- "compress: source not found: $source"
+    _say error "compress: source not found: $source"
     return 1
   }
   [[ -r "$source" ]] || {
-    print -u2 -r -- "compress: source is not readable: $source"
+    _say error "compress: source is not readable: $source"
     return 1
   }
 
@@ -367,20 +358,20 @@ compress() {
   archive="${archive:A}"
 
   [[ "$archive" != "$source" ]] || {
-    print -u2 -r -- "compress: archive must differ from source"
+    _say usage compress "archive must differ from source"
     return 2
   }
   if [[ -d "$source" && "$archive" == "$source"/* ]]; then
-    print -u2 -r -- "compress: archive cannot be created inside its source directory"
+    _say usage compress "archive cannot be created inside its source directory"
     return 2
   fi
   [[ -d "${archive:h}" ]] || {
-    print -u2 -r -- "compress: archive directory not found: ${archive:h}"
+    _say error "compress: archive directory not found: ${archive:h}"
     return 1
   }
   if [[ ( -e "$archive" || -L "$archive" ) && "$force" != true ]]; then
-    print -u2 -r -- "compress: archive already exists: $archive"
-    print -u2 -r -- "Use --force to replace it."
+    _say error "compress: archive already exists: $archive"
+    _say detail "Use --force to replace it." >&2
     return 1
   fi
 
@@ -438,20 +429,20 @@ compress() {
       required_tools=(zstd)
       ;;
     *)
-      print -u2 -r -- "compress: unsupported archive format: $archive_name"
+      _say usage compress "unsupported archive format: $archive_name"
       return 2
       ;;
   esac
 
   if [[ "$stream_format" == true && ! -f "$source" ]]; then
-    print -u2 -r -- "compress: .$format accepts files only; use a tar archive for directories"
+    _say usage compress ".$format accepts files only; use a tar archive for directories"
     return 2
   fi
 
   local tool
   for tool in "${required_tools[@]}"; do
     if (( ! $+commands[$tool] )); then
-      print -u2 -r -- "compress: $tool is required for $archive_name"
+      _say error "compress: $tool is required for $archive_name"
       return 1
     fi
   done
@@ -466,7 +457,7 @@ compress() {
 
   local temp_dir temp_archive
   temp_dir="$(command mktemp -d "${archive:h}/.compress.XXXXXX")" || {
-    print -u2 -r -- "compress: could not create temporary output in ${archive:h}"
+    _say error "compress: could not create temporary output in ${archive:h}"
     return 1
   }
   temp_archive="$temp_dir/$archive_name"
@@ -515,7 +506,7 @@ compress() {
     temp_archive=""
     temp_dir=""
     trap - EXIT INT TERM HUP
-    print -u2 -r -- "compress: compression failed: $source"
+    _say error "compress: compression failed: $source"
     return "$compression_status"
   fi
 
@@ -535,7 +526,7 @@ compress() {
       temp_archive=""
       temp_dir=""
       trap - EXIT INT TERM HUP
-      print -u2 -r -- "compress: archive appeared while compressing: $archive"
+      _say error "compress: archive appeared while compressing: $archive"
       return 1
     fi
     command mv -n -- "$temp_archive" "$archive"
@@ -552,7 +543,7 @@ compress() {
       temp_archive=""
       temp_dir=""
       trap - EXIT INT TERM HUP
-      print -u2 -r -- "compress: refused to replace archive: $archive"
+      _say error "compress: refused to replace archive: $archive"
       return 1
     fi
   fi
@@ -637,8 +628,7 @@ extract() {
         break
         ;;
       -*)
-        print -u2 -r -- "extract: unknown option: $1"
-        print -u2 -r -- "Run 'extract --help' for usage."
+        _say usage extract "unknown option: $1"
         return 2
         ;;
       *)
@@ -649,15 +639,14 @@ extract() {
   done
 
   if (( ${#positional} < 1 || ${#positional} > 2 )); then
-    print -u2 -r -- "extract: an archive and optional destination are required"
-    print -u2 -r -- "Run 'extract --help' for usage."
+    _say usage extract "an archive and optional destination are required"
     return 2
   fi
 
   local archive="${~positional[1]}"
   archive="${archive:A}"
   [[ -f "$archive" && -r "$archive" ]] || {
-    print -u2 -r -- "extract: archive not found or unreadable: $archive"
+    _say error "extract: archive not found or unreadable: $archive"
     return 1
   }
 
@@ -731,7 +720,7 @@ extract() {
       required_tools=(zstd)
       ;;
     *)
-      print -u2 -r -- "extract: unsupported archive format: $archive_name"
+      _say usage extract "unsupported archive format: $archive_name"
       return 2
       ;;
   esac
@@ -739,7 +728,7 @@ extract() {
   local tool
   for tool in "${required_tools[@]}"; do
     if (( ! $+commands[$tool] )); then
-      print -u2 -r -- "extract: $tool is required for $archive_name"
+      _say error "extract: $tool is required for $archive_name"
       return 1
     fi
   done
@@ -756,13 +745,13 @@ extract() {
   fi
   destination="${~destination:A}"
   if [[ -e "$destination" && ! -d "$destination" ]]; then
-    print -u2 -r -- "extract: destination is not a directory: $destination"
+    _say error "extract: destination is not a directory: $destination"
     return 1
   fi
   if [[ -d "$destination" && "$force" != true && "$default_stream_destination" != true &&
         -n "$(command find "$destination" -mindepth 1 -maxdepth 1 -print -quit 2>/dev/null)" ]]; then
-    print -u2 -r -- "extract: destination is not empty: $destination"
-    print -u2 -r -- "Use --force to extract there anyway."
+    _say error "extract: destination is not empty: $destination"
+    _say detail "Use --force to extract there anyway." >&2
     return 1
   fi
   command mkdir -p -- "$destination" || return $?
@@ -793,7 +782,7 @@ extract() {
     gz|bz2|xz|zst)
       output_file="$destination/$stem"
       if [[ -e "$output_file" && "$force" != true ]]; then
-        print -u2 -r -- "extract: output already exists: $output_file"
+        _say error "extract: output already exists: $output_file"
         return 1
       fi
       case "$format" in
@@ -809,7 +798,7 @@ extract() {
   esac
 
   if (( extraction_status )); then
-    print -u2 -r -- "extract: extraction failed: $archive_name"
+    _say error "extract: extraction failed: $archive_name"
     return "$extraction_status"
   fi
   print -r -- "Extracted: $archive -> $destination"

@@ -8,18 +8,18 @@
 # toolbox: kubernetes interactive | Select a Kubernetes context and namespace.
 # toolbox-example: k8s_switch
 k8s_switch() {
-  echo "🔍 Select a Kubernetes context:"
+  _say action "Select a Kubernetes context:"
   local context=$(kubectl config get-contexts -o name | fzf --prompt="Context > ")
-  [[ -z "$context" ]] && echo "❌ No context selected." && return
+  [[ -z "$context" ]] && _say info "No context selected." && return
 
-  kubectl config use-context "$context"
+  kubectl config use-context "$context" >/dev/null || return
 
   # A work overlay may set K8S_SWITCH_NAMESPACE to the namespace it uses.
   if [[ -n "${K8S_SWITCH_NAMESPACE:-}" ]]; then
-    kubectl config set-context --current --namespace="$K8S_SWITCH_NAMESPACE"
-    echo "✅ Switched to context: $context with namespace: $K8S_SWITCH_NAMESPACE"
+    kubectl config set-context --current --namespace="$K8S_SWITCH_NAMESPACE" >/dev/null || return
+    _say pass "Switched to context: $context with namespace: $K8S_SWITCH_NAMESPACE"
   else
-    echo "✅ Switched to context: $context"
+    _say pass "Switched to context: $context"
   fi
 }
 
@@ -126,8 +126,7 @@ EOF
 # toolbox-example: kget_notready --watch
 kget_notready() {
   if (( $# > 1 )); then
-    echo "Error: kget_notready does not take positional arguments." >&2
-    echo "Run 'kget_notready --help' for usage." >&2
+    _say usage kget_notready "does not take positional arguments"
     return 2
   fi
 
@@ -142,8 +141,7 @@ kget_notready() {
     -w|"")
       ;;
     *)
-      echo "Error: unknown argument: $1" >&2
-      echo "Run 'kget_notready --help' for usage." >&2
+      _say usage kget_notready "unknown argument: $1"
       return 2
       ;;
   esac
@@ -176,8 +174,7 @@ kget_labels() {
   fi
 
   if [[ -z "$1" ]]; then
-    echo "Error: a node name is required." >&2
-    echo "Run 'kget_labels --help' for usage." >&2
+    _say usage kget_labels "a node name is required"
     return 2
   fi
   local node="$1"
@@ -222,8 +219,7 @@ kget_taints() {
   fi
 
   if [[ -z "$1" ]]; then
-    echo "Error: a node name is required." >&2
-    echo "Run 'kget_taints --help' for usage." >&2
+    _say usage kget_taints "a node name is required"
     return 2
   fi
   local node="$1"
@@ -256,8 +252,7 @@ knodes() {
     return 0
   fi
   if [[ $# -eq 0 ]]; then
-    echo "Error: specify at least one rack name." >&2
-    echo "Run 'knodes --help' for usage." >&2
+    _say usage knodes "specify at least one rack name"
     return 2
   fi
 
@@ -293,8 +288,7 @@ kpods() {
   fi
 
   if [[ -z "$1" ]]; then
-    echo "Error: a node name is required." >&2
-    echo "Run 'kpods --help' for usage." >&2
+    _say usage kpods "a node name is required"
     return 2
   fi
 

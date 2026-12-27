@@ -28,11 +28,11 @@ _history_helpers_prepare() {
   if [[ "${1:-}" == -- ]]; then
     shift
   elif [[ "${1:-}" == -* ]]; then
-    print -u2 -r -- "$name: unknown option: $1; use -- before a literal argument"
+    _say usage "$name" "unknown option: $1; use -- before a literal argument"
     return 2
   fi
   if (( $# < minimum || (maximum >= 0 && $# > maximum) )); then
-    "_${name}_help" >&2
+    _say usage "$name" "wrong number of arguments"
     return 2
   fi
   reply=("$@")
@@ -43,7 +43,7 @@ _history_helpers_require() {
   shift
   for executable in "$@"; do
     if ! whence -p -- "$executable" >/dev/null; then
-      print -u2 -r -- "$name: required command is unavailable: $executable"
+      _say error "$name: required command is unavailable: $executable"
       return 127
     fi
   done
@@ -51,7 +51,7 @@ _history_helpers_require() {
 
 _history_helpers_ref() {
   if [[ "$2" == -* ]]; then
-    print -u2 -r -- "$1: REF cannot begin with a dash"
+    _say usage "$1" "REF cannot begin with a dash"
     return 2
   fi
 }
@@ -117,7 +117,7 @@ glog() {
   _history_helpers_prepare glog 0 1 "$@" || return $?
   local count="${reply[1]:-20}"
   if [[ "$count" != <-> || ${#count} -gt 5 ]] || (( 10#$count < 1 || 10#$count > 10000 )); then
-    print -u2 -r -- 'glog: COUNT must be an integer from 1 through 10000'
+    _say usage glog 'COUNT must be an integer from 1 through 10000'
     return 2
   fi
   _history_helpers_require glog git || return $?
@@ -348,7 +348,7 @@ httpjson() {
 
 _history_helpers_port() {
   if [[ "$2" != <-> || ${#2} -gt 5 ]] || (( 10#$2 < 1 || 10#$2 > 65535 )); then
-    print -u2 -r -- "$1: port must be an integer from 1 through 65535"
+    _say usage "$1" "port must be an integer from 1 through 65535"
     return 2
   fi
 }
@@ -390,7 +390,7 @@ sshtunnel() {
   _history_helpers_port sshtunnel "$local_port" || return $?
   _history_helpers_port sshtunnel "$remote_port" || return $?
   if [[ -z "$remote_host" || "$remote_host" == *[^a-zA-Z0-9_.-]* ]]; then
-    print -u2 -r -- 'sshtunnel: REMOTE_HOST must be a hostname or IPv4 address'
+    _say usage sshtunnel 'REMOTE_HOST must be a hostname or IPv4 address'
     return 2
   fi
   _history_helpers_require sshtunnel ssh || return $?
