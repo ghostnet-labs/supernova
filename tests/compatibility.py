@@ -498,18 +498,27 @@ def font(_):
         raise Failed("the Nerd Font symbols are not in ~/Library/Fonts")
 
 
+STARTING = set()
+
+
 def stays_open(app):
-    """Open an app in the background, and fail unless it still runs after ten seconds."""
+    """Open an app in the background, and fail unless it still runs ten seconds after it and those opened with it started."""
     def running():
         return subprocess.run(["pgrep", "-f", f"^{re.escape(str(app))}/Contents/MacOS/"], capture_output=True, check=False).returncode == 0
 
-    was_open = running()
-    if not was_open:
-        subprocess.run(["open", "-g", "-j", str(app)], check=True)
-    end = time.time() + 60
-    while not running():
-        if time.time() > end:
-            raise Failed(f"{app.stem} did not open")
+    STARTING.add(app)
+    try:
+        was_open = running()
+        if not was_open:
+            subprocess.run(["open", "-g", "-j", str(app)], check=True)
+        end = time.time() + 60
+        while not running():
+            if time.time() > end:
+                raise Failed(f"{app.stem} did not open")
+            time.sleep(0.5)
+    finally:
+        STARTING.discard(app)
+    while STARTING:
         time.sleep(0.5)
     time.sleep(10)
     if not running():
@@ -535,8 +544,8 @@ def own_apps(home):
                 bundle_id(Path(p) / "Contents/Info.plist") == bundle_id(REPO / f"apps/{name}/Info.plist") for name in names)]
     if len(apps) < len(names):
         raise Failed(f"only {len(apps)} of {len(names)} apps are installed: {', '.join(Path(p).stem for p in apps)}")
-    for app in apps:
-        stays_open(Path(app))
+    with ThreadPoolExecutor() as pool:
+        list(pool.map(stays_open, map(Path, apps)))
 
 
 def bundle_id(plist):
@@ -574,11 +583,12 @@ def main():
 
     with tempfile.TemporaryDirectory(prefix="compatibility-", ignore_cleanup_errors=True) as folder:
         scratch = Path(folder).resolve()
-        # Apps one at a time, because they share the screen.
+        # Homebrew's apps all at once, and then supernova's own, which are one check: the
+        # virtual Mac of a rehearsal has 8 GB of memory.
+        groups = ([e for e in entries if not e[2]], [e for e in entries if e[2] and e[1]], [e for e in entries if e[2] and not e[1]])
         with ThreadPoolExecutor(max_workers=6) as pool:
-            quiet = [pool.submit(attempt, e, scratch) for e in entries if not e[2]]
-            for (label, tools, _, _), problem, seconds in itertools.chain(
-                    (future.result() for future in quiet), (attempt(e, scratch) for e in entries if e[2])):
+            for (label, tools, _, _), problem, seconds in itertools.chain.from_iterable(
+                    pool.map(lambda e: attempt(e, scratch), group) for group in groups):
                 if problem is None:
                     print(f"✓  {label} ({seconds:.0f} s)", flush=True)
                     continue
