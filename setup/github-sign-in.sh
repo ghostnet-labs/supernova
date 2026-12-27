@@ -26,7 +26,8 @@ sign_in_clean_up() {
 installed_gh() {
   local dir IFS=:
   for dir in $PATH /opt/homebrew/bin /usr/local/bin /home/linuxbrew/.linuxbrew/bin; do
-    [[ -x "$dir/gh" && ! "$dir/gh" -ef "$sign_in_dir/dotfiles/.bin/gh" ]] || continue
+    # Not the wrapper dotfiles/.bin/gh, of this checkout or another.
+    [[ -x "$dir/gh" ]] && ! head -n 2 "$dir/gh" | grep -aq 'the real gh prints its own help' || continue
     SIGN_IN_GH="$dir/gh"
     return 0
   done
