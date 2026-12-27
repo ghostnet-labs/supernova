@@ -45,13 +45,13 @@ if ! has_list; then
     --staged) exit 0 ;;
     --commits)
       if grep -qx 'WORK_ENV=true' "$lists/.env.zsh" 2>/dev/null; then
-        echo "Not pushed: this work computer has no list of private terms to check for." >&2
-        echo "Run gh auth login --web for the account that owns this repository, or put the terms in $lists/denylist." >&2
+        echo "✗  Not pushed: this work computer has no list of private terms to check for." >&2
+        echo "   Run gh auth login --web for the account that owns this repository, or put the terms in $lists/denylist." >&2
         exit 1
       fi
       ;;
   esac
-  echo "There is no list of private terms, so nothing was checked for them." >&2
+  echo "!  There is no list of private terms, so nothing was checked for them." >&2
   exit 0
 fi
 
@@ -93,6 +93,6 @@ else
   cp "$temporary/hits" "$temporary/left"
 fi
 [ -s "$temporary/left" ] || exit 0
-echo "Private terms found:" >&2
-tr -d '\000' <"$temporary/left" | sed 's/^/  /' >&2
+echo "✗  Private terms found:" >&2
+tr -d '\000' <"$temporary/left" | sed 's/^/   /' >&2
 exit 1

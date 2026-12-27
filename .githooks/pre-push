@@ -8,7 +8,7 @@ check="$(dirname "$0")/../.github/scripts/check_pr.sh"
 # Commits on a remote-tracking branch are not checked again. With none fetched,
 # the whole history, older than these rules, would be.
 if [ -z "$(git for-each-ref --count=1 --format=x refs/remotes)" ]; then
-  echo "pre-push: commit messages not checked; run git fetch first" >&2
+  echo "!  pre-push: commit messages not checked; run git fetch first" >&2
   exit 0
 fi
 status=0
