@@ -19,6 +19,8 @@ for plist in "$root"/apps/*/Info.plist; do
   [[ -x "$installer" ]] || fail_test "no installer for apps/$name"
   grep -qE 'stop_agent$|quit_app "\$app_path/Contents/MacOS/\$executable"' "$installer" ||
     fail_test "$name --install does not stop the running app"
+  # --stale finds the shared code of an app by these paths.
+  ! grep -E '/lib/' "$installer" | grep -qvF '/../lib/' || fail_test "$name uses apps/lib without naming it as ../lib/"
 done
 
 if [[ "$(uname -s)" != Darwin ]]; then
@@ -95,6 +97,28 @@ touch "$tmp/apps/lib/shared.swift"
 git -C "$tmp" add -A
 git -C "$tmp" -c user.name=test -c user.email=test@example.com commit -qm "feat: change shared code"
 assert_equals "$("$run" --stale --list alpha beta | cut -f1)" $'alpha\nbeta'
+
+# An installer that names shared files as ../lib/ is only stale when one of those changes.
+"$run" beta >/dev/null
+echo '# "$source_dir/../lib/used"/*.swift' >>"$tmp/dotfiles/.bin/alpha"
+mkdir "$tmp/apps/lib/used"
+touch "$tmp/apps/lib/used/one.swift"
+git -C "$tmp" add -A
+git -C "$tmp" -c user.name=test -c user.email=test@example.com commit -qm "feat: share code"
+"$run" alpha beta >/dev/null
+echo change >"$tmp/apps/lib/shared.swift"
+git -C "$tmp" -c user.name=test -c user.email=test@example.com commit -qam "feat: change what alpha doesn't use"
+assert_equals "$("$run" --stale --list alpha beta | cut -f1)" beta
+echo change >"$tmp/apps/lib/used/one.swift"
+"$run" alpha >/dev/null
+[[ ! -e "$tmp/.local/app-builds/alpha" ]] || fail_test "a build from dirty shared code was recorded"
+git -C "$tmp" -c user.name=test -c user.email=test@example.com commit -qam "feat: change what alpha uses"
+"$run" alpha >/dev/null
+assert_equals "$("$run" --stale --list alpha)" ""
+echo again >"$tmp/apps/lib/used/one.swift"
+git -C "$tmp" -c user.name=test -c user.email=test@example.com commit -qam "feat: change it again"
+assert_equals "$("$run" --stale --list alpha | cut -f1)" alpha
+rm "$tmp/.local/app-builds/alpha"
 
 # A failed build records nothing, so the app stays stale.
 status=0
