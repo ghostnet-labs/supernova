@@ -137,16 +137,17 @@ progress_output="$(TERM=xterm-256color NO_COLOR=1 SETUP_STATUS_FORCE_TTY=true CO
 [[ "$progress_output" == $'\r\033[K⠿  Checking a very \r\033[K✓  Done' ]] ||
   fail_test "progress line was not cut to the width and replaced: $(printf '%q' "$progress_output")"
 
-# On a real terminal of 40 columns, a long message breaks between words.
-terminal_output="$(python3 -c '
+# On a real terminal of 40 columns, a long message breaks between words, and titles
+# and results are bold.
+on_terminal() { # on_terminal SCRIPT [ARGUMENT...]
+  python3 -c '
 import fcntl, os, pty, struct, sys, termios
 pid, terminal = pty.fork()
 if pid == 0:
     fcntl.ioctl(1, termios.TIOCSWINSZ, struct.pack("HHHH", 30, 40, 0, 0))
     os.environ.pop("COLUMNS", None)
-    os.environ.update(TERM="xterm-256color", NO_COLOR="1")
-    script = "source \"$1\"; setup_status_pass \"$2\"; setup_status_detail \"$2\""
-    os.execv("/bin/bash", ["bash", "-c", script, "_", *sys.argv[1:]])
+    os.environ["TERM"] = "xterm-256color"
+    os.execv("/bin/bash", ["bash", "-c", *sys.argv[1:]])
 output = b""
 try:
     while chunk := os.read(terminal, 4096):
@@ -155,9 +156,15 @@ except OSError:
     pass  # Linux reports the end of a terminal as an error.
 os.waitpid(pid, 0)
 print(output.decode().replace("\r", ""))
-' "$STATUS_OUTPUT" "Everything this computer needs is installed")"
+' "$@"
+}
+terminal_output="$(NO_COLOR=1 on_terminal 'source "$1"; setup_status_pass "$2"; setup_status_detail "$2"' _ \
+  "$STATUS_OUTPUT" "Everything this computer needs is installed")"
 [[ "$terminal_output" == $'✓  Everything this computer needs is\n   installed\n   Everything this computer needs is\n   installed' ]] ||
   fail_test "a message did not break at the terminal's width: $(printf '%q' "$terminal_output")"
+terminal_output="$(unset NO_COLOR; on_terminal 'source "$1"; setup_status_title Title; setup_status_summary x pass Result' _ "$STATUS_OUTPUT")"
+[[ "$terminal_output" == *$'\033[1mTitle\033[0m'*$'\033[1mResult\033[0m'* ]] ||
+  fail_test "title and result are not bold: $(printf '%q' "$terminal_output")"
 
 # The spinner shows the running command's latest output line, with \r-redrawn
 # progress and color escapes reduced to plain text.

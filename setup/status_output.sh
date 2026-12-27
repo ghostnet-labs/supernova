@@ -12,6 +12,7 @@ SETUP_STATUS_INTERVAL="${SETUP_STATUS_INTERVAL:-0.08}"
 SETUP_STATUS_WIDTH=""
 SETUP_STATUS_WRAPPED=""
 SETUP_STATUS_WORDS=""
+SETUP_STATUS_BOLDED=""
 # Mid-tones, which can be read on a light and on a dark background.
 SETUP_STATUS_BOLD=$'\033[1m' SETUP_STATUS_DIM=$'\033[2m' SETUP_STATUS_END=$'\033[0m'
 case "${COLORTERM:-} ${TERM:-}" in
@@ -199,16 +200,19 @@ setup_status_prompt() {
   setup_status_line '→' "$SETUP_STATUS_PINK" "$1"
 }
 
-# Print text $1 in bold in a terminal.
+# Set SETUP_STATUS_BOLDED to text $1, in bold in a terminal. Printing it instead would
+# need the caller's $(), where the output is never a terminal.
 setup_status_bold() {
-  if setup_status_color_enabled; then printf '%s%s%s' "$SETUP_STATUS_BOLD" "$1" "$SETUP_STATUS_END"; else printf '%s' "$1"; fi
+  SETUP_STATUS_BOLDED="$1"
+  ! setup_status_color_enabled || SETUP_STATUS_BOLDED="$SETUP_STATUS_BOLD$1$SETUP_STATUS_END"
 }
 
 # What a command is about to do or show, and a note.
 setup_status_title() {
   setup_status_clear
   printf '\n'
-  setup_status_line '✦' "$SETUP_STATUS_PINK" "$(setup_status_bold "$1")"
+  setup_status_bold "$1"
+  setup_status_line '✦' "$SETUP_STATUS_PINK" "$SETUP_STATUS_BOLDED"
   if setup_status_color_enabled; then
     printf '%s\n' "${2:+  $SETUP_STATUS_DIM$2$SETUP_STATUS_END}"
   else
@@ -231,8 +235,9 @@ setup_status_summary() {
   setup_status_clear
   printf '\n'
   if setup_status_is_interactive; then
-    setup_status_wrap "${3:-$1}"
-    "setup_status_${2:-pass}" "$(setup_status_bold "$SETUP_STATUS_WRAPPED")"
+    setup_status_count_in_words "${3:-$1}"
+    setup_status_bold "$SETUP_STATUS_WORDS"
+    "setup_status_${2:-pass}" "$SETUP_STATUS_BOLDED"
   else
     printf '[SUMMARY] %s\n' "$1"
   fi
