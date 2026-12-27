@@ -10,6 +10,14 @@ enum ClaudeData {
         return FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude")
     }
 
+    /// Where the Claude desktop app writes which sessions are archived, as `claude-sessions` reads it.
+    static var desktopSessions: URL {
+        let value = ProcessInfo.processInfo.environment["CLAUDE_DESKTOP_HOME"] ?? ""
+        let home = value.isEmpty ? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Claude")
+            : URL(fileURLWithPath: value, isDirectory: true)
+        return home.appendingPathComponent("claude-code-sessions")
+    }
+
     static func date(_ value: Any?) -> Date? {
         if let number = value as? NSNumber {
             let seconds = number.doubleValue

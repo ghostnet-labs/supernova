@@ -188,8 +188,8 @@ final class ProviderClient: @unchecked Sendable {
     private var stderr = ""
     /// The least time between two looks at the sessions.
     private let interval: Int
-    /// How often the helper looks by itself. A local one is told about changes, so its own looks are only for an agent
-    /// that ended without writing anything.
+    /// How often the helper looks by itself. A local one is told about changes and watches the agents that run, so its
+    /// own looks are only for what neither reports, and between them it says that it still runs.
     private var pace: Int { host.isEmpty ? interval * 3 : interval }
     private var watch: FolderWatch?
     private var changeWaiting = false
@@ -203,6 +203,7 @@ final class ProviderClient: @unchecked Sendable {
     private var baseline = true
     private var previous: ProviderSnapshot?
     private var receivedAt = Date()
+    private var heardAt = Date()
     private var registered: [SessionProject] = []
     var onSnapshot: ((ProviderSnapshot, Bool) -> Void)?
     var onFailure: ((String) -> Void)?
@@ -216,7 +217,7 @@ final class ProviderClient: @unchecked Sendable {
             self.registered = self.host.isEmpty ? CodexData.projectRoots() : []
             if self.host.isEmpty, !self.stopped {
                 let folders = self.source == .codex ? [CodexData.sessionsDirectory, CodexData.archiveDirectory]
-                    : ["projects", "sessions"].map { ClaudeData.home.appendingPathComponent($0) }
+                    : ["projects", "sessions"].map { ClaudeData.home.appendingPathComponent($0) } + [ClaudeData.desktopSessions]
                 self.watch = FolderWatch(folders, queue: self.queue) { [weak self] in self?.sessionsChanged() }
             }
             self.launch()
@@ -275,6 +276,7 @@ final class ProviderClient: @unchecked Sendable {
         baseline = true
         previous = nil
         receivedAt = Date()
+        heardAt = receivedAt
         let child = Process(), output = Pipe(), stdin = Pipe()
         do {
             var bootstrap: Data?
@@ -338,11 +340,14 @@ final class ProviderClient: @unchecked Sendable {
             watchForSilence(token: token)
             if let bootstrap { write(bootstrap) }
             write(Data(#"{"command":"changes_only"}"#.utf8) + [10])
+            if host.isEmpty { write(Data(#"{"command":"watch","least":\#(interval)}"#.utf8) + [10]) }
         } catch { failed(error.localizedDescription) }
     }
 
     private func receive(_ data: Data, token: Int) {
         guard token == generation, !stopped else { return }
+        heardAt = Date()
+        if data.isEmpty { return }
         do {
             let object = host.isEmpty ? nil : try JSONSerialization.jsonObject(with: data) as? [String: Any]
             if let reply = object, reply["type"] as? String == "transcript" {
@@ -356,8 +361,6 @@ final class ProviderClient: @unchecked Sendable {
             baseline = snapshot.health != .ok
             retry = 1
             onSnapshot?(snapshot, isBaseline)
-            // Codex keeps a running session's file open, and macOS reports a change only once a file is closed.
-            if source == .codex, host.isEmpty, snapshot.sessions.contains(where: \.isLive) { sessionsChanged() }
         } catch {
             baseline = true
             onFailure?(error.localizedDescription)
@@ -368,7 +371,7 @@ final class ProviderClient: @unchecked Sendable {
     private func watchForSilence(token: Int) {
         queue.asyncAfter(deadline: .now() + Double(pace) + 30) { [weak self] in
             guard let self, token == self.generation, !self.stopped else { return }
-            if Date().timeIntervalSince(self.receivedAt) > Double(self.pace) + 30 {
+            if Date().timeIntervalSince(self.heardAt) > Double(self.pace) + 30 {
                 self.onFailure?("\(self.source.command) stopped responding")
                 self.baseline = true
                 if let process = self.process { self.signal(process, SIGKILL) }
