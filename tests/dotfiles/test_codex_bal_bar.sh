@@ -109,10 +109,10 @@ if "$is_macos"; then
 
   installer "$COMMAND" --install >/dev/null || fail_test "reinstall failed"
   assert_equals "$(credit_price)" "0.5"
-  assert_contains "$(installer "$COMMAND" --status)" 'Credit price: $0.5 per Codex credit'
+  assert_contains "$(installer "$COMMAND" --status)" 'A Codex credit costs $0.5'
   installer CODEX_BAL_BAR_CREDIT_USD= "$COMMAND" --install >/dev/null || fail_test "install with an empty credit price failed"
   assert_equals "$(credit_price)" ""
-  assert_contains "$(installer "$COMMAND" --status)" 'Credit price: not set'
+  assert_contains "$(installer "$COMMAND" --status)" 'No price is set for a Codex credit'
   status=0
   installer CODEX_BAL_BAR_CREDIT_USD=abc "$COMMAND" --install >/dev/null 2>&1 || status=$?
   assert_equals "$status" "2"

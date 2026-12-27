@@ -6,6 +6,9 @@
 # Build, install, and manage the Awake macOS menu bar app.
 set -euo pipefail
 
+readonly source_dir="$(cd -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../../apps/awake" && pwd)"
+source "$source_dir/../lib/quit-app.sh"
+
 readonly app_name="Awake"
 readonly executable="Awake"
 
@@ -42,18 +45,16 @@ if (($# == 1)); then
   case "$1" in
     -h|--help) usage; exit 0 ;;
     --install|--open|--status|--uninstall) action="$1" ;;
-    *) printf 'error: unknown option: %s\n' "$1" >&2; usage >&2; exit 2 ;;
+    *) setup_status_usage_error awake "unknown option: $1" || exit ;;
   esac
 fi
-[[ "$(uname -s)" == Darwin ]] || { echo 'error: awake requires macOS' >&2; exit 1; }
-[[ "$(uname -m)" == arm64 ]] || { echo 'error: awake requires Apple Silicon and a native terminal' >&2; exit 1; }
+[[ "$(uname -s)" == Darwin ]] || { setup_status_fail 'awake requires macOS' >&2; exit 1; }
+[[ "$(uname -m)" == arm64 ]] || { setup_status_fail 'awake requires Apple Silicon and a native terminal' >&2; exit 1; }
 version="$(sw_vers -productVersion)"
-[[ "${version%%.*}" -ge 15 ]] || { echo 'error: awake requires macOS 15 or newer' >&2; exit 1; }
+[[ "${version%%.*}" -ge 15 ]] || { setup_status_fail 'awake requires macOS 15 or newer' >&2; exit 1; }
 
-readonly source_dir="$(cd -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../../apps/awake" && pwd)"
 readonly app_dir="${AWAKE_APP_DIR:-$HOME/Applications}"
 readonly app_path="$app_dir/$app_name.app"
-source "$source_dir/../lib/quit-app.sh"
 
 case "$action" in
   --install)
@@ -65,13 +66,13 @@ case "$action" in
     rm -rf -- "$app_path"
     mv "$tmp/$app_name.app" "$app_path"
     reopen_app "$app_path"
-    printf '✓ Installed %s\n' "$app_path"
+    setup_status_pass "Installed $app_path"
     ;;
-  --open) [[ -d "$app_path" ]] || { echo 'error: not installed' >&2; exit 1; }; open "$app_path" ;;
-  --status) [[ -d "$app_path" ]] && echo 'app: installed' || echo 'app: not installed' ;;
+  --open) [[ -d "$app_path" ]] || { setup_status_fail 'Not installed. To install it: awake --install' >&2; exit 1; }; open "$app_path" ;;
+  --status) show_app "$app_path" awake ;;
   --uninstall)
     quit_app "$app_path/Contents/MacOS/$executable"
     rm -rf -- "$app_path"
-    printf '✓ Uninstalled %s\n' "$app_name"
+    setup_status_pass "Uninstalled $app_name"
     ;;
 esac

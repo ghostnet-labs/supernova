@@ -7,6 +7,9 @@
 
 set -euo pipefail
 
+readonly source_dir="$(cd -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../../apps/agent-workspace" && pwd)"
+source "$source_dir/../lib/quit-app.sh"
+
 readonly app_name="Agent Workspace"
 readonly executable="AgentWorkspace"
 readonly agent_label="local.agent-workspace"
@@ -53,21 +56,19 @@ if (($# == 1)); then
   case "$1" in
     -h|--help) usage; exit 0 ;;
     --install|--start|--open|--stop|--status|--uninstall) action="$1" ;;
-    *) printf 'error: unknown option: %s\n' "$1" >&2; usage >&2; exit 2 ;;
+    *) setup_status_usage_error agent-workspace "unknown option: $1" || exit ;;
   esac
 fi
 
 if [[ "$(uname -s)" != Darwin ]]; then
-  printf 'error: agent-workspace requires macOS\n' >&2
+  setup_status_fail 'agent-workspace requires macOS' >&2
   exit 1
 fi
 
-readonly source_dir="$(cd -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../../apps/agent-workspace" && pwd)"
 readonly app_dir="${AGENT_WORKSPACE_APP_DIR:-$HOME/Applications}"
 readonly app_path="$app_dir/$app_name.app"
 readonly agent_plist="$HOME/Library/LaunchAgents/$agent_label.plist"
 readonly domain="gui/$(id -u)"
-source "$source_dir/../lib/quit-app.sh"
 
 agent_loaded() { launchctl print "$domain/$agent_label" >/dev/null 2>&1; }
 # bootout returns before launchd removes the service, and a kickstart in that window starts nothing.
@@ -76,7 +77,7 @@ stop_agent() {
   launchctl bootout "$domain/$agent_label" 2>/dev/null || true
   local _
   for _ in {1..100}; do agent_loaded || return 0; sleep 0.1; done
-  printf 'warning: launchd has not removed %s yet\n' "$agent_label" >&2
+  setup_status_warning "launchd has not removed $agent_label yet" >&2
 }
 start_agent() {
   if agent_loaded; then launchctl kickstart "$domain/$agent_label"
@@ -112,7 +113,7 @@ cleanup_install() {
   local result=$?
   trap - EXIT
   if [[ "${install_started:-false}" == true && "${install_committed:-false}" != true ]]; then
-    printf 'error: installation failed; restoring previous Agent Workspace\n' >&2
+    setup_status_fail 'Installation failed; restoring previous Agent Workspace' >&2
     stop_agent
     quit_app "$app_path/Contents/MacOS/$executable" || true
     rm -rf -- "$app_path"
@@ -131,11 +132,11 @@ cleanup_install() {
 }
 
 install_app() {
-  command -v swiftc >/dev/null || { echo 'error: swiftc not found' >&2; exit 1; }
-  command -v codesign >/dev/null || { echo 'error: codesign not found' >&2; exit 1; }
+  command -v swiftc >/dev/null || { setup_status_fail 'swiftc not found' >&2; exit 1; }
+  command -v codesign >/dev/null || { setup_status_fail 'codesign not found' >&2; exit 1; }
   build_root="$(mktemp -d "${TMPDIR:-/tmp}/agent-workspace.XXXXXX")"
   trap cleanup_install EXIT
-  printf '→ Building %s\n' "$app_name"
+  setup_status_action "Building $app_name"
   build_app "$build_root/$app_name.app"
   # Only this app is replaced, after its new build validates.
   previous_loaded=false
@@ -162,34 +163,28 @@ install_app() {
     if launchctl print "$domain/$agent_label" 2>/dev/null | grep -q 'state = running'; then running=true; break; fi
     sleep 0.1
   done
-  [[ "$running" == true ]] || { echo 'error: installed app did not start' >&2; exit 1; }
+  [[ "$running" == true ]] || { setup_status_fail 'Installed app did not start' >&2; exit 1; }
   install_committed=true
-  printf '✓ Installed %s\n' "$app_path"
-}
-
-status() {
-  [[ -d "$app_path" ]] && echo "app: installed" || echo "app: not installed"
-  [[ -f "$agent_plist" ]] && echo "login agent: installed" || echo "login agent: not installed"
-  agent_loaded && echo "running: yes" || echo "running: no"
+  setup_status_pass "Installed $app_path"
 }
 
 case "$action" in
   --install) install_app ;;
   --start)
-    [[ -f "$agent_plist" ]] || { echo 'error: not installed; run agent-workspace --install' >&2; exit 1; }
+    [[ -f "$agent_plist" ]] || { setup_status_fail 'Not installed. To install it: agent-workspace --install' >&2; exit 1; }
     start_agent
     ;;
   --open)
-    [[ -d "$app_path" ]] || { echo 'error: not installed; run agent-workspace --install' >&2; exit 1; }
+    [[ -d "$app_path" ]] || { setup_status_fail 'Not installed. To install it: agent-workspace --install' >&2; exit 1; }
     open -a "$app_path" 'agent-workspace://open'
     ;;
   --stop) stop_agent; quit_app "$app_path/Contents/MacOS/$executable" ;;
-  --status) status ;;
+  --status) show_app "$app_path" agent-workspace "$agent_plist" ;;
   --uninstall)
     stop_agent
     quit_app "$app_path/Contents/MacOS/$executable"
     rm -rf -- "$app_path"
     rm -f -- "$agent_plist"
-    printf '✓ Uninstalled %s\n' "$app_name"
+    setup_status_pass "Uninstalled $app_name"
     ;;
 esac

@@ -30,10 +30,8 @@ Examples:
 repo_dir="$(cd -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../.." && pwd)"
 readonly repo_dir
 readonly updater="$repo_dir/dotfiles/.bin/supernova-update"
-source "$repo_dir/setup/status_output.sh"
 source "$repo_dir/setup/ui.sh"
 
-title() { printf '\n%s✦%s %s%s%s%s\n\n' "$UI_PINK" "$UI_END" "$UI_BOLD" "$1" "$UI_END" "${2:+  $UI_DIM$2$UI_END}"; }
 row() { printf '   %s%s%s %s\n' "$UI_BOLD" "$(ui_pad "$1" 18)" "$UI_END" "$2"; }
 
 status() {
@@ -43,7 +41,7 @@ status() {
   elif (unset WORK_ENV; source "$env_file"; [[ "${WORK_ENV:-false}" == true ]]); then
     what=Work
   fi
-  title "supernova $(git -C "$repo_dir" describe --tags --always)" "$what"
+  setup_status_title "supernova $(git -C "$repo_dir" describe --tags --always)" "$what"
   "$updater"
   output="$(mktemp)"
   # shellcheck disable=SC2064
@@ -69,7 +67,7 @@ status() {
 
 tour() {
   rm -f -- "${XDG_STATE_HOME:-$HOME/.local/state}/supernova/tour"
-  title "Your new terminal"
+  setup_status_title "Your new terminal"
   row "Control-R" "finds anything you typed before"
   row "Control-T" "picks a file, and puts its name in your command"
   row "Tab" "lists what fits; type to narrow it down"
@@ -90,7 +88,7 @@ main() {
     undo) "$updater" --undo ;;
     check) "$repo_dir/setup.sh" --check ;;
     tour) tour ;;
-    *) printf 'error: unknown command: %s\n' "$1" >&2; usage >&2; return 2 ;;
+    *) setup_status_usage_error supernova "unknown command: $1" ;;
   esac
 }
 

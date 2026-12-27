@@ -8,6 +8,9 @@
 
 set -euo pipefail
 
+readonly source_dir="$(cd -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../../apps/gh-activity-bar" && pwd)"
+source "$source_dir/../lib/quit-app.sh"
+
 readonly app_name="GitHub Activity"
 readonly executable="GhActivityBar"
 readonly agent_label="local.gh-activity-bar"
@@ -66,42 +69,38 @@ case "$#:${1:-}" in
     clone_root="$2"
     ;;
   1:--root)
-    printf 'error: --root needs a directory\n' >&2
+    setup_status_fail '--root needs a directory' >&2
     exit 2
     ;;
   *)
-    if (($# == 1)); then
-      printf 'error: unknown option: %s\n' "$1" >&2
-    fi
+    (($# != 1)) || setup_status_usage_error gh-activity-bar "unknown option: $1" || exit
     usage >&2
     exit 2
     ;;
 esac
 if [[ "$action" == --root ]]; then
   if [[ ! -d "$clone_root" ]]; then
-    printf 'error: clone directory not found: %s\n' "$clone_root" >&2
+    setup_status_fail "Clone directory not found: $clone_root" >&2
     exit 2
   fi
   clone_root="$(cd -- "$clone_root" && pwd -P)"
 fi
 
 if [[ "$(uname -s)" != Darwin ]]; then
-  printf 'error: gh-activity-bar requires macOS\n' >&2
+  setup_status_fail 'gh-activity-bar requires macOS' >&2
   exit 1
 fi
 
-readonly source_dir="$(cd -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../../apps/gh-activity-bar" && pwd)"
 readonly app_dir="${GH_ACTIVITY_BAR_APP_DIR:-$HOME/Applications}"
 readonly app_path="$app_dir/$app_name.app"
 readonly agent_plist="$HOME/Library/LaunchAgents/$agent_label.plist"
 readonly domain="gui/$(id -u)"
-source "$source_dir/../lib/quit-app.sh"
 
 require() {
   local command
   for command in "$@"; do
     if ! command -v "$command" >/dev/null 2>&1; then
-      printf 'error: required command not found: %s\n' "$command" >&2
+      setup_status_fail "Required command not found: $command" >&2
       exit 1
     fi
   done
@@ -126,7 +125,7 @@ stop_agent() {
     agent_loaded || return 0
     sleep 0.1
   done
-  printf 'warning: launchd has not removed %s yet\n' "$agent_label" >&2
+  setup_status_warning "launchd has not removed $agent_label yet" >&2
 }
 
 start_agent() {
@@ -190,7 +189,7 @@ install_app() {
   # Global so the EXIT trap can still see it after this function returns.
   build_root="$(mktemp -d "${TMPDIR:-/tmp}/gh-activity-bar.XXXXXX")"
   trap 'rm -rf -- "$build_root"' EXIT
-  printf '→ Building %s\n' "$app_name"
+  setup_status_action "Building $app_name"
   build_app "$build_root/$app_name.app"
 
   # Loading the agent starts the app, so for one that was quit that waits for the next login.
@@ -202,7 +201,7 @@ install_app() {
   mv "$build_root/$app_name.app" "$app_path"
   write_agent_plist
   [[ "$closed" == true ]] || start_agent
-  printf '✓ Installed %s, which starts at login: %s\n' "$app_name" "$app_path"
+  setup_status_pass "Installed $app_path, which starts at login"
 }
 
 # The chosen folder, else the one the login agent starts with.
@@ -214,25 +213,20 @@ current_root() {
 
 switch_root() {
   if [[ ! -f "$agent_plist" ]]; then
-    printf 'error: not installed; run gh-activity-bar --install\n' >&2
+    setup_status_fail 'Not installed. To install it: gh-activity-bar --install' >&2
     exit 1
   fi
   stop_agent
   defaults write "$agent_label" repositoryRoot -string "$clone_root"
   start_agent
-  printf '✓ %s now follows clones in %s\n' "$app_name" "$clone_root"
+  setup_status_pass "$app_name now follows clones in $clone_root"
 }
 
 show_status() {
-  local state="not loaded" root_name
-  if agent_loaded; then
-    state="$(launchctl print "$domain/$agent_label" | awk -F' = ' '/^\tstate = / {print $2; exit}')"
-  fi
+  local root_name
+  show_app "$app_path" gh-activity-bar "$agent_plist"
   root_name="$(current_root)"
-  printf 'App:           %s\n' "$([[ -d "$app_path" ]] && printf '%s' "$app_path" || printf 'not installed')"
-  printf 'Login agent:   %s\n' "$([[ -f "$agent_plist" ]] && printf '%s' "$agent_plist" || printf 'not registered')"
-  printf 'State:         %s\n' "${state:-unknown}"
-  printf 'Clone folder:  %s\n' "${root_name:-not chosen}"
+  setup_status_info "Follows clones in ${root_name:-no folder yet}"
 }
 
 case "$action" in
@@ -240,7 +234,7 @@ case "$action" in
   --root) switch_root ;;
   --start)
     if [[ ! -f "$agent_plist" ]]; then
-      printf 'error: not installed; run gh-activity-bar --install\n' >&2
+      setup_status_fail 'Not installed. To install it: gh-activity-bar --install' >&2
       exit 1
     fi
     start_agent
@@ -252,6 +246,6 @@ case "$action" in
     rm -f -- "$agent_plist"
     rm -rf -- "$app_path"
     defaults delete "$agent_label" >/dev/null 2>&1 || true
-    printf '✓ Removed %s\n' "$app_name"
+    setup_status_pass "Uninstalled $app_name"
     ;;
 esac

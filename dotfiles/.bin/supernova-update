@@ -653,7 +653,7 @@ main() {
     --asked) take_request ;;
     --install) install "$report_url" ;;
     --uninstall) uninstall ;;
-    *) printf 'error: unknown option: %s\n' "$action" >&2; usage >&2; return 2 ;;
+    *) setup_status_usage_error supernova-update "unknown option: $action" ;;
   esac
 }
 

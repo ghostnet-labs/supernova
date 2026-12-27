@@ -5,7 +5,6 @@
 set -u -o pipefail
 
 guide_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
-source "$guide_dir/setup/status_output.sh"
 source "$guide_dir/setup/nightly_job.sh"
 source "$guide_dir/setup/github-sign-in.sh"
 
@@ -776,8 +775,8 @@ read_log() {
       "==> Downloading and installing Homebrew...") downloading=true now="Downloading and installing Homebrew" ;;
       "==> Updating Homebrew...") downloading=false now="Updating Homebrew" ;;
       "Downloading Command Line Tools"* | "Installing Command Line Tools"*) now="$line" ;;
-      "✓ "*" ("*"s)")
-        name="${line#✓ }" name="${name%% *}"
+      "✓  "*" ("*"s)")
+        name="${line#✓  }" name="${name%% *}"
         just_done "$(plutil -extract CFBundleName raw "$guide_dir/apps/$name/Info.plist" 2>/dev/null || printf '%s' "$name") installed"
         ;;
       "✓  "*) [[ "${stages[at_stage]}" != finish ]] || just_done "${line#✓  }" ;;
@@ -1146,7 +1145,7 @@ clean_up() {
   ui_close
   if [[ -n "$worker" ]]; then
     for child in $(process_tree "$worker"); do kill "$child" 2>/dev/null || true; done
-    printf '•  Setup stopped. To go on where it was, %s\n' "$(how_to_go_on)"
+    setup_status_info "Setup stopped. To go on where it was, $(how_to_go_on)"
   fi
   [[ -z "${password_keeper:-}" ]] || kill "$password_keeper" 2>/dev/null || true
   sign_in_clean_up

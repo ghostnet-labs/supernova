@@ -17,18 +17,15 @@ UI_WIDTH=74
 # How many options of a long list show at once, in a window of 24 lines.
 UI_ROWS=12
 
-# Mid-tones, which can be read on a light and on a dark background.
-UI_BOLD=$'\033[1m' UI_DIM=$'\033[2m' UI_END=$'\033[0m'
+# The colors of status_output.sh, or none.
+source "$(dirname -- "${BASH_SOURCE[0]}")/status_output.sh"
+UI_BOLD="$SETUP_STATUS_BOLD" UI_DIM="$SETUP_STATUS_DIM" UI_END="$SETUP_STATUS_END"
 UI_PINK="" UI_GOLD="" UI_GREEN="" UI_RED="" UI_BUTTON=$'\033[7;1m'
 ui_colors() {
   [[ -t 1 ]] || { UI_BOLD="" UI_DIM="" UI_END="" UI_BUTTON=""; return 0; }
   [[ -z "${NO_COLOR+x}" ]] || return 0
-  if (($(tput colors 2>/dev/null || printf 8) >= 256)); then
-    UI_PINK=$'\033[38;5;204m' UI_GOLD=$'\033[38;5;172m' UI_GREEN=$'\033[38;5;35m' UI_RED=$'\033[38;5;167m'
-    UI_BUTTON=$'\033[1;38;5;16;48;5;204m'
-  else
-    UI_PINK=$'\033[35m' UI_GOLD=$'\033[33m' UI_GREEN=$'\033[32m' UI_RED=$'\033[31m'
-  fi
+  UI_PINK="$SETUP_STATUS_PINK" UI_GOLD="$SETUP_STATUS_GOLD" UI_GREEN="$SETUP_STATUS_GREEN" UI_RED="$SETUP_STATUS_RED"
+  [[ "$UI_PINK" != *"38;5;"* ]] || UI_BUTTON=$'\033[1;38;5;16;48;5;204m'
 }
 
 # Take over the terminal, and give it back as it was.

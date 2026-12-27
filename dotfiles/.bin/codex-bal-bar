@@ -8,6 +8,9 @@
 
 set -euo pipefail
 
+readonly source_dir="$(cd -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../../apps/codex-bal-bar" && pwd)"
+source "$source_dir/../lib/quit-app.sh"
+
 readonly app_name="Codex Balance"
 readonly executable="CodexBalBar"
 readonly agent_label="local.codex-bal-bar"
@@ -62,31 +65,27 @@ if (($# == 1)); then
       ;;
     --install | --start | --stop | --status | --uninstall) action="$1" ;;
     *)
-      printf 'error: unknown option: %s\n' "$1" >&2
-      usage >&2
-      exit 2
+      setup_status_usage_error codex-bal-bar "unknown option: $1" || exit
       ;;
   esac
 fi
 
 if [[ "$(uname -s)" != Darwin ]]; then
-  printf 'error: codex-bal-bar requires macOS\n' >&2
+  setup_status_fail 'codex-bal-bar requires macOS' >&2
   exit 1
 fi
 
-readonly source_dir="$(cd -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../../apps/codex-bal-bar" && pwd)"
 readonly app_dir="${CODEX_BAL_BAR_APP_DIR:-$HOME/Applications}"
 readonly app_path="$app_dir/$app_name.app"
 readonly agent_plist="$HOME/Library/LaunchAgents/$agent_label.plist"
 readonly domain="gui/$(id -u)"
-source "$source_dir/../lib/quit-app.sh"
 readonly support_dir="$HOME/Library/Application Support/$app_name"
 
 require() {
   local command
   for command in "$@"; do
     if ! command -v "$command" >/dev/null 2>&1; then
-      printf 'error: required command not found: %s\n' "$command" >&2
+      setup_status_fail "Required command not found: $command" >&2
       exit 1
     fi
   done
@@ -111,7 +110,7 @@ stop_agent() {
     agent_loaded || return 0
     sleep 0.1
   done
-  printf 'warning: launchd has not removed %s yet\n' "$agent_label" >&2
+  setup_status_warning "launchd has not removed $agent_label yet" >&2
 }
 
 start_agent() {
@@ -181,19 +180,19 @@ install_app() {
   # Kept from the last install unless set; set it empty to remove it.
   local credit_usd="${CODEX_BAL_BAR_CREDIT_USD-$(plutil -extract EnvironmentVariables.CODEX_BAL_BAR_CREDIT_USD raw "$agent_plist" 2>/dev/null || true)}"
   if [[ -n "$credit_usd" && ! "$credit_usd" =~ ^[0-9]*\.?[0-9]+$ ]]; then
-    printf 'error: CODEX_BAL_BAR_CREDIT_USD must be a number: %s\n' "$credit_usd" >&2
+    setup_status_fail "CODEX_BAL_BAR_CREDIT_USD must be a number: $credit_usd" >&2
     exit 2
   fi
   local codex_path="${CODEX_BIN:-$(command -v codex || true)}"
   if [[ -z "$codex_path" || ! -x "$codex_path" ]]; then
-    printf 'error: codex not found; install it or set CODEX_BIN\n' >&2
+    setup_status_fail 'codex not found; install it or set CODEX_BIN' >&2
     exit 3 # reinstall-apps --stale waits for it.
   fi
 
   # Global so the EXIT trap can still see it after this function returns.
   build_root="$(mktemp -d "${TMPDIR:-/tmp}/codex-bal-bar.XXXXXX")"
   trap 'rm -rf -- "$build_root"' EXIT
-  printf '→ Building %s\n' "$app_name"
+  setup_status_action "Building $app_name"
   build_app "$build_root/$app_name.app"
 
   restore_claude_statusline
@@ -207,32 +206,26 @@ install_app() {
   mv "$build_root/$app_name.app" "$app_path"
   write_agent_plist "$codex_path" "$credit_usd"
   [[ "$closed" == true ]] || start_agent
-  printf '✓ Installed %s, which starts at login: %s\n' "$app_name" "$app_path"
+  setup_status_pass "Installed $app_path, which starts at login"
 }
 
 # Older versions wrapped Claude Code's status line to capture plan limits;
 # put back the status line they replaced.
 restore_claude_statusline() {
   python3 "$source_dir/claude-statusline.py" ||
-    printf 'warning: could not restore the Claude Code status line\n' >&2
+    setup_status_warning 'Could not restore the Claude Code status line' >&2
 }
 
 show_status() {
-  local state="not loaded"
   local credit_usd=""
-  if agent_loaded; then
-    state="$(launchctl print "$domain/$agent_label" | awk -F' = ' '/^\tstate = / {print $2; exit}')"
-  fi
+  show_app "$app_path" codex-bal-bar "$agent_plist"
   if [[ -f "$agent_plist" ]]; then
     credit_usd="$(plutil -extract EnvironmentVariables.CODEX_BAL_BAR_CREDIT_USD raw "$agent_plist" 2>/dev/null || true)"
   fi
-  printf 'App:          %s\n' "$([[ -d "$app_path" ]] && printf '%s' "$app_path" || printf 'not installed')"
-  printf 'Login agent:  %s\n' "$([[ -f "$agent_plist" ]] && printf '%s' "$agent_plist" || printf 'not registered')"
-  printf 'State:        %s\n' "${state:-unknown}"
   if [[ -n "$credit_usd" ]]; then
-    printf 'Credit price: $%s per Codex credit\n' "$credit_usd"
+    setup_status_info "A Codex credit costs \$$credit_usd"
   else
-    printf 'Credit price: not set (Codex shows plain credits)\n'
+    setup_status_info "No price is set for a Codex credit, so it shows plain credits"
   fi
 }
 
@@ -240,7 +233,7 @@ case "$action" in
   --install) install_app ;;
   --start)
     if [[ ! -f "$agent_plist" ]]; then
-      printf 'error: not installed; run codex-bal-bar --install\n' >&2
+      setup_status_fail 'Not installed. To install it: codex-bal-bar --install' >&2
       exit 1
     fi
     start_agent
@@ -252,6 +245,6 @@ case "$action" in
     restore_claude_statusline
     rm -f -- "$agent_plist"
     rm -rf -- "$support_dir" "$app_path"
-    printf '✓ Removed %s\n' "$app_name"
+    setup_status_pass "Uninstalled $app_name"
     ;;
 esac

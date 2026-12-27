@@ -66,6 +66,6 @@ assert_equals "$status" 1
 assert_contains "$output" "not Ghostty"
 status=0; output="$(focus 15)" || status=$?
 assert_equals "$status" 1
-assert_contains "$output" "no attached terminal client"
+assert_contains "$output" "No attached terminal client"
 
 printf 'PASS: ghostty-focus\n'

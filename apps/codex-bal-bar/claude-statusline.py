@@ -40,7 +40,7 @@ def restore() -> None:
     settings = json.loads(settings_path.read_text(encoding="utf-8")) if settings_path.exists() else {}
     current = settings.get("statusLine") if isinstance(settings, dict) else None
     if not isinstance(current, dict) or current.get("command") != saved.get("wrapper"):
-        print("• Claude statusLine changed since Codex Balance wrapped it; leaving it untouched")
+        print("•  Claude statusLine changed since Codex Balance wrapped it; leaving it untouched")
         return
     original = saved.get("original")
     if original is None:
@@ -50,7 +50,7 @@ def restore() -> None:
     mode = settings_path.stat().st_mode & 0o777 if settings_path.exists() else 0o600
     atomic_json(settings_path, settings, mode)
     backup_path.unlink()
-    print("✓ Restored the previous Claude Code status line")
+    print("✓  Restored the previous Claude Code status line")
 
 
 def main() -> int:

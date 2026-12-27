@@ -8,6 +8,8 @@
 
 set -euo pipefail
 
+source "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../../setup/status_output.sh"
+
 usage() {
   printf '%s\n' 'Usage:
   ghostty-focus --pid PID [--cwd DIR]
@@ -41,18 +43,17 @@ while (($#)); do
     -h|--help) usage; exit 0 ;;
     --dry-run) dry_run=1; shift ;;
     --pid|--tty|--cwd)
-      (($# >= 2)) || { printf 'error: %s requires a value\n' "$1" >&2; exit 2; }
+      (($# >= 2)) || setup_status_usage_error ghostty-focus "$1 requires a value" || exit
       printf -v "${1#--}" '%s' "$2"
       shift 2
       ;;
-    *) printf 'error: unknown option: %s\n' "$1" >&2; usage >&2; exit 2 ;;
+    *) setup_status_usage_error ghostty-focus "unknown option: $1" || exit ;;
   esac
 done
 if { [[ -z "$pid" ]] && [[ -z "$tty" ]]; } || { [[ -n "$pid" ]] && [[ -n "$tty" ]]; }; then
-  printf 'error: pass exactly one of --pid or --tty\n' >&2
-  exit 2
+  setup_status_usage_error ghostty-focus "pass exactly one of --pid or --tty" || exit
 fi
-[[ -z "$pid" || "$pid" =~ ^[1-9][0-9]*$ ]] || { printf 'error: invalid pid: %s\n' "$pid" >&2; exit 2; }
+[[ -z "$pid" || "$pid" =~ ^[1-9][0-9]*$ ]] || setup_status_usage_error ghostty-focus "invalid pid: $pid" || exit
 
 # Print one variable from a process's environment (macOS ps shows our own processes' env).
 process_env() {
@@ -103,31 +104,31 @@ if [[ -n "$pid" ]]; then
   elif [[ -n "$herdr_socket" ]]; then
     display_pid="$(herdr_client_pid "$herdr_socket")" || display_pid=""
   fi
-  [[ -n "$display_pid" ]] || { printf 'error: no attached terminal client for pid %s\n' "$pid" >&2; exit 1; }
+  [[ -n "$display_pid" ]] || { setup_status_fail "No attached terminal client for pid $pid" >&2; exit 1; }
   # Only write the OSC 7 marker to terminals that are Ghostty.
   term_program="$(process_env "$display_pid" TERM_PROGRAM)"
   [[ -z "$term_program" || "$term_program" == ghostty ]] || {
-    printf 'error: pid %s is shown in %s, not Ghostty\n' "$pid" "$term_program" >&2
+    setup_status_fail "Pid $pid is shown in $term_program, not Ghostty" >&2
     exit 1
   }
   tty="$(process_tty "$display_pid")" || true
 fi
 if ((dry_run)); then
-  [[ -n "$tty" ]] || { printf 'error: pid %s has no terminal\n' "$display_pid" >&2; exit 1; }
+  [[ -n "$tty" ]] || { setup_status_fail "Pid $display_pid has no terminal" >&2; exit 1; }
   printf '%s\n' "$tty"
   exit 0
 fi
 
-[[ "$(uname -s)" == Darwin ]] || { printf 'error: ghostty-focus requires macOS\n' >&2; exit 1; }
+[[ "$(uname -s)" == Darwin ]] || { setup_status_fail "ghostty-focus requires macOS" >&2; exit 1; }
 [[ "$tty" =~ ^/dev/ttys[0-9]+$ && -c "$tty" && -O "$tty" && -w "$tty" ]] || {
-  printf 'error: not a writable terminal owned by this user: %s\n' "${tty:-none}" >&2
+  setup_status_fail "Not a writable terminal owned by this user: ${tty:-none}" >&2
   exit 1
 }
 # Every Ghostty process: `open -na Ghostty` starts extra instances, and AppleScript
 # by name reaches only one of them. (pgrep would skip a Ghostty we run inside.)
 # shellcheck disable=SC2207 # PIDs never contain whitespace; bash 3.2 lacks mapfile.
 ghostty_pids=($(ps -ax -o pid= -o comm= | awk '$2 ~ /\/Ghostty\.app\/Contents\/MacOS\/ghostty$/ { print $1 }'))
-((${#ghostty_pids[@]})) || { printf 'error: Ghostty is not running\n' >&2; exit 1; }
+((${#ghostty_pids[@]})) || { setup_status_fail "Ghostty is not running" >&2; exit 1; }
 
 marker="/tmp/ghostty-focus-$$-$RANDOM$RANDOM"
 # One osascript run: snapshot directories, mark the TTY, find the marked terminal in
