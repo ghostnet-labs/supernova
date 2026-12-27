@@ -211,6 +211,35 @@ setup_status_bold() {
   ! setup_status_color_enabled || SETUP_STATUS_BOLDED="$SETUP_STATUS_BOLD$1$SETUP_STATUS_END"
 }
 
+# Show help text $1, or else stdin: sections "Usage:", "Description:" and so on, as in
+# AGENTS.md. A person gets the sections and names highlighted; programs get the text.
+setup_status_help() {
+  local pink='' bold='' dim='' end='' text="${1:-}"
+  # Not with cat, because help also has to work when PATH is broken.
+  (($#)) || IFS= read -r -d '' text || true
+  text="${text%$'\n'}"
+  if ! setup_status_is_interactive; then
+    printf '%s\n' "$text"
+    return
+  fi
+  if setup_status_color_enabled; then
+    pink="$SETUP_STATUS_PINK" bold="$SETUP_STATUS_BOLD" dim="$SETUP_STATUS_DIM" end="$SETUP_STATUS_END"
+  fi
+  printf '\n%s\n\n' "$text" | awk -v pink="$pink" -v bold="$bold" -v dim="$dim" -v end="$end" '
+    /^[A-Z][a-z]+:$/ {
+      section = substr($0, 1, length($0) - 1)
+      print pink "──" end " " bold section end
+      next
+    }
+    section !~ /^(Usage|Description|Examples)$/ && /^  [^ ]/ {
+      rest = substr($0, 3)
+      name = match(rest, /  +/) ? substr(rest, 1, RSTART - 1) : rest
+      $0 = "  " bold name end substr(rest, length(name) + 1)
+    }
+    { gsub(/\(default[^)]*\)/, dim "&" end); print }
+  '
+}
+
 # What a command is about to do or show, and a note.
 setup_status_title() {
   setup_status_clear

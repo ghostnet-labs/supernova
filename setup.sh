@@ -26,8 +26,8 @@ TEST_WORK_ROOT=""
 TEST_JOB=""
 
 usage() {
-  printf '%s\n' 'Usage:
-  ./setup.sh (--test | --check | --fix) [options]
+  setup_status_help 'Usage:
+  ./setup.sh (--test | --check | --fix) [OPTIONS]
 
 Description:
   Use one command to test this repository, inspect the active machine setup,
@@ -36,22 +36,25 @@ Description:
   before changing the machine, unless --unattended is given.
 
 Modes:
-  --test         Run repository syntax, lint, regression, CLI, and dry-run tests.
-  --check        Report missing dependencies and incorrect setup configuration.
-  --fix          Check, preview, confirm, repair, and recheck the active setup.
+  --test   Run repository syntax, lint, regression, CLI, and dry-run tests.
+  --check  Report missing dependencies and incorrect setup configuration.
+  --fix    Check, preview, confirm, repair, and recheck the active setup.
 
 Options:
-  --personal     Select personal-only tests with --test, or repairs with --fix.
-  --work         Require work checks with --check, or select repairs with --fix.
-  --job NAME     Select a work repair job; implies --work and requires --fix.
-                 NAME must start with a letter or number.
-  --work-root PATH
-                 Work overlay checkout that holds PATH/NAME; implies --work and
-                 requires --fix. Saved as WORK_ROOT for later runs.
-  --dry-run      Preview --fix repairs without prompting or changing the machine.
-  --unattended   Let --fix repair without asking, for supernova-update. A repair
-                 that needs your password fails instead of waiting for it.
-  -h, --help     Show this help menu and exit.
+  --personal        Select personal-only tests with --test, or repairs with
+                    --fix.
+  --work            Require work checks with --check, or select repairs with
+                    --fix.
+  --job NAME        Select a work repair job; implies --work and requires
+                    --fix. NAME must start with a letter or number.
+  --work-root PATH  Work overlay checkout that holds PATH/NAME; implies --work
+                    and requires --fix. Saved as WORK_ROOT for later runs.
+  --dry-run         Preview --fix repairs without prompting or changing the
+                    machine.
+  --unattended      Let --fix repair without asking, for supernova-update. A
+                    repair that needs your password fails instead of waiting
+                    for it.
+  -h, --help        Show this help.
 
 Examples:
   ./setup.sh --test
@@ -64,21 +67,24 @@ Examples:
   ./setup.sh --fix --work --job acme --work-root ~/dev/acme-overlay
 
 Environment:
-  HOME                  Home directory inspected or repaired.
-  PATH                  Used to resolve commands and run repository tests.
-  SETUP_LOCAL_ENV_FILE  Override the saved local setup configuration.
-  SETUP_WORK_ROOT       Override the saved work overlay checkout (WORK_ROOT).
-  SETUP_FIX_SKIP        Settings --fix leaves as they are: codex, claude, or both,
-                        separated by a space (default: none).
-  SETUP_CODEX_SYNC      Manage ~/.codex settings: auto (when Codex is in use),
-                        true, or false (default: auto).
-  SETUP_TEST_TIMEOUT    Seconds before a test check is stopped (default: 300).
-  SETUP_HELP_TIMEOUT    Seconds before a Help check is stopped (default: 30).
-  SETUP_TEST_JOBS       Checks run at once by --test (default: one per CPU).
-  SETUP_TEST_LINT       Set to false to leave out the Lint rows (default: true).
-  SETUP_SWIFTC_CACHE    Directory where --test caches Swift compiles; empty for none
-                        (default: ~/Library/Caches/setup-swiftc-cache on macOS).
-  SETUP_SWIFTC_CACHE_MB Size limit of that cache in MB (default: 2048).'
+  HOME                   Home directory inspected or repaired.
+  PATH                   Used to resolve commands and run repository tests.
+  SETUP_LOCAL_ENV_FILE   Override the saved local setup configuration.
+  SETUP_WORK_ROOT        Override the saved work overlay checkout (WORK_ROOT).
+  SETUP_FIX_SKIP         Settings --fix leaves as they are: codex, claude, or
+                         both, separated by a space (default: none).
+  SETUP_CODEX_SYNC       Manage ~/.codex settings: auto (when Codex is in
+                         use), true, or false (default: auto).
+  SETUP_TEST_TIMEOUT     Seconds before a test check is stopped
+                         (default: 300).
+  SETUP_HELP_TIMEOUT     Seconds before a Help check is stopped (default: 30).
+  SETUP_TEST_JOBS        Checks run at once by --test (default: one per CPU).
+  SETUP_TEST_LINT        Set to false to leave out the Lint rows
+                         (default: true).
+  SETUP_SWIFTC_CACHE     Directory where --test caches Swift compiles; empty
+                         for none. On macOS the default is
+                         ~/Library/Caches/setup-swiftc-cache.
+  SETUP_SWIFTC_CACHE_MB  Size limit of that cache in MB (default: 2048).'
 }
 
 set_mode() {

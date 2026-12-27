@@ -55,8 +55,9 @@ Dotfiles and system setup repo. Manages shell/editor configs, install automation
 - Keep git's `[branch sha] subject` line in agent command output: don't run `git commit` or `git cherry-pick` with `-q`, and don't pipe or redirect their output away. After a merge, rebase, or any commit whose output was cut short, print `git log --oneline -1`
 
 ## CLI help conventions
-- Python CLIs use standard-library `argparse` help unless a custom UI is explicitly requested; shell helpers with flags provide `--help` in the same structure; argument-free aliases are exempt
-- Help layout: Usage, Description, Options, Examples, then Environment when applicable, with aligned option descriptions and several examples for non-trivial commands
+- Every command and helper with flags has `--help`; argument-free aliases are exempt. Scripts print it with `setup_status_help`, shell functions with `_say help`, and Python CLIs with `argparse` through `look.Parser` or `show_help` of `dotfiles/lib/status_output.py`. That one renderer highlights it in a terminal and leaves it plain for programs
+- Help layout: `Usage:`, `Description:`, then `Commands:`, `Modes:`, `Arguments:` and `Options:` as needed, `Examples:`, and `Environment:` when applicable. At most 80 columns, aligned descriptions that are sentences, values in capitals (`--limit COUNT`), `-h, --help  Show this help.` last in the options, and several examples for non-trivial commands. `tests/setup/test_help_layout.sh` checks this
+- A wrong call prints one line and where to look with `setup_status_usage_error` or `_say usage`, not the whole help
 - `--help` must exit successfully without contacting external systems, changing state, or launching an interactive UI
 - Bash and sh scripts don't use here-documents (`<<EOF`), which can block forever on a busy macOS system: use `printf '%s\n' '...'`. Short here-strings (`<<<`) are fine. `tests/setup/test_heredocs.sh` enforces this
 - Verify `--help` and the changed command behavior for every CLI-interface change

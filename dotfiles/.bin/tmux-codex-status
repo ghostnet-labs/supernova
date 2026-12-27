@@ -85,25 +85,22 @@ class NativePane:
 def help_parser() -> argparse.ArgumentParser:
     parser = look.Parser(
         prog="tmux-codex-status",
-        usage="tmux-codex-status [start|update]",
+        usage="tmux-codex-status [start | update]",
         description="Track elapsed time for each tmux pane's native Codex session state.",
         epilog=(
             "Examples:\n"
             "  tmux-codex-status start\n"
             "  tmux-codex-status update\n\n"
             "Environment:\n"
-            "  TMUX_CODEX_STATUS_INTERVAL  Refresh interval in seconds (default: 10)"
+            "  TMUX_CODEX_STATUS_INTERVAL  Refresh interval in seconds (default: 10)."
         ),
-        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    parser._positionals.title = "Commands"
-    parser._optionals.title = "Options"
     parser.add_argument(
         "command",
         nargs="?",
         default="start",
-        metavar="{start,update}",
-        help="start the idempotent updater, or refresh elapsed clocks once",
+        metavar="ACTION",
+        help="start: run the updater, unless it runs (default). update: refresh the clocks once.",
     )
     return parser
 

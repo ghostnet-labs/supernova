@@ -4,11 +4,18 @@
 _history_helpers_help() {
   local usage="$1" description="$2"
   shift 2
-  print -rl -- "Usage:" "  $usage" "" "Description:" "  $description" "" \
-    "Options:" "  -h, --help    Show this help menu." \
-    "  --            End helper options before positional arguments." "" "Examples:"
-  local example
-  for example in "$@"; do print -r -- "  $example"; done
+  _say help "Usage:
+  $usage
+
+Description:
+  $description
+
+Options:
+  --          End the options, before an argument that starts with a dash.
+  -h, --help  Show this help.
+
+Examples:
+${(F)${(@)argv/#/  }}"
 }
 
 _history_helpers_help_requested() {
@@ -75,13 +82,24 @@ gdiff() {
 }
 
 _gstaged_help() {
-  print -rl -- 'Usage:' '  gstaged [--stat | --check] [--] [PATH ...]' '' \
-    'Description:' '  Review staged changes, optionally limited to literal file paths.' '' \
-    'Options:' '  --stat        Summarize changes by file.' \
-    '  --check       Check for whitespace errors and conflict markers.' \
-    '  -h, --help    Show this help menu.' \
-    '  --            End helper options before literal file paths.' '' \
-    'Examples:' '  gstaged' '  gstaged --stat' '  gstaged --check'
+  _say help <<'EOF'
+Usage:
+  gstaged [--stat | --check] [--] [PATH ...]
+
+Description:
+  Review staged changes, optionally limited to literal file paths.
+
+Options:
+  --stat      Summarize changes by file.
+  --check     Check for whitespace errors and conflict markers.
+  --          End the options, before a path that starts with a dash.
+  -h, --help  Show this help.
+
+Examples:
+  gstaged
+  gstaged --stat
+  gstaged --check
+EOF
 }
 # toolbox: git diff staged history | Review or check staged changes before committing.
 # toolbox-args: [--stat | --check] [PATH ...]
@@ -286,7 +304,7 @@ ffind() {
 
 _flines_help() {
   _history_helpers_help 'flines [DIRECTORY]' \
-    'Count lines in visible, non-ignored files within five levels; default directory: .' \
+    'Count lines in visible, non-ignored files within five levels (default: .).' \
     'flines' 'flines dotfiles/functions'
 }
 # toolbox: files lines count history | Count lines in files within five directory levels.
@@ -307,7 +325,7 @@ flines() {
 
 _httpstatus_help() {
   _history_helpers_help 'httpstatus URL' \
-    'Print an HTTP status code with a 30-second timeout and normal TLS verification.' \
+    'Print the HTTP status code of a URL; gives up after 30 seconds.' \
     'httpstatus https://example.com' 'httpstatus http://localhost:8080'
 }
 # toolbox: network http status history | Print the HTTP status for a URL.
@@ -326,7 +344,7 @@ httpstatus() {
 
 _httpjson_help() {
   _history_helpers_help 'httpjson URL' \
-    'Fetch and format JSON, failing on HTTP errors; timeout: 30 seconds, TLS verified.' \
+    'Fetch and format JSON; fails on HTTP errors and after 30 seconds.' \
     'httpjson https://api.github.com' 'httpjson http://localhost:8080/status'
 }
 # toolbox: network http json history | Fetch and pretty-print JSON from an HTTP URL.
@@ -355,7 +373,7 @@ _history_helpers_port() {
 
 _sshproxy_help() {
   _history_helpers_help 'sshproxy HOST [LOCAL_PORT]' \
-    'Open a foreground SOCKS proxy on 127.0.0.1 (default port: 1080); stop with Ctrl-C.' \
+    'Open a SOCKS proxy on 127.0.0.1 (default port: 1080) until Ctrl-C.' \
     'sshproxy example-host' 'sshproxy example-host 1081'
 }
 # toolbox: network ssh proxy history | Open an SSH SOCKS proxy bound to localhost.
@@ -374,7 +392,7 @@ sshproxy() {
 
 _sshtunnel_help() {
   _history_helpers_help 'sshtunnel HOST LOCAL_PORT [REMOTE_PORT] [REMOTE_HOST]' \
-    'Forward localhost to a remote port (defaults: LOCAL_PORT, localhost); Ctrl-C stops.' \
+    'Forward a local port to REMOTE_HOST (default: localhost) until Ctrl-C.' \
     'sshtunnel example-host 8080' 'sshtunnel example-host 8080 80'
 }
 # toolbox: network ssh tunnel history | Forward a localhost port through SSH.

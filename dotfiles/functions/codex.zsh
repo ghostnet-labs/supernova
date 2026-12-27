@@ -80,20 +80,20 @@ _watch_function() {
 
 
 _token_usage_help() {
-  cat <<'EOF'
+  _say help <<'EOF'
 Usage:
-  token_usage [options] [--raw | --by-model]
+  token_usage [OPTIONS] [--raw | --by-model]
 
 Description:
   Summarize local Codex token usage from the state database and rollout logs.
   The default view includes totals and the top three models by all-time usage.
 
 Options:
-  -h, --help                 Show this help menu.
-  --raw                      Print only the all-thread token total.
-  --by-model                 Print only the per-model usage table.
-  -w, --watch                Refresh in a resize-safe terminal screen.
-  -n, --interval <seconds>   Watch refresh interval (default: 2).
+  --raw                   Print only the all-thread token total.
+  --by-model              Print only the per-model usage table.
+  -w, --watch             Refresh in a resize-safe terminal screen.
+  -n, --interval SECONDS  Watch refresh interval (default: 2).
+  -h, --help              Show this help.
 
 Examples:
   token_usage
@@ -101,7 +101,7 @@ Examples:
   token_usage --watch --interval 10
 
 Environment:
-  CODEX_HOME                 Override Codex home (default: ~/.codex).
+  CODEX_HOME  Override Codex home (default: ~/.codex).
 EOF
 }
 
@@ -478,19 +478,20 @@ token_usage() {
 }
 
 _codex_bal_help() {
-  cat <<'EOF'
+  _say help <<'EOF'
 Usage:
-  codex_bal [options]
+  codex_bal [OPTIONS]
 
 Description:
-  Show Codex usage limits for the signed-in plan and calendar-month token usage.
-  Business plans show credits used and the credit reset; Plus and Pro plans show
-  each rolling limit window (for example 5-hour and weekly) and when it resets.
+  Show Codex usage limits for the signed-in plan and calendar-month token
+  usage. Business plans show credits used and the credit reset; Plus and Pro
+  plans show each rolling limit window (for example 5-hour and weekly) and
+  when it resets.
 
 Options:
-  -h, --help                 Show this help menu.
-  -w, --watch                Refresh in a resize-safe terminal screen.
-  -n, --interval <seconds>   Watch refresh interval (default: 2).
+  -w, --watch             Refresh in a resize-safe terminal screen.
+  -n, --interval SECONDS  Watch refresh interval (default: 2).
+  -h, --help              Show this help.
 
 Examples:
   codex_bal
@@ -794,19 +795,20 @@ PY
 }
 
 _codex_sessions_help() {
-  cat <<'EOF'
+  _say help <<'EOF'
 Usage:
-  codex_sessions [options]
+  codex_sessions [OPTIONS]
 
 Description:
   List currently running local Codex CLI processes and app servers. When local
-  rollout metadata is available, also show their model, task state, and agents.
+  rollout metadata is available, also show their model, task state, and
+  agents.
 
 Options:
-  -h, --help                 Show this help menu.
-  --raw                      Print only the number of Codex CLI processes.
-  -w, --watch                Refresh in a resize-safe terminal screen.
-  -n, --interval <seconds>   Watch refresh interval (default: 2).
+  --raw                   Print only the number of Codex CLI processes.
+  -w, --watch             Refresh in a resize-safe terminal screen.
+  -n, --interval SECONDS  Watch refresh interval (default: 2).
+  -h, --help              Show this help.
 
 Examples:
   codex_sessions
@@ -814,7 +816,7 @@ Examples:
   codex_sessions --watch --interval 5
 
 Environment:
-  CODEX_HOME                 Override Codex home (default: ~/.codex).
+  CODEX_HOME  Override Codex home (default: ~/.codex).
 EOF
 }
 

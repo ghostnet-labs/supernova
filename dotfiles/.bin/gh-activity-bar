@@ -16,7 +16,7 @@ readonly executable="GhActivityBar"
 readonly agent_label="local.gh-activity-bar"
 
 usage() {
-  printf '%s\n' 'Usage:
+  setup_status_help 'Usage:
   gh-activity-bar [ACTION]
   gh-activity-bar --root PATH
 
@@ -33,13 +33,15 @@ Description:
   Rate-limited requests pause until GitHub permits retries.
 
 Options:
-  --install       Build and install the app, then start it now and at every login.
-  --root PATH     Follow GitHub clones directly inside PATH and restart the app.
-  --start         Start the installed app after quitting it from the menu.
-  --stop          Stop the app until the next login or --start.
-  --status        Show install, login agent, running, and clone folder state (default).
-  --uninstall     Stop the app and remove it, its login agent, and its settings.
-  -h, --help      Show this help message and exit.
+  --install    Build and install the app, then start it now and at every
+               login.
+  --root PATH  Follow GitHub clones directly inside PATH and restart the app.
+  --start      Start the installed app after quitting it from the menu.
+  --stop       Stop the app until the next login or --start.
+  --status     Show install, login agent, running, and clone folder state
+               (default).
+  --uninstall  Stop the app and remove it, its login agent, and its settings.
+  -h, --help   Show this help.
 
 Examples:
   gh-activity-bar --install
@@ -49,10 +51,12 @@ Examples:
   gh-activity-bar --uninstall
 
 Environment:
-  GH_ACTIVITY_BAR_ROOT       Clone folder before --root is chosen (default: ~/dev).
-  WORKTREE_MANAGER_ROOT      Fallback clone folder, then TW_PROJECT_ROOT.
-  GH_ACTIVITY_BAR_INTERVAL   Refresh cooldown in seconds, minimum 60 (default: 900).
-  GH_ACTIVITY_BAR_APP_DIR    Install directory (default: ~/Applications).'
+  GH_ACTIVITY_BAR_ROOT      Clone folder before --root is chosen
+                            (default: ~/dev).
+  WORKTREE_MANAGER_ROOT     Fallback clone folder, then TW_PROJECT_ROOT.
+  GH_ACTIVITY_BAR_INTERVAL  Refresh cooldown in seconds, minimum 60
+                            (default: 900).
+  GH_ACTIVITY_BAR_APP_DIR   Install directory (default: ~/Applications).'
 }
 
 action="--status"
@@ -74,8 +78,7 @@ case "$#:${1:-}" in
     ;;
   *)
     (($# != 1)) || setup_status_usage_error gh-activity-bar "unknown option: $1" || exit
-    usage >&2
-    exit 2
+    setup_status_usage_error gh-activity-bar "wrong number of arguments" || exit
     ;;
 esac
 if [[ "$action" == --root ]]; then

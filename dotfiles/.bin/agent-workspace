@@ -15,7 +15,7 @@ readonly executable="AgentWorkspace"
 readonly agent_label="local.agent-workspace"
 
 usage() {
-  printf '%s\n' 'Usage:
+  setup_status_help 'Usage:
   agent-workspace [ACTION]
 
 Description:
@@ -24,13 +24,13 @@ Description:
   Keeps its window, menu bar, and preferences separate from the existing apps.
 
 Options:
-  --install       Build and install the app, then start it now and at login.
-  --start         Start the installed app quietly.
-  --open          Open or focus the workspace window.
-  --stop          Stop the running app until the next login or --start.
-  --status        Show install, login agent, and running state (default).
-  --uninstall     Stop the app and remove it and its login agent.
-  -h, --help      Show this help message and exit.
+  --install    Build and install the app, then start it now and at login.
+  --start      Start the installed app quietly.
+  --open       Open or focus the workspace window.
+  --stop       Stop the running app until the next login or --start.
+  --status     Show install, login agent, and running state (default).
+  --uninstall  Stop the app and remove it and its login agent.
+  -h, --help   Show this help.
 
 Examples:
   agent-workspace --install
@@ -41,17 +41,21 @@ Examples:
   agent-workspace --uninstall
 
 Environment:
-  AGENT_WORKSPACE_APP_DIR             Install directory (default: ~/Applications).
-  AGENT_WORKSPACE_INTERVAL            Refresh interval in seconds, minimum 2 (default: 5).
-  AGENT_WORKSPACE_SESSIONS_BIN        Path to codex-sessions when it is not in PATH.
-  AGENT_WORKSPACE_CLAUDE_SESSIONS_BIN Path to claude-sessions when it is not in PATH.
-  CODEX_HOME                          Codex state directory (default: ~/.codex).
-  CLAUDE_CONFIG_DIR                   Claude state directory (default: ~/.claude).
-  AGENT_WORKSPACE_ROOT                Repository root (default: TW_PROJECT_ROOT or ~/dev).'
+  AGENT_WORKSPACE_APP_DIR   Install directory (default: ~/Applications).
+  AGENT_WORKSPACE_INTERVAL  Refresh interval in seconds, minimum 2
+                            (default: 5).
+  AGENT_WORKSPACE_SESSIONS_BIN
+                            Path to codex-sessions when it is not in PATH.
+  AGENT_WORKSPACE_CLAUDE_SESSIONS_BIN
+                            Path to claude-sessions when it is not in PATH.
+  CODEX_HOME                Codex state directory (default: ~/.codex).
+  CLAUDE_CONFIG_DIR         Claude state directory (default: ~/.claude).
+  AGENT_WORKSPACE_ROOT      Repository root
+                            (default: TW_PROJECT_ROOT or ~/dev).'
 }
 
 action="--status"
-if (($# > 1)); then usage >&2; exit 2; fi
+(($# <= 1)) || setup_status_usage_error agent-workspace "wrong number of arguments" || exit
 if (($# == 1)); then
   case "$1" in
     -h|--help) usage; exit 0 ;;

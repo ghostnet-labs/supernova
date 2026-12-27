@@ -7,20 +7,22 @@
 set -euo pipefail
 
 usage() {
-  printf '%s\n' 'Usage:
+  setup_status_help 'Usage:
   supernova [COMMAND]
 
 Description:
   Without a command, show how this computer and your others are doing.
 
 Commands:
-  update      Get the newest release now.
-  fix         Repair what is broken, after showing you the plan.
-  setup       Change your answers: work or personal, sign-ins, look, updates, apps.
-  undo        Go back to the release before this one.
-  check       Run every check and show each result.
-  tour        Show the short tour of your terminal again.
-  -h, --help  Show this help message and exit.
+  update  Get the newest release now.
+  fix     Repair what is broken, after showing you the plan.
+  setup   Change your answers: work or personal, sign-ins, look, updates, apps.
+  undo    Go back to the release before this one.
+  check   Run every check and show each result.
+  tour    Show the short tour of your terminal again.
+
+Options:
+  -h, --help  Show this help.
 
 Examples:
   supernova
@@ -82,7 +84,7 @@ tour() {
 }
 
 main() {
-  (($# <= 1)) || { usage >&2; return 2; }
+  (($# <= 1)) || setup_status_usage_error supernova "wrong number of arguments" || return
   ui_colors
   case "${1:-}" in
     -h | --help | help) usage ;;

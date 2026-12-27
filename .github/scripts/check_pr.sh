@@ -5,8 +5,10 @@
 set -euo pipefail
 
 usage() {
-  printf '%s\n' 'Usage:
-  PR_TITLE=... PR_BODY=... [PR_BASE=... PR_HEAD=...] .github/scripts/check_pr.sh
+  # Only here: CI checks out .github alone.
+  source "$(dirname -- "${BASH_SOURCE[0]}")/../../setup/status_output.sh"
+  setup_status_help 'Usage:
+  .github/scripts/check_pr.sh
   .github/scripts/check_pr.sh --message FILE
   .github/scripts/check_pr.sh --commits REVISION...
 
@@ -14,8 +16,8 @@ Description:
   Fail when the pull request title is not "type: summary", or when the
   description does not fill in "## What changed" and "## Why" with a sentence
   or two of its own: placeholders such as TODO or N/A, links, images, code
-  blocks, checklists, the template'\''s hints, and agent footers do not count. With
-  PR_BASE and PR_HEAD set, also check the first line of each commit in
+  blocks, checklists, the template'\''s hints, and agent footers do not count.
+  With PR_BASE and PR_HEAD set, also check the first line of each commit in
   PR_BASE..PR_HEAD; merge commits are skipped, and wip, fixup!, squash!, and
   amend! commits fail.
 
@@ -26,23 +28,22 @@ Description:
   the pre-push hook and CI on pushes to main run it.
 
 Options:
-  --message FILE     Check the commit message in FILE.
-  --commits REV...   Check the commits that git log REV... lists.
-  -h, --help         Show this help and exit.
+  --message FILE    Check the commit message in FILE.
+  --commits REV...  Check the commits that git log REV... lists.
+  -h, --help        Show this help.
 
 Examples:
-  PR_TITLE='\''fix: keep SSH sockets short'\'' PR_BODY="$(cat body.md)" .github/scripts/check_pr.sh
-  PR_TITLE='\''docs(readme): explain --check'\'' PR_BODY="$(cat body.md)" .github/scripts/check_pr.sh
-  PR_TITLE='\''fix: x'\'' PR_BODY="$(cat body.md)" PR_BASE=origin/main PR_HEAD=HEAD .github/scripts/check_pr.sh
+  PR_TITLE="fix: a bug" PR_BODY="$(cat pr.md)" .github/scripts/check_pr.sh
   .github/scripts/check_pr.sh --message .git/COMMIT_EDITMSG
   .github/scripts/check_pr.sh --commits origin/main..HEAD
 
 Environment:
-  PR_TITLE         Pull request title.
-  PR_BODY          Pull request description (Markdown).
-  PR_BASE          Base commit or branch; with PR_HEAD, check commits in PR_BASE..PR_HEAD.
-  PR_HEAD          Head commit of the pull request.
-  GITHUB_ACTIONS   When "true", problems are also printed as CI annotations.'
+  PR_TITLE        Pull request title.
+  PR_BODY         Pull request description (Markdown).
+  PR_BASE         Base commit or branch; with PR_HEAD, check commits in
+                  PR_BASE..PR_HEAD.
+  PR_HEAD         Head commit of the pull request.
+  GITHUB_ACTIONS  When "true", problems are also printed as CI annotations.'
 }
 
 mode=pr

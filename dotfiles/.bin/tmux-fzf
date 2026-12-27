@@ -97,7 +97,7 @@ class ProjectRecord:
 def help_parser() -> argparse.ArgumentParser:
     parser = look.Parser(
         prog="tmux-fzf",
-        usage="tmux-fzf [navigate|projects] [--list]",
+        usage="tmux-fzf [navigate | projects] [--list]",
         description="Switch or attach to live tmux panes, or open Git projects through an fzf interface.",
         epilog=(
             "Examples:\n"
@@ -105,17 +105,17 @@ def help_parser() -> argparse.ArgumentParser:
             "  tmux-fzf projects\n"
             "  tmux-fzf projects --list\n\n"
             "Environment:\n"
-            "  TW_PROJECT_ROOT    Directory containing projects (default: ~/dev)\n"
-            "  TMUX_PROJECT_ROOT  Legacy tmux-specific project root override"
+            "  TW_PROJECT_ROOT    Directory containing projects (default: ~/dev).\n"
+            "  TMUX_PROJECT_ROOT  Older name for it, used when TW_PROJECT_ROOT is not set."
         ),
-        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument(
         "mode",
         nargs="?",
         choices=("navigate", "projects"),
         default="navigate",
-        help="navigate existing panes or browse local Git projects",
+        metavar="ACTION",
+        help="navigate: switch between live panes (default). projects: open a local Git project.",
     )
     parser.add_argument("--list", action="store_true", help="Print discovered entries without opening fzf.")
     return parser

@@ -3,13 +3,12 @@
 # .zshrc sources every file in dotfiles/functions/.
 
 _space_help() {
-  cat <<'EOF'
+  _say help <<'EOF'
 Usage:
   space [PATH]
   space files [PATH]
   space browse [PATH]
   space vm
-  space -h | --help
 
 Description:
   Report allocated disk usage without crossing filesystem boundaries. The
@@ -20,7 +19,7 @@ Options:
   files [PATH]   Show the 50 largest individual files below PATH.
   browse [PATH]  Browse usage with ncdu in read-only mode.
   vm             Show the root filesystem and its immediate children.
-  -h, --help     Show this help menu.
+  -h, --help     Show this help.
 
 Examples:
   space
@@ -138,18 +137,17 @@ space() {
 }
 
 _mounts_help() {
-  cat <<'EOF'
+  _say help <<'EOF'
 Usage:
   mounts
-  mounts -h | --help
 
 Description:
-  Show capacity and utilization for mounted filesystems. Physical, network, and
-  user filesystems are retained; temporary, kernel, and container-layer
+  Show capacity and utilization for mounted filesystems. Physical, network,
+  and user filesystems are retained; temporary, kernel, and container-layer
   filesystems are omitted.
 
 Options:
-  -h, --help    Show this help menu.
+  -h, --help  Show this help.
 
 Examples:
   mounts
@@ -256,20 +254,20 @@ mounts() {
 }
 
 _compress_help() {
-  cat <<'EOF'
+  _say help <<'EOF'
 Usage:
   compress [--force] SOURCE [ARCHIVE]
-  compress -h | --help
 
 Description:
   Compress one file or directory. Without ARCHIVE, directories become adjacent
   .tar.gz archives and files become adjacent .gz files. An explicit extension
   selects tar, tar.gz, tgz, tar.bz2, tar.xz, tar.zst, zip, 7z, gz, bz2, xz, or
-  zst. Single-stream formats accept files only. Partial archives are cleaned up.
+  zst. Single-stream formats accept files only. Partial archives are cleaned
+  up.
 
 Options:
-  --force       Replace an existing archive after compression succeeds.
-  -h, --help    Show this help menu.
+  --force     Replace an existing archive after compression succeeds.
+  -h, --help  Show this help.
 
 Examples:
   compress diagnostics
@@ -573,10 +571,9 @@ compress() {
 }
 
 _extract_help() {
-  cat <<'EOF'
+  _say help <<'EOF'
 Usage:
   extract [--force] ARCHIVE [DEST]
-  extract -h | --help
 
 Description:
   Extract a supported archive into DEST. Container archives default to a new
@@ -586,8 +583,8 @@ Description:
   tar, tar.gz, tgz, tar.bz2, tar.xz, tar.zst, zip, 7z, gz, bz2, xz, and zst.
 
 Options:
-  --force       Allow extraction into an existing nonempty destination.
-  -h, --help    Show this help menu.
+  --force     Allow extraction into an existing nonempty destination.
+  -h, --help  Show this help.
 
 Examples:
   extract release.tar.gz

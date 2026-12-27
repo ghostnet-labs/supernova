@@ -3,10 +3,9 @@
 # .zshrc sources every file in dotfiles/functions/.
 
 _netcheck_help() {
-  cat <<'EOF'
+  _say help <<'EOF'
 Usage:
   netcheck HOST [PORT]
-  netcheck -h | --help
 
 Description:
   Diagnose connectivity to HOST with bounded DNS, route, and ICMP checks. When
@@ -16,7 +15,7 @@ Description:
   unsuccessfully. This command is read-only.
 
 Options:
-  -h, --help    Show this help menu.
+  -h, --help  Show this help.
 
 Examples:
   netcheck github.com
@@ -26,20 +25,20 @@ EOF
 }
 
 _sshcheck_help() {
-  cat <<'EOF'
+  _say help <<'EOF'
 Usage:
   sshcheck [--auth] HOST
-  sshcheck -h | --help
 
 Description:
   Diagnose one SSH destination without opening an interactive shell. The
-  default report shows effective SSH configuration, bounded DNS and TCP checks,
-  and local agent state. Hosts using ProxyJump skip the misleading direct TCP
-  probe. --auth follows the configured SSH route and runs only true remotely.
+  default report shows effective SSH configuration, bounded DNS and TCP
+  checks, and local agent state. Hosts using ProxyJump skip the misleading
+  direct TCP probe. --auth follows the configured SSH route and runs only true
+  remotely.
 
 Options:
-  --auth        Test non-interactive authentication and run true remotely.
-  -h, --help    Show this help menu without reading SSH configuration.
+  --auth      Test non-interactive authentication and run true remotely.
+  -h, --help  Show this help.
 
 Examples:
   sshcheck github.com
@@ -245,10 +244,9 @@ sshcheck() {
 }
 
 _netrate_help() {
-  cat <<'EOF'
+  _say help <<'EOF'
 Usage:
   netrate
-  netrate -h | --help
 
 Description:
   Sample Linux network-interface byte counters for one second. RX/s and TX/s
@@ -256,7 +254,7 @@ Description:
   was created or reset. Idle loopback is omitted. This command is read-only.
 
 Options:
-  -h, --help    Show this help menu.
+  -h, --help  Show this help.
 
 Examples:
   netrate

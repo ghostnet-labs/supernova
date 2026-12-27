@@ -3,25 +3,25 @@
 # .zshrc sources every file in dotfiles/functions/.
 
 _ghactivity_help() {
-  cat <<'EOF'
+  _say help <<'EOF'
 Usage:
   ghactivity [ORG] [-n COUNT] [--summary]
-  ghactivity -h | --help
 
 Description:
   Show recent public activity for a GitHub organization: pushes, pull
-  requests, reviews, issues, comments, releases, forks, and stars. GitHub keeps
-  at most the 300 newest public events from the last 90 days. ORG defaults to
-  $GHACTIVITY_ORG. Requests are unauthenticated so organization SSO rules never
-  hide public events; if the anonymous rate limit is hit, gh api is used. The
-  feed leaves out pull request titles, so a listing also runs one search, which
-  has its own rate limit. gh-activity-bar shows the same feed as a menu bar app.
+  requests, reviews, issues, comments, releases, forks, and stars. GitHub
+  keeps at most the 300 newest public events from the last 90 days. ORG
+  defaults to $GHACTIVITY_ORG. Requests are unauthenticated so organization
+  SSO rules never hide public events; if the anonymous rate limit is hit, gh
+  api is used. The feed leaves out pull request titles, so a listing also runs
+  one search, which has its own rate limit. gh-activity-bar shows the same
+  feed as a menu bar app.
 
 Options:
-  -n, --limit COUNT    Number of events to show, 1-300 (default 30).
-  -s, --summary        Count events by repository, actor, and type instead of
-                       listing them; uses all 300 events unless -n is given.
-  -h, --help           Show this help menu.
+  -n, --limit COUNT  Number of events to show, 1-300 (default 30).
+  -s, --summary      Count events by repository, actor, and type instead of
+                     listing them; uses all 300 events unless -n is given.
+  -h, --help         Show this help.
 
 Examples:
   ghactivity my-org
@@ -30,7 +30,7 @@ Examples:
   GHACTIVITY_ORG=my-org ghactivity
 
 Environment:
-  GHACTIVITY_ORG       Organization used when ORG is omitted.
+  GHACTIVITY_ORG  Organization used when ORG is omitted.
 EOF
 }
 

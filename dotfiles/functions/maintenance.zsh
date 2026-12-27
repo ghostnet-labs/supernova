@@ -178,28 +178,27 @@ pull_repos() {
 }
 
 _newdev_help() {
-  cat <<'EOF'
+  _say help <<'EOF'
 Usage:
   newdev [--verbose]
-  newdev --help
 
 Description:
-  Update Homebrew and fast-forward clean, upstream-tracked repositories beneath
-  $HOME/dev. Repositories with tracked local changes or unsafe branch state are
-  skipped with a reason. Failures receive a concise end-of-run summary.
-  Toolbox reads Atuin history directly; no collection or review step is needed.
+  Update Homebrew and fast-forward clean, upstream-tracked repositories
+  beneath $HOME/dev. Repositories with tracked local changes or unsafe branch
+  state are skipped with a reason. Failures receive a concise end-of-run
+  summary. Toolbox reads Atuin history directly; no collection or review step
+  is needed.
 
 Options:
-  -h, --help       Show this help menu and exit.
-  -v, --verbose    Include full captured output for attention items.
+  -v, --verbose  Include full captured output for attention items.
+  -h, --help     Show this help.
 
 Examples:
   newdev
   newdev --verbose
-  newdev --help
 
 Environment:
-  HOME          Parent directory containing the dev checkout collection.
+  HOME  Parent directory containing the dev checkout collection.
 EOF
 }
 
