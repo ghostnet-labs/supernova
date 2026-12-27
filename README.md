@@ -214,10 +214,17 @@ exactly those:
   elsewhere, run `supernova-update --install --report URL`; keep it private too,
   because results name the machine, its system, free disk space, the tools and apps
   it has at which version, and what failed.
+- To update a machine from another one, ask it in that repository. A personal machine
+  that updates by itself and sends its results there looks every five minutes for a
+  branch `requests/NAME`, with the name that its results have. The subject of its last
+  commit is `update` or `undo`, a tab, and the time as `2026-12-31 17:00`. The machine
+  deletes the branch, does what it says, and sends the result as usual. Nothing else can
+  be asked, but anyone who can write to that repository can ask for these.
 - To see the results from a machine that doesn't update by itself, run
   `git config supernova.reportRemote URL` in its checkout.
 - The log is `.local/update/update.log` on macOS and
-  `journalctl --user -u supernova-update` on Linux.
+  `journalctl --user -u supernova-update` on Linux (`-u supernova-asked` for updates
+  that were asked for).
 
 To replace a bad release, publish a newer one; deleting its tag on GitHub
 doesn't remove it from machines that already fetched it. Anyone who can merge to

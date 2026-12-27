@@ -47,6 +47,10 @@ git init -q --bare "$hub/ssh/me/machines.git"
 connect git@github.com:me/supernova.git
 assert_equals "$remote" none
 assert_contains "$output" 'This is a work machine'
+# job NAME is the file that schedules update or asked.
+if [[ "$macos" == true ]]; then job() { printf '%s' "$HOME/Library/LaunchAgents/local.supernova-$1.plist"; }
+else job() { printf '%s' "$HOME/.config/systemd/user/supernova-$1.timer"; }; fi
+[[ -e "$(job update)" && ! -e "$(job asked)" ]] || fail_test 'a work machine takes requests'
 export SETUP_LOCAL_ENV_FILE=/dev/null
 # On a personal one, an SSH key that can write there is enough.
 connect git@github.com:me/supernova.git
@@ -67,8 +71,10 @@ assert_equals "$remote" git@github.com:me/machines.git
 rm -rf "$hub/ssh/me/machines.git"
 
 # Without access, results stay on the machine and updates are still turned on.
+/bin/bash "$updater" --uninstall >/dev/null
 connect https://github.com/me/supernova.git
 assert_equals "$remote" none
+[[ ! -e "$(job asked)" ]] || fail_test 'a machine without a report repository takes requests'
 assert_contains "$output" "can't write to me/machines"
 assert_contains "$output" 'updates every day at 5:00 and 17:00'
 # With a GitHub sign-in, Git gets in.
@@ -85,17 +91,17 @@ export GIT_CONFIG_GLOBAL=/dev/null
 git -C "$machine" config remote.origin.url "$origin"
 
 # Installing schedules the runs; uninstalling removes them.
+/bin/bash "$updater" --uninstall >/dev/null
 : >"$CALLS"
 /bin/bash "$updater" --install >/dev/null
 assert_contains "$(/bin/bash "$updater")" 'updates every day at 5:00 and 17:00'
+job="$(job update)"
 if [[ "$macos" == true ]]; then
-  job="$HOME/Library/LaunchAgents/local.supernova-update.plist"
   assert_equals "$(plutil -extract ProgramArguments json -o - "$job")" "[\"${updater//\//\\/}\",\"--now\"]"
   assert_equals "$(plutil -extract StartCalendarInterval.0.Hour raw "$job")" 5
   assert_equals "$(plutil -extract StartCalendarInterval.1.Hour raw "$job")" 17
   assert_contains "$(cat "$CALLS")" "launchctl bootstrap gui/$(id -u) $job"
 else
-  job="$HOME/.config/systemd/user/supernova-update.timer"
   assert_contains "$(cat "${job%.timer}.service")" "ExecStart=\"$updater\" --now"
   assert_contains "$(cat "$CALLS")" 'systemctl --user enable --now supernova-update.timer'
 fi
@@ -108,8 +114,27 @@ echo old >>"$job"
 run_update 0
 for _ in {1..100}; do ! cmp -s "$job" "$tmp/schedule" || break; /bin/sleep 0.1; done
 cmp "$job" "$tmp/schedule" || fail_test 'an old schedule stayed'
+# A machine that updates by itself and shares its results starts to take requests
+# the same way, every five minutes.
+git -C "$machine" config supernova.reportRemote "$tmp/reports"
+[[ ! -e "$(job asked)" ]] || fail_test 'it took requests before'
+run_update 0
+for _ in {1..100}; do [[ ! -s "$(job asked)" ]] || break; /bin/sleep 0.1; done
+if [[ "$macos" == true ]]; then
+  assert_equals "$(plutil -extract ProgramArguments json -o - "$(job asked)")" "[\"${updater//\//\\/}\",\"--asked\"]"
+  assert_equals "$(plutil -extract StartInterval raw "$(job asked)")" 300
+  cmp "$job" "$tmp/schedule" || fail_test 'the update has another schedule'
+else
+  assert_contains "$(cat "$HOME/.config/systemd/user/supernova-asked.service")" "ExecStart=\"$updater\" --asked"
+  assert_contains "$(cat "$CALLS")" 'systemctl --user enable --now supernova-asked.timer'
+fi
+assert_contains "$(git -C "$tmp/reports" log -1 --format=%b machines/test-mac)" $'asks\tyes'
 /bin/bash "$updater" --uninstall >/dev/null
-[[ ! -e "$job" ]] || fail_test '--uninstall left the job'
+[[ ! -e "$job" && ! -e "$(job asked)" ]] || fail_test '--uninstall left a job'
+run_update 0
+assert_not_contains "$(git -C "$tmp/reports" log -1 --format=%b machines/test-mac)" asks
+[[ ! -e "$(job asked)" ]] || fail_test 'a machine that does not update by itself takes requests'
+git -C "$machine" config --unset supernova.reportRemote
 
 # The tools come after the release. A problem with one shows, and the release stays.
 printf '%s\n' '#!/bin/sh' 'echo "update-tools at $(git -C "${0%/*}" describe --tags)" >>"$CALLS"' 'cat "$HOME/tools"' \
