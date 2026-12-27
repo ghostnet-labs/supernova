@@ -64,6 +64,9 @@ as token-me https://github.com/me/dots.git pr list
 as token-me git@github-personal:Me/dots.git pr create --title 'fix: x'
 as token-me ssh://git@github.com/me/dots pr list
 as 'the active account' https://github.com/corp/app pr list
+accounts Me me_work
+as token-Me https://github.com/me/dots.git pr list
+accounts me me_work
 # An owner that isn't an account goes to the one account that can write there, or
 # read it, and is remembered.
 as token-me https://github.com/club/tool.git pr list
@@ -143,6 +146,15 @@ git config --global credential.https://github.com.helper store
 gh --git-is-ready || fail_test "a helper chosen by hand was not left alone"
 gh auth login --hostname github.com
 assert_equals "$(git config --global --get-all credential.https://github.com.helper)" store
+
+# Another checkout's copy on PATH is not the real gh. Two that take each other for
+# it never end, and only SIGKILL stops them.
+mkdir "$tmp/other"
+cp "$gh" "$tmp/other/gh"
+PATH="$tmp/other:$PATH" gh pr list >"$tmp/output" 2>&1 &
+for _ in {1..50}; do kill -0 $! 2>/dev/null || break; sleep 0.1; done
+kill -9 $! 2>/dev/null || true
+assert_equals "$(cat "$tmp/output")" 'as the active account: pr list'
 
 # Without the real gh, it says how to get it. /usr/bin can have one.
 mkdir "$tmp/tools"
