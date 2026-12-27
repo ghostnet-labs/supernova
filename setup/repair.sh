@@ -189,7 +189,9 @@ fail() {
   FAILED_TASKS+=("$1")
 }
 pass() {
-  [[ "$DRY_RUN" == true || "$SETUP_REPAIR_COMPACT" == true ]] && return 0
+  [[ "$DRY_RUN" != true ]] || return 0
+  # A person sees what was repaired; the log of an update only has problems.
+  [[ "$SETUP_REPAIR_COMPACT" != true ]] || setup_status_is_interactive || return 0
   setup_status_pass "$1"
 }
 header() {
@@ -833,7 +835,7 @@ verify_dependencies() {
     label="$(setup_dependency_label "$package" "$check_type" "$check_value")"
     setup_status_start "$label"
     if setup_check_dependency "$package" "$check_type" "$check_value" "$SETUP_DIR" "$python_command" "$provider"; then
-      pass "$label is available"
+      info "$label is available"
     elif [[ "$SETUP_DEPENDENCY_SEVERITY" == warning ]]; then
       warn "${SETUP_DEPENDENCY_FAILURE:-$label is unavailable after installation}"
     else
@@ -1036,7 +1038,7 @@ secure_fzf_tab_permissions() {
     fail "fzf-tab path is group/other-writable after repair: $insecure_path"
     return 1
   fi
-  pass "fzf-tab completion permissions are secure"
+  info "fzf-tab completion permissions are secure"
 }
 
 # Points this checkout at the tracked hooks, which scan commits for secrets and
@@ -1346,7 +1348,7 @@ sync_codex_config() {
   validation_status=$?
   case "$validation_status" in
   0)
-    pass "Codex accepted the merged config in strict mode"
+    info "Codex accepted the merged config in strict mode"
     ;;
   2)
     warn "Codex CLI is not installed; TOML validation passed and setup will not install Codex"
