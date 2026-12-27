@@ -119,6 +119,7 @@ ask_identity() {
   suggested="$(setting user.name)"
 
   setup_status_title "Your name for Git"
+  printf '\n'
   setup_status_info "Commits show a name and an email to everyone who can read the repository."
   ask 'Name for your commits' "${suggested:-${name:-}}"
   name="$answer"

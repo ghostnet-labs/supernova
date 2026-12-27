@@ -210,9 +210,9 @@ setup_status_title() {
   printf '\n'
   setup_status_line '✦' "$SETUP_STATUS_PINK" "$(setup_status_bold "$1")"
   if setup_status_color_enabled; then
-    printf '%s\n\n' "${2:+  $SETUP_STATUS_DIM$2$SETUP_STATUS_END}"
+    printf '%s\n' "${2:+  $SETUP_STATUS_DIM$2$SETUP_STATUS_END}"
   else
-    printf '%s\n\n' "${2:+  $2}"
+    printf '%s\n' "${2:+  $2}"
   fi
 }
 

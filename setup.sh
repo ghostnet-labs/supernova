@@ -715,7 +715,7 @@ run_test_mode() {
   # The tests expect every app and tool, also on a computer that does without some.
   export SETUP_SKIP=""
   cd "$REPO_DIR" || return 1
-  ! setup_status_is_interactive || setup_status_title "Testing this checkout"
+  ! setup_status_is_interactive || { setup_status_title "Testing this checkout"; printf '\n'; }
   # Share Swift compiles, and the Clang module cache they build, between runs.
   if [[ "${OSTYPE:-}" == darwin* ]]; then
     SETUP_SWIFTC_CACHE="${SETUP_SWIFTC_CACHE-$HOME/Library/Caches/setup-swiftc-cache}"
@@ -740,7 +740,7 @@ run_health_check() {
 
   [[ "$CLI_WORK_ENV" == true ]] && require_work=true
   RENDERED_CHECK_AREAS=""
-  ! setup_status_is_interactive || setup_status_title "Checking this computer"
+  ! setup_status_is_interactive || { setup_status_title "Checking this computer"; printf '\n'; }
   SETUP_STATE_ON_CHECK=show_check_progress
   SETUP_STATE_ON_AREA_DONE=render_check_area
   setup_state_scan "" "" "$require_work" || scan_status=$?
