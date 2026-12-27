@@ -21,11 +21,18 @@ trap 'rm -rf -- "$temporary"' EXIT INT TERM
 refresh() {
   owner=$(git config --get remote.origin.url | sed -nE 's#^.*github[^:/]*[:/]([^/]+)/[^/]+$#\1#p')
   [ -n "$owner" ] || return 0
+  # A pipe, through which nothing goes, runs both at once and lets Ctrl-C stop them.
+  fetch denylist | fetch denylist.allow
   for name in denylist denylist.allow; do
-    "$hook_dir/../dotfiles/.bin/gh" api -H 'Accept: application/vnd.github.raw' \
-      "repos/$owner/machines/contents/$name" >"$temporary/$name" 2>/dev/null || continue
+    [ -e "$temporary/$name" ] || continue
     mkdir -p "$lists/shared" && mv "$temporary/$name" "$lists/shared/$name"
   done
+}
+# Get list $1 of $owner. It has its name only once all of it is there.
+fetch() {
+  "$hook_dir/../dotfiles/.bin/gh" api -H 'Accept: application/vnd.github.raw' \
+    "repos/$owner/machines/contents/$1" >"$temporary/$1.part" 2>/dev/null &&
+    mv "$temporary/$1.part" "$temporary/$1"
 }
 has_list() { [ -e "$lists/denylist" ] || [ -e "$lists/shared/denylist" ]; }
 
