@@ -21,6 +21,9 @@ Description:
   one. macOS runs two virtual Macs at most, so it waits up to an hour for a place.
   It ends with 75 when it could not start, which says nothing about the release.
 
+  One that passes keeps the 2 GB that Homebrew downloaded for the next one, in
+  .local/update/rehearsal-downloads. They go when it needs the space.
+
 Arguments:
   VERSION  The version to be released, such as v0.3.0.
   REF      What to release (default: origin/main).
@@ -44,6 +47,7 @@ readonly image="${REHEARSAL_IMAGE:-ghcr.io/cirruslabs/macos-golden-gate-vanilla:
 readonly base=supernova-rehearsal-base
 readonly vm="supernova-rehearsal-$$"
 tmp=""
+downloads=""
 
 clean_up() {
   tart stop "$vm" --timeout 5 >/dev/null 2>&1 || true
@@ -78,6 +82,13 @@ put_in() {
   cp -R "$tmp/supernova.git" "$tmp/bootstrap.sh" "$tmp/run.sh" "$home/rehearsal/"
   echo 'the virtual Mac did not start the rehearsal' >"$home/rehearsal/stopped"
   : >"$home/rehearsal/log"
+  if [[ -d "$downloads" ]]; then
+    use_downloads "$home/Library/Caches/Homebrew" ||
+      setup_status_info "The downloads of the last rehearsal could not be used"
+    # Only a rehearsal that passes leaves them again. The next try after a failure
+    # goes without, in case they were the reason.
+    rm -rf -- "$downloads"
+  fi
   plutil -create xml1 "$plist"
   plutil -insert Label -string local.rehearsal "$plist"
   plutil -insert ProgramArguments -array "$plist"
@@ -92,6 +103,32 @@ put_in() {
 take_out() {
   rm -rf -- "$tmp/data/Users/admin/rehearsal/supernova.git"
   cp -R "$tmp/data/Users/admin/rehearsal" "$tmp/result"
+}
+
+# Copy a folder of Homebrew's downloads, whole or not at all. Homebrew checks each
+# against its checksum, and downloads one that is wrong again.
+copy_downloads() {
+  rm -rf -- "$2"
+  mkdir -p "${2%/*}" && cp -Rp "$1" "$2" && diff -rq "$1" "$2" >/dev/null && return 0
+  rm -rf -- "$2"
+  return 1
+}
+
+# After it installed something, Homebrew removes every download that nothing links to.
+use_downloads() {
+  local file
+  copy_downloads "$downloads" "$1/downloads" || return 1
+  for file in "$downloads/"*; do ln -s "downloads/${file##*/}" "$1/rehearsal--${file##*/}"; done
+}
+
+keep_downloads() {
+  local cache="$tmp/data/Users/admin/Library/Caches/Homebrew" file
+  # Homebrew made a link of its own to each one that it used. The others are old versions.
+  find "$cache" -maxdepth 2 -type l ! -name 'rehearsal--*' -lname '*downloads/*' -exec readlink {} + | sed 's|.*/||' >"$tmp/used"
+  for file in "$cache/downloads/"*; do
+    grep -qxF -- "${file##*/}" "$tmp/used" || rm -rf -- "$file"
+  done
+  copy_downloads "$cache/downloads" "$downloads.new" && rm -rf -- "$downloads" && mv "$downloads.new" "$downloads"
 }
 
 # The functions named mac_ run on the virtual Mac, in ~/rehearsal.
@@ -230,6 +267,9 @@ rehearse() {
     need_space 90 || return 75
     tart clone "$image" "$base" || { setup_status_fail "$image could not be downloaded"; return 75; }
   fi
+  downloads="$(git -C "$repo_dir" worktree list --porcelain | sed -n '1s/^worktree //p')/.local/update/rehearsal-downloads"
+  # They only save time, so they never take the space that a rehearsal needs.
+  (($(free_space) >= 25)) || rm -rf -- "$downloads" "$downloads.new"
   need_space 25 || return 75
   [[ "$ref" != origin/main ]] || git -C "$repo_dir" fetch -q --tags origin main
   last="$(git -C "$repo_dir" tag --list 'v[0-9]*' --merged "$ref" --sort=-v:refname | awk '!/-/ && !found++')"
@@ -280,6 +320,14 @@ rehearse() {
   fi
   [[ -z "${REHEARSAL_VERSIONS:-}" ]] || cp versions "$REHEARSAL_VERSIONS"
   setup_status_pass "$last updates to $version on its own, and everything works together"
+  # The virtual Mac still takes its space here, and gives it back in a moment.
+  if (($(free_space) < 10)); then
+    setup_status_info "Homebrew's downloads are not kept, because less than 10 GB of disk space is free"
+  elif with_disk keep_downloads; then
+    setup_status_info "Kept Homebrew's downloads for the next rehearsal: $(du -sh "$downloads" | awk '{ print $1 }')"
+  else
+    setup_status_info "Homebrew's downloads could not be kept"
+  fi
 }
 
 case "$#:${1:-}" in
