@@ -30,8 +30,9 @@ detect_platform() {
 # Note: set -e disabled due to issues with background processes and wait
 # set -e          # Exit immediately if a command exits with a non-zero status
 
-# Cleanup state for the install lock and active spinner task.
+# Cleanup state for the install lock, active spinner task and early app downloads.
 ACTIVE_TASK_PID=""
+APP_DOWNLOADS_PID=""
 ACTIVE_OUTPUT_FILE=""
 ACTIVE_CODEX_CONFIG_TEMP=""
 ACTIVE_CLAUDE_SETTINGS_TEMP=""
@@ -59,15 +60,15 @@ cleanup() {
   trap - EXIT INT TERM
   setup_status_clear
 
-  if [[ -n "$ACTIVE_TASK_PID" ]]; then
+  local task_pid tree_pids
+  for task_pid in $ACTIVE_TASK_PID $APP_DOWNLOADS_PID; do
     # Collect the tree first: orphans are reparented once their parent dies.
-    local tree_pids
-    tree_pids="$(setup_process_tree "$ACTIVE_TASK_PID")"
+    tree_pids="$(setup_process_tree "$task_pid")"
     # shellcheck disable=SC2086
-    kill -TERM "$ACTIVE_TASK_PID" $tree_pids 2>/dev/null || true
-    wait "$ACTIVE_TASK_PID" 2>/dev/null || true
-    ACTIVE_TASK_PID=""
-  fi
+    kill -TERM "$task_pid" $tree_pids 2>/dev/null || true
+    wait "$task_pid" 2>/dev/null || true
+  done
+  ACTIVE_TASK_PID="" APP_DOWNLOADS_PID=""
   if [[ -n "$ACTIVE_OUTPUT_FILE" ]]; then
     [[ -n "${SETUP_LOG_FILE:-}" ]] || rm -f -- "$ACTIVE_OUTPUT_FILE"
     ACTIVE_OUTPUT_FILE=""
@@ -841,6 +842,22 @@ verify_dependencies() {
   done
 }
 
+# Download the apps while the commands install. Some come from a slow server, and the
+# slowest one decides how long setup takes. What this can't download, or misses, is
+# downloaded in install_approved_apps.
+start_app_downloads() {
+  local app apps=() installed
+  [[ "$PLATFORM" == macos && "$DRY_RUN" != true ]] && activate_brew || return 0
+  installed="$("$BREW_BIN" list --cask 2>/dev/null)"
+  while IFS= read -r app; do
+    grep -qx "$app" <<<"$installed" || setup_app_installed_by_hand "$app" || apps+=("$app")
+  done < <(setup_macos_apps "$WORK_ENV")
+  ((${#apps[@]} > 0)) || return 0
+  # Two updates of Homebrew at the same time would stop one of them.
+  HOMEBREW_NO_AUTO_UPDATE=1 "$BREW_BIN" fetch --cask "${apps[@]}" </dev/null >>"${SETUP_LOG_FILE:-/dev/null}" 2>&1 &
+  APP_DOWNLOADS_PID=$!
+}
+
 # macOS asks before it opens a downloaded app for the first time. These were chosen
 # in setup, so mark the downloads as approved, as Homebrew does for updates; each app
 # gets the mark of its download. An installed app is too late for this: macOS can
@@ -848,6 +865,8 @@ verify_dependencies() {
 install_approved_apps() {
   local brew_command="${BREW_BIN:-brew}" file mark
 
+  # Homebrew itself waits only three minutes for a download that another one began.
+  while [[ -n "$APP_DOWNLOADS_PID" ]] && kill -0 "$APP_DOWNLOADS_PID" 2>/dev/null; do sleep 1; done
   # An app that can't be downloaded fails again below, without stopping the others.
   "$brew_command" fetch --cask "$@" || true
   while IFS= read -r file; do
@@ -1544,6 +1563,7 @@ run_dependency_stages() {
   setup_progress begin homebrew
   install_package_manager
   ((${#FAILED_TASKS[@]} == 0)) || return 1
+  ! setup_repair_has_action platform "$@" || start_app_downloads
   setup_progress begin commands
   install_system_packages
   install_packages
@@ -1589,7 +1609,7 @@ setup_repair_apply() (
 
   setup_status_start "Applying managed repairs"
   if setup_repair_has_action dependencies "$@"; then
-    run_dependency_stages || repair_status=1
+    run_dependency_stages "$@" || repair_status=1
   else
     verify_dependencies || repair_status=1
   fi
