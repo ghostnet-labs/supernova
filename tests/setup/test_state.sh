@@ -282,6 +282,9 @@ rmdir -- "$TMP_ROOT/.config/btop.bak.20261009210000"
 rm -rf -- "$legacy_checkout"
 hooks_output="$(HOME="$TMP_ROOT" PATH="$doctor_path" TEST_BREW_PREFIX="$brew_prefix" SETUP_LOCAL_ENV_FILE="$doctor_env_file" TEST_HOOKS_PATH= run_state 2>&1)" || true
 assert_contains "$hooks_output" "!  Git hooks path is unset; expected .githooks"
+# Claude Code writes the full path when it makes a worktree.
+hooks_output="$(HOME="$TMP_ROOT" PATH="$doctor_path" TEST_BREW_PREFIX="$brew_prefix" SETUP_LOCAL_ENV_FILE="$doctor_env_file" TEST_HOOKS_PATH="$REPO_DIR/.githooks" run_state 2>&1)" || true
+assert_not_contains "$hooks_output" "Git hooks path"
 
 mv "$command_dir/codex" "$command_dir/codex.missing"
 manual_codex_output="$(HOME="$TMP_ROOT" PATH="$doctor_path" TEST_BREW_PREFIX="$brew_prefix" SETUP_LOCAL_ENV_FILE="$doctor_env_file" run_state)"
