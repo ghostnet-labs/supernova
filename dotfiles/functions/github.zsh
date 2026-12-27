@@ -50,7 +50,7 @@ ghactivity() {
         ;;
       -n|--limit)
         (( $# >= 2 )) || {
-          print -u2 -r -- "ghactivity: $1 needs a count"
+          _say usage ghactivity "$1 needs a count"
           return 2
         }
         limit="$2"
@@ -63,14 +63,12 @@ ghactivity() {
         summary=true
         ;;
       -*)
-        print -u2 -r -- "ghactivity: unknown option: $1"
-        print -u2 -r -- "Run 'ghactivity --help' for usage."
+        _say usage ghactivity "unknown option: $1"
         return 2
         ;;
       *)
         if [[ -n "$org" ]]; then
-          print -u2 -r -- "ghactivity: at most one organization is accepted"
-          print -u2 -r -- "Run 'ghactivity --help' for usage."
+          _say usage ghactivity "at most one organization is accepted"
           return 2
         fi
         org="$1"
@@ -81,19 +79,18 @@ ghactivity() {
 
   org="${org:-${GHACTIVITY_ORG:-}}"
   [[ -n "$org" ]] || {
-    print -u2 -r -- "ghactivity: no organization given and GHACTIVITY_ORG is unset"
-    print -u2 -r -- "Run 'ghactivity --help' for usage."
+    _say usage ghactivity "no organization given and GHACTIVITY_ORG is unset"
     return 2
   }
   [[ "$org" =~ '^[A-Za-z0-9][A-Za-z0-9-]*$' ]] || {
-    print -u2 -r -- "ghactivity: invalid organization name: $org"
+    _say usage ghactivity "invalid organization name: $org"
     return 2
   }
   if [[ -z "$limit" ]]; then
     $summary && limit=300 || limit=30
   fi
   [[ "$limit" == <1-300> ]] || {
-    print -u2 -r -- "ghactivity: count must be 1-300: $limit"
+    _say usage ghactivity "count must be 1-300: $limit"
     return 2
   }
 
@@ -113,7 +110,7 @@ ghactivity() {
     $summary || curl_args+=(-o "$tmp_dir/titles.json" "https://api.github.com/search/issues?q=org:$org+is:pr&sort=updated&order=desc&per_page=100")
     (( ${#curl_args} > 3 )) && curl_args=(--parallel "${curl_args[@]}")
     command curl -sSL --max-time 20 -H 'Accept: application/vnd.github+json' "${curl_args[@]}" || {
-      print -u2 -r -- "ghactivity: could not reach api.github.com"
+      _say error "ghactivity: could not reach api.github.com"
       return 1
     }
 
@@ -130,24 +127,25 @@ ghactivity() {
     case "$api_error" in
       "") ;;
       "Not Found")
-        print -u2 -r -- "ghactivity: organization not found: $org"
+        _say error "ghactivity: organization not found: $org"
         return 1
         ;;
       *)
-        print -u2 -r -- "ghactivity: GitHub API error: $api_error"
+        _say error "ghactivity: GitHub API error: $api_error"
         return 1
         ;;
     esac
     # A gh token without SSO authorization for an org gets an empty first
     # page, though later pages may hold a stray event or two.
     if $used_gh && [[ "$(command jq 'length' "${files[1]}")" == 0 ]]; then
-      print -u2 -r -- "ghactivity: GitHub's anonymous rate limit is used up, and your gh login sees no events for $org; it may need SSO authorization for $org"
+      _say error "ghactivity: GitHub's anonymous rate limit is used up, and your gh login sees no events for $org; it may need SSO authorization for $org"
       return 1
     fi
 
     local -i width=0
     [[ -t 1 ]] && width=${COLUMNS:-0}
-    command jq -rs --arg org "$org" --argjson limit "$limit" --argjson width "$width" \
+    local report block
+    report="$(command jq -rs --arg org "$org" --argjson limit "$limit" --argjson width "$width" \
       --argjson summary "$summary" --rawfile search "$tmp_dir/titles.json" '
       def pad($n): tostring | . + (" " * ([$n - length, 0] | max));
       def clean: tostring | gsub("[\\t\\r\\n]+"; " ");
@@ -194,7 +192,7 @@ ghactivity() {
         actor_name: (.actor.display_login // .actor.login // "?" | clean),
         repo_name: (.repo.name // "?" | sub("^[^/]+/"; "") | clean)
       })) as $events
-      | if ($events | length) == 0 then "\($org): no public events in the last 90 days"
+      | if ($events | length) == 0 then empty
         elif $summary then
           "\($org): \($events | length) public events, \($events[-1] | when) to \($events[0] | when)",
           ($events | top("REPO"; .repo_name)),
@@ -206,7 +204,18 @@ ghactivity() {
           | ("TIME         \("ACTOR" | pad($aw))  \("REPO" | pad($rw))  EVENT"),
             ($events[] | "\(when)  \(.actor_name | pad($aw))  \(.repo_name | pad($rw))  \(fit(describe; 17 + $aw + $rw))")
         end
-    ' "${files[@]}"
+    ' "${files[@]}")" || return
+    if [[ -z "$report" ]]; then
+      _say info "$org: no public events in the last 90 days"
+    elif $summary; then
+      print -r -- "${report%%$'\n'*}"
+      for block in "${(@ps:\n\n:)report#*$'\n\n'}"; do
+        print
+        _say table "$block"
+      done
+    else
+      _say table "$report"
+    fi
   } always {
     command rm -rf -- "$tmp_dir"
   }

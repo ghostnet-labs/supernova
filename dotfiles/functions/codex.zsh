@@ -12,7 +12,7 @@ _watch_function() {
   shift 2
 
   if [[ ! "$interval" =~ '^[1-9][0-9]*$' ]]; then
-    echo "Error: watch interval must be a positive integer number of seconds"
+    _say usage "$fn" "watch interval must be a positive integer number of seconds"
     return 1
   fi
 
@@ -25,6 +25,8 @@ _watch_function() {
   fi
 
   (( $# > 0 )) && printf -v args_display ' %s' "$@"
+  # The output is caught below, but it goes to this terminal.
+  [[ ! -t 1 ]] || local SETUP_STATUS_FORCE_TTY=true
 
   {
     while true; do
@@ -134,7 +136,7 @@ token_usage() {
     case "$1" in
       --raw)
         if [[ "$mode" != "summary" ]]; then
-          echo "Error: choose only one of --raw or --by-model." >&2
+          _say usage token_usage "choose only one of --raw or --by-model"
           return 1
         fi
         mode="raw"
@@ -143,7 +145,7 @@ token_usage() {
         ;;
       --by-model)
         if [[ "$mode" != "summary" ]]; then
-          echo "Error: choose only one of --raw or --by-model." >&2
+          _say usage token_usage "choose only one of --raw or --by-model"
           return 1
         fi
         mode="by-model"
@@ -156,7 +158,7 @@ token_usage() {
         ;;
       -n|--interval)
         if [[ -z "${2:-}" || "$2" == --* ]]; then
-          echo "Error: $1 requires a value"
+          _say usage token_usage "$1 requires a value"
           return 1
         fi
         interval="$2"
@@ -167,8 +169,7 @@ token_usage() {
         return 0
         ;;
       *)
-        echo "Error: unknown argument: $1" >&2
-        echo "Run 'token_usage --help' for usage." >&2
+        _say usage token_usage "unknown argument: $1"
         return 1
         ;;
     esac
@@ -181,12 +182,12 @@ token_usage() {
 
   # Read Codex's local sqlite state database.
   if ! command -v sqlite3 >/dev/null 2>&1; then
-    echo "Error: sqlite3 is not installed or not in PATH"
+    _say error "token_usage: sqlite3 is not installed or not in PATH"
     return 1
   fi
 
   if [[ ! -f "$db_path" ]]; then
-    echo "Error: Codex state database not found at $db_path"
+    _say error "token_usage: Codex state database not found at $db_path"
     return 1
   fi
 
@@ -209,16 +210,16 @@ token_usage() {
   local by_model_awk='
     BEGIN {
       max_model = 36
-      model_w = length("Model")
-      threads_w = length("Threads")
-      input_w = length("Input")
-      cache_pct_w = length("Cache%")
-      output_w = length("Output")
-      reason_pct_w = length("Reason%")
-      today_w = length("Today")
-      seven_w = length("7 Days")
-      thirty_w = length("30 Days")
-      all_time_w = length("All Time")
+      model_w = length("MODEL")
+      threads_w = length("THREADS")
+      input_w = length("INPUT")
+      cache_pct_w = length("CACHE%")
+      output_w = length("OUTPUT")
+      reason_pct_w = length("REASON%")
+      today_w = length("TODAY")
+      seven_w = length("7 DAYS")
+      thirty_w = length("30 DAYS")
+      all_time_w = length("ALL TIME")
     }
 
     NF == 3 {
@@ -276,13 +277,12 @@ token_usage() {
         thirty_w = max(thirty_w, length(thirty[i]))
       }
 
-      printf "%-*s %*s %*s %*s %*s %*s %*s %*s %*s %*s\n", model_w, "Model", threads_w, "Threads", today_w, "Today", seven_w, "7 Days", thirty_w, "30 Days", all_time_w, "All Time", cache_pct_w, "Cache%", input_w, "Input", reason_pct_w, "Reason%", output_w, "Output"
-      printf "%-*s %*s %*s %*s %*s %*s %*s %*s %*s %*s\n", model_w, repeat("-", model_w), threads_w, repeat("-", threads_w), today_w, repeat("-", today_w), seven_w, repeat("-", seven_w), thirty_w, repeat("-", thirty_w), all_time_w, repeat("-", all_time_w), cache_pct_w, repeat("-", cache_pct_w), input_w, repeat("-", input_w), reason_pct_w, repeat("-", reason_pct_w), output_w, repeat("-", output_w)
+      printf "%-*s  %*s  %*s  %*s  %*s  %*s  %*s  %*s  %*s  %*s\n", model_w, "MODEL", threads_w, "THREADS", today_w, "TODAY", seven_w, "7 DAYS", thirty_w, "30 DAYS", all_time_w, "ALL TIME", cache_pct_w, "CACHE%", input_w, "INPUT", reason_pct_w, "REASON%", output_w, "OUTPUT"
       for (i = 1; i <= display_count; i++) {
-        printf "%-*s %*s %*s %*s %*s %*s %*s %*s %*s %*s\n", model_w, model[i], threads_w, threads[i], today_w, today[i], seven_w, seven[i], thirty_w, thirty[i], all_time_w, all_time[i], cache_pct_w, cache_pct[i], input_w, input[i], reason_pct_w, reason_pct[i], output_w, output[i]
+        printf "%-*s  %*s  %*s  %*s  %*s  %*s  %*s  %*s  %*s  %*s\n", model_w, model[i], threads_w, threads[i], today_w, today[i], seven_w, seven[i], thirty_w, thirty[i], all_time_w, all_time[i], cache_pct_w, cache_pct[i], input_w, input[i], reason_pct_w, reason_pct[i], output_w, output[i]
       }
 
-      printf "\nCache%% and Reason%% are all-time; Today starts at local midnight; 7/30 Days are rolling windows.\n"
+      printf "\nCACHE%% and REASON%% are all-time; TODAY starts at local midnight; 7 DAYS and 30 DAYS are rolling windows.\n"
     }
 
     function fit(value, width) {
@@ -291,14 +291,6 @@ token_usage() {
 
     function max(a, b) {
       return a > b ? a : b
-    }
-
-    function repeat(char, count, out) {
-      out = ""
-      while (length(out) < count) {
-        out = out char
-      }
-      return out
     }
   '
 
@@ -309,12 +301,12 @@ token_usage() {
   fi
 
   if ! command -v rg >/dev/null 2>&1; then
-    echo "Error: rg (ripgrep) is required for token-type details"
+    _say error "token_usage: rg (ripgrep) is required for token-type details"
     return 1
   fi
 
   if ! command -v jq >/dev/null 2>&1; then
-    echo "Error: jq is required for token-type details"
+    _say error "token_usage: jq is required for token-type details"
     return 1
   fi
 
@@ -323,7 +315,7 @@ token_usage() {
   [[ -d "$codex_home/archived_sessions" ]] && rollout_dirs+=("$codex_home/archived_sessions")
 
   if (( ${#rollout_dirs[@]} == 0 )); then
-    echo "Error: no Codex rollout directories found under $codex_home"
+    _say error "token_usage: no Codex rollout directories found under $codex_home"
     return 1
   fi
 
@@ -455,14 +447,15 @@ token_usage() {
       end
     '
   )" || {
-    echo "Error: failed to read Codex rollout token details"
+    _say error "token_usage: failed to read Codex rollout token details"
     return 1
   }
 
+  local by_model
+  by_model="$(printf "%s\n" "$usage_rows" | awk -F '\t' "${by_model_awk}${comma_awk}")" || return
   if [[ "$mode" == "by-model" ]]; then
-    printf "%s\n" "$usage_rows" \
-      | awk -F '\t' "${by_model_awk}${comma_awk}"
-    return ${pipestatus[2]}
+    _say table "$by_model"
+    return
   fi
 
   local summary
@@ -471,20 +464,17 @@ token_usage() {
   local threads total_tokens latest_update
   IFS=$'\t' read -r threads total_tokens latest_update <<< "$summary"
 
+  _say title "Codex local token usage"
   awk -v total="$total_tokens" -v threads="$threads" -v latest="$latest_update" '
     BEGIN {
-      printf "Codex local token usage\n"
-      printf "-----------------------\n"
-      printf "Total tokens:  %s\n", comma(total)
+      printf "\nTotal tokens:  %s\n", comma(total)
       printf "Threads:       %s\n", comma(threads)
       printf "Latest update: %s\n", latest
       printf "\n"
     }
   '"$comma_awk"
 
-  printf "%s\n" "$usage_rows" \
-    | awk -F '\t' "${by_model_awk}${comma_awk}"
-  return ${pipestatus[2]}
+  _say table "$by_model"
 }
 
 _codex_bal_help() {
@@ -533,7 +523,7 @@ codex_bal() {
         ;;
       -n|--interval)
         if [[ -z "${2:-}" || "$2" == --* ]]; then
-          print -u2 -r -- "Error: $1 requires a value"
+          _say usage codex_bal "$1 requires a value"
           return 1
         fi
         interval="$2"
@@ -544,8 +534,7 @@ codex_bal() {
         return 0
         ;;
       *)
-        print -u2 -r -- "Unknown argument: $1"
-        print -u2 -r -- "Run 'codex_bal --help' for usage."
+        _say usage codex_bal "unknown argument: $1"
         return 1
         ;;
     esac
@@ -557,16 +546,17 @@ codex_bal() {
   fi
 
   if ! command -v codex >/dev/null 2>&1; then
-    print -u2 -r -- "Error: codex is not installed or not in PATH"
+    _say error "codex_bal: codex is not installed or not in PATH"
     return 1
   fi
 
   if ! command -v python3 >/dev/null 2>&1; then
-    print -u2 -r -- "Error: python3 is required"
+    _say error "codex_bal: python3 is required"
     return 1
   fi
 
-  python3 - <<'PY'
+  local report
+  report="$(python3 - 2>&1 <<'PY'
 import json
 import math
 import os
@@ -581,8 +571,7 @@ TIMEOUT_SECONDS = 10
 
 
 def fail(message):
-    print(f"Error: {message}", file=sys.stderr)
-    raise SystemExit(1)
+    raise SystemExit(message)
 
 
 def error_message(reply):
@@ -800,6 +789,8 @@ if daily_buckets is not None:
 output.append(f"{month_tokens_text} tokens used MTD")
 print("\n".join(output))
 PY
+  )" || { _say error "codex_bal: $report"; return 1; }
+  print -r -- "$report"
 }
 
 _codex_sessions_help() {
@@ -872,7 +863,7 @@ codex_sessions() {
         ;;
       -n|--interval)
         if [[ -z "${2:-}" || "$2" == --* ]]; then
-          echo "Error: $1 requires a value"
+          _say usage codex_sessions "$1 requires a value"
           return 1
         fi
         interval="$2"
@@ -883,8 +874,7 @@ codex_sessions() {
         return 0
         ;;
       *)
-        echo "Error: unknown argument: $1" >&2
-        echo "Run 'codex_sessions --help' for usage." >&2
+        _say usage codex_sessions "unknown argument: $1"
         return 1
         ;;
     esac
@@ -897,12 +887,12 @@ codex_sessions() {
 
   # Read process state once, then enrich matching Codex processes.
   if ! command -v ps >/dev/null 2>&1; then
-    echo "Error: ps is not installed or not in PATH"
+    _say error "codex_sessions: ps is not installed or not in PATH"
     return 1
   fi
 
   if ! ps_output="$(ps -ax -o pid= -o ppid= -o stat= -o etime= -o command=)"; then
-    echo "Error: unable to read the process list"
+    _say error "codex_sessions: unable to read the process list"
     return 1
   fi
 
@@ -1096,9 +1086,9 @@ codex_sessions() {
 
   # Print a compact process table plus totals.
   if [[ ${#rows[@]} -eq 0 ]]; then
-    echo "No Codex processes found."
+    _say info "No Codex processes found."
   else
-    printf "%s\n" "${rows[@]}" \
+    _say table "$(printf "%s\n" "${rows[@]}" \
       | awk -F '\t' -v terminal_width="$terminal_width" '
           BEGIN {
             max_model = 24
@@ -1139,7 +1129,7 @@ codex_sessions() {
             # Keep the table inside the pane so terminal autowrap cannot move
             # rows while the watch display is being refreshed.
             if (terminal_width ~ /^[0-9]+$/ && terminal_width > 1) {
-              total_width = 9
+              total_width = 18
               for (i = 1; i <= 10; i++) {
                 total_width += width[i]
               }
@@ -1151,7 +1141,7 @@ codex_sessions() {
               overflow = shrink(2, length(header[2]), overflow)
             }
 
-            printf "%-*s %-*s %*s %-*s %-*s %-*s %*s %*s %*s %s\n",
+            printf "%-*s  %-*s  %*s  %-*s  %-*s  %-*s  %*s  %*s  %*s  %s\n",
               width[1], header[1],
               width[2], header[2],
               width[3], header[3],
@@ -1162,19 +1152,8 @@ codex_sessions() {
               width[8], header[8],
               width[9], header[9],
               header[10]
-            printf "%-*s %-*s %*s %-*s %-*s %-*s %*s %*s %*s %s\n",
-              width[1], repeat("-", width[1]),
-              width[2], repeat("-", width[2]),
-              width[3], repeat("-", width[3]),
-              width[4], repeat("-", width[4]),
-              width[5], repeat("-", width[5]),
-              width[6], repeat("-", width[6]),
-              width[7], repeat("-", width[7]),
-              width[8], repeat("-", width[8]),
-              width[9], repeat("-", width[9]),
-              repeat("-", width[10])
             for (row = 1; row <= row_count; row++) {
-              printf "%-*s %-*s %*s %-*s %-*s %-*s %*s %*s %*s %s\n",
+              printf "%-*s  %-*s  %*s  %-*s  %-*s  %-*s  %*s  %*s  %*s  %s\n",
                 width[1], value[row,1],
                 width[2], value[row,2],
                 width[3], value[row,3],
@@ -1209,14 +1188,6 @@ codex_sessions() {
             return overflow - reduction
           }
 
-          function repeat(char, count, out) {
-            out = ""
-            while (length(out) < count) {
-              out = out char
-            }
-            return out
-          }
-
           function comma(n, s) {
             if (n == "" || n == "-") {
               return "-"
@@ -1227,7 +1198,7 @@ codex_sessions() {
             }
             return s
           }
-        '
+        ')"
   fi
 
   printf "\nCodex CLI sessions: %d\n" "$cli_count"

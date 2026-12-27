@@ -73,7 +73,7 @@ _setup_refresh_forwarded_ssh_agent() {
   fi
 
   unset SSH_AUTH_SOCK
-  print -u2 -r -- "SSH agent unavailable: $stable_link is not responsive; reconnect with agent forwarding."
+  _say warning "SSH agent unavailable: $stable_link is not responsive; reconnect with agent forwarding." >&2
   return 1
 }
 
@@ -255,15 +255,13 @@ why() {
       shift
       ;;
     -*)
-      print -u2 -r -- "why: unknown option: $1"
-      print -u2 -r -- "Run 'why --help' for usage."
+      _say usage why "unknown option: $1"
       return 2
       ;;
   esac
 
   (( $# == 1 )) || {
-    print -u2 -r -- "why: exactly one command is required"
-    print -u2 -r -- "Run 'why --help' for usage."
+    _say usage why "exactly one command is required"
     return 2
   }
   name="$1"
@@ -322,7 +320,7 @@ why() {
       fi
       ;;
     *)
-      print -u2 -r -- "why: command not found: $name"
+      _say error "why: command not found: $name"
       return 1
       ;;
   esac
@@ -364,13 +362,12 @@ paths() {
       ;;
   esac
   (( $# == 0 )) || {
-    print -u2 -r -- "paths: this command does not accept arguments"
-    print -u2 -r -- "Run 'paths --help' for usage."
+    _say usage paths "this command does not accept arguments"
     return 2
   }
 
   if (( ${#path} == 0 )); then
-    print -r -- "PATH is empty."
+    _say info "PATH is empty."
     return 0
   fi
 
@@ -417,8 +414,8 @@ paths() {
     (( ${#duplicate} > duplicate_width )) && duplicate_width=${#duplicate}
   done
 
-  local row_format="%${order_width}s %-${status_width}s %${duplicate_width}s %s\n"
-  printf "$row_format" "ORDER" "STATUS" "DUP" "PATH"
+  local row_format="%${order_width}s  %-${status_width}s  %${duplicate_width}s  %s\n"
+  _say head "$row_format" "ORDER" "STATUS" "DUP" "PATH"
   for (( entry_index = 1; entry_index <= ${#statuses}; entry_index++ )); do
     printf "$row_format" \
       "$entry_index" "${statuses[$entry_index]}" \
@@ -466,14 +463,13 @@ topcmds() {
   esac
 
   (( $# <= 1 )) || {
-    print -u2 -r -- "topcmds: expected at most one limit"
-    print -u2 -r -- "Run 'topcmds --help' for usage."
+    _say usage topcmds "expected at most one limit"
     return 2
   }
 
   local limit="${1:-15}"
   if [[ "$limit" != <1-> ]]; then
-    print -u2 -r -- "topcmds: limit must be a positive integer"
+    _say usage topcmds "limit must be a positive integer"
     return 2
   fi
 
@@ -481,7 +477,7 @@ topcmds() {
   history_file="${~history_file}"
   [[ -f "$history_file" && -r "$history_file" ]] || {
     _compact_home_path "$history_file"
-    print -u2 -r -- "topcmds: history file not found or unreadable: $REPLY"
+    _say error "topcmds: history file not found or unreadable: $REPLY"
     return 1
   }
 
@@ -551,17 +547,17 @@ topcmds() {
       LC_ALL=C command sort -t $'\t' -k1,1nr -k2,2 |
       command sed -n "1,${limit}p"
   )" || {
-    print -u2 -r -- "topcmds: could not read command history"
+    _say error "topcmds: could not read command history"
     return 1
   }
 
   if [[ -z "$ranking" ]]; then
-    print -r -- "No commands found in history."
+    _say info "No commands found in history."
     return 0
   fi
 
   local count command_name
-  printf '%5s  %s\n' "COUNT" "COMMAND"
+  _say head '%5s  %s\n' "COUNT" "COMMAND"
   while IFS=$'\t' read -r count command_name; do
     printf '%5d  %s\n' "$count" "$command_name"
   done <<<"$ranking"
@@ -741,7 +737,7 @@ _toolbox_snapshot() {
 _toolbox_render() {
   local helper="${functions_source[toolbox]:A:h:h}/lib/toolbox.py"
   local setup_root="${SETUP_DIR:-${functions_source[toolbox]:A:h:h:h}}"
-  (( ${+commands[python3]} )) || { print -u2 'toolbox: python3 is required'; return 1; }
+  (( ${+commands[python3]} )) || { _say error 'toolbox: python3 is required'; return 1; }
   # Options go before the mode: Python 3.12.3 (Ubuntu 24.04) rejects
   # "MODE --option VALUE -- FILTER" as unrecognized arguments.
   _toolbox_snapshot | WORK_ENV="${WORK_ENV:-false}" JOB="${JOB:-}" SETUP_DIR="$setup_root" \
@@ -751,8 +747,8 @@ _toolbox_render() {
 _toolbox_catalog() {
   local helper="${functions_source[toolbox]:A:h:h}/lib/toolbox_catalog.py"
   local setup_root="${SETUP_DIR:-${functions_source[toolbox]:A:h:h:h}}"
-  (( ${+commands[python3]} )) || { print -u2 'toolbox: python3 is required'; return 1; }
-  [[ -f "$helper" ]] || { print -u2 'toolbox: catalog support is not installed'; return 1; }
+  (( ${+commands[python3]} )) || { _say error 'toolbox: python3 is required'; return 1; }
+  [[ -f "$helper" ]] || { _say error 'toolbox: catalog support is not installed'; return 1; }
   WORK_ENV="${WORK_ENV:-false}" JOB="${JOB:-}" SETUP_DIR="$setup_root" \
     command python3 -I -S "$helper" "$@"
 }
@@ -760,7 +756,7 @@ _toolbox_catalog() {
 _toolbox_select() {
   emulate -L zsh
   setopt localoptions pipefail
-  (( ${+commands[fzf]} )) || { print -u2 'toolbox: fzf is required for --pick'; return 1; }
+  (( ${+commands[fzf]} )) || { _say error 'toolbox: fzf is required for --pick'; return 1; }
   local directory selection number
   local helper="${functions_source[toolbox]:A:h:h}/lib/toolbox.py"
   local python="${commands[python3]}"
@@ -841,11 +837,11 @@ toolbox() {
       if [[ "${1:-}" == -h || "${1:-}" == --help ]]; then
         _toolbox_catalog save --help; return $?
       fi
-      (( $# )) || { print -u2 'toolbox: --save requires COMMAND and --description TEXT'; return 2; }
+      (( $# )) || { _say usage toolbox '--save requires COMMAND and --description TEXT'; return 2; }
       _toolbox_catalog save "--command=$1" "${@:2}"; return $? ;;
     --pick|--describe|--json) mode="${1#--}"; shift ;;
     --) shift ;;
-    -*) print -u2 -r -- "toolbox: unknown option: $1"; return 2 ;;
+    -*) _say usage toolbox "unknown option: $1"; return 2 ;;
   esac
   while [[ "${1:-}" == --history || "${1:-}" == --catalog ]]; do extra+=("$1"); shift; done
   # Bare `toolbox` opens the picker when a prompt is available; otherwise list.
@@ -853,12 +849,12 @@ toolbox() {
     if (( $# == 0 )) && [[ -o interactive && -o zle && -t 0 ]]; then mode=pick; else mode=table; fi
   fi
   if (( $# > 1 )) || [[ "$mode" == describe && $# != 1 ]]; then
-    print -u2 -r -- 'toolbox: --describe requires NAME; other modes accept one optional FILTER; see --help'
+    _say usage toolbox '--describe requires NAME; other modes accept one optional FILTER'
     return 2
   fi
   if [[ "$mode" == pick ]]; then
     [[ -o interactive && -o zle && -t 0 ]] || {
-      print -u2 'toolbox: --pick requires an interactive Zsh prompt (use --describe or --json)'
+      _say error 'toolbox: --pick requires an interactive Zsh prompt (use --describe or --json)'
       return 1
     }
     selected="$(_toolbox_select "$1" "${extra[@]}" && print -rn -- .)" || return $?
@@ -906,22 +902,21 @@ when() {
       return 0
       ;;
     -*)
-      print -u2 -r -- "when: unknown option: $1"
-      print -u2 -r -- "Run 'when --help' for usage."
+      _say usage when "unknown option: $1"
       return 2
       ;;
   esac
   if (( $# == 0 )); then
-    print -u2 -r -- "when: a time is required"
-    print -u2 -r -- "Run 'when --help' for usage."
+    _say usage when "a time is required"
     return 2
   fi
   if (( ! $+commands[python3] )); then
-    print -u2 -r -- "when: python3 is required"
+    _say error "when: python3 is required"
     return 1
   fi
 
-  command python3 - "$*" <<'PY'
+  local report
+  report="$(command python3 - "$*" 2>&1 <<'PY'
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 import os
@@ -1007,8 +1002,7 @@ def relative_time(delta):
 
 text = sys.argv[1].strip()
 if not text:
-    print("when: a time is required", file=sys.stderr)
-    raise SystemExit(2)
+    raise SystemExit("a time is required")
 
 try:
     now_epoch = float(os.environ.get("_WHEN_NOW_EPOCH", time.time()))
@@ -1016,8 +1010,7 @@ try:
     mountain_time = datetime.fromtimestamp(epoch, MOUNTAIN)
     utc_time = datetime.fromtimestamp(epoch, timezone.utc)
 except (OverflowError, OSError, TypeError, ValueError):
-    print(f"when: could not parse time: {text}", file=sys.stderr)
-    raise SystemExit(2)
+    raise SystemExit(f"could not parse time: {text}")
 
 epoch_text = f"{epoch:.6f}".rstrip("0").rstrip(".")
 print(f"Mountain: {mountain_time:%Y-%m-%d %H:%M:%S %Z}")
@@ -1025,4 +1018,6 @@ print(f"UTC:      {utc_time:%Y-%m-%d %H:%M:%S UTC}")
 print(f"Relative: {relative_time(epoch - now_epoch)}")
 print(f"Epoch:    {epoch_text}")
 PY
+  )" || { _say usage when "$report"; return 2; }
+  print -r -- "$report"
 }

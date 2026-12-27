@@ -111,7 +111,7 @@ assert_not_contains "$curl_log" "page=4"
 assert_not_contains "$curl_log" "search/issues"
 
 # A search that answers with something other than JSON only loses titles.
-assert_equals "$(ghactivity empty)" "empty: no public events in the last 90 days"
+assert_equals "$(ghactivity empty)" "•  empty: no public events in the last 90 days"
 
 [[ ! -e "$tmp_root/gh.log" ]] || fail_test "ghactivity used gh without a rate limit"
 fallback="$(ghactivity limited -n 1)" || fail_test "ghactivity did not fall back to gh after a rate limit"

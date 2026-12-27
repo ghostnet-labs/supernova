@@ -68,14 +68,12 @@ sshcheck() {
         test_auth=true
         ;;
       -*)
-        print -u2 -r -- "sshcheck: unknown option: $1"
-        print -u2 -r -- "Run 'sshcheck --help' for usage."
+        _say usage sshcheck "unknown option: $1"
         return 2
         ;;
       *)
         if [[ -n "$target" ]]; then
-          print -u2 -r -- "sshcheck: exactly one host is required"
-          print -u2 -r -- "Run 'sshcheck --help' for usage."
+          _say usage sshcheck "exactly one host is required"
           return 2
         fi
         target="$1"
@@ -85,12 +83,11 @@ sshcheck() {
   done
 
   [[ -n "$target" ]] || {
-    print -u2 -r -- "sshcheck: a host is required"
-    print -u2 -r -- "Run 'sshcheck --help' for usage."
+    _say usage sshcheck "a host is required"
     return 2
   }
   (( $+commands[ssh] )) || {
-    print -u2 -r -- "sshcheck: ssh is required"
+    _say error "sshcheck: ssh is required"
     return 1
   }
 
@@ -98,8 +95,8 @@ sshcheck() {
   config="$(command ssh -G "$target" 2>&1)"
   if (( $? )); then
     config_detail="${config%%$'\n'*}"
-    print -u2 -r -- "sshcheck: could not resolve SSH configuration for $target"
-    [[ -n "$config_detail" ]] && print -u2 -r -- "  $config_detail"
+    _say error "sshcheck: could not resolve SSH configuration for $target"
+    [[ -n "$config_detail" ]] && _say detail "$config_detail" >&2
     return 1
   fi
 
@@ -239,9 +236,9 @@ sshcheck() {
   results=(ok "$dns_result" "$tcp_result" "$agent_result" "$auth_result")
   details=("effective configuration loaded" "$dns_detail" "$tcp_detail" "$agent_detail" "$auth_detail")
   local -i row_index
-  printf '%-6s %-6s %s\n' "CHECK" "RESULT" "DETAIL"
+  _say head '%-6s  %-6s  %s\n' "CHECK" "RESULT" "DETAIL"
   for (( row_index = 1; row_index <= ${#checks}; row_index++ )); do
-    printf '%-6s %-6s %s\n' "${checks[$row_index]}" "${results[$row_index]}" "${details[$row_index]}"
+    printf '%-6s  %-6s  %s\n' "${checks[$row_index]}" "${results[$row_index]}" "${details[$row_index]}"
   done
 
   (( failure_count == 0 ))
@@ -277,31 +274,29 @@ netrate() {
       return 0
       ;;
     -*)
-      print -u2 -r -- "netrate: unknown option: $1"
-      print -u2 -r -- "Run 'netrate --help' for usage."
+      _say usage netrate "unknown option: $1"
       return 2
       ;;
   esac
   if (( $# != 0 )); then
-    print -u2 -r -- "netrate: no arguments are accepted"
-    print -u2 -r -- "Run 'netrate --help' for usage."
+    _say usage netrate "no arguments are accepted"
     return 2
   fi
 
   local counter_file="${_NETRATE_PROC_NET_DEV:-/proc/net/dev}"
   if [[ "$OSTYPE" != linux* || ! -r "$counter_file" ]]; then
-    print -u2 -r -- "netrate: Linux network counters are not available"
+    _say error "netrate: Linux network counters are not available"
     return 1
   fi
 
   local first_snapshot second_snapshot report
   first_snapshot="$(<"$counter_file")" || {
-    print -u2 -r -- "netrate: could not read network counters"
+    _say error "netrate: could not read network counters"
     return 1
   }
   command sleep 1
   second_snapshot="$(<"$counter_file")" || {
-    print -u2 -r -- "netrate: could not read network counters"
+    _say error "netrate: could not read network counters"
     return 1
   }
 
@@ -389,10 +384,7 @@ netrate() {
         }
       }
 
-      if (row_count == 0) {
-        print "No active network interfaces found."
-        exit
-      }
+      if (row_count == 0) exit
 
       printf "%-*s  %*s  %*s  %*s  %*s\n", widths[1], headers[1], \
         widths[2], headers[2], widths[3], headers[3], \
@@ -404,11 +396,11 @@ netrate() {
       }
     }
   ' <<<"${first_snapshot}"$'\n__NETRATE_SECOND__\n'"${second_snapshot}")" || {
-    print -u2 -r -- "netrate: could not calculate network rates"
+    _say error "netrate: could not calculate network rates"
     return 1
   }
 
-  print -r -- "$report"
+  if [[ -n "$report" ]]; then _say table "$report"; else _say info "No active network interfaces found."; fi
 }
 
 # toolbox: network | Diagnose DNS, routing, ping, and TCP connectivity.
@@ -425,14 +417,12 @@ netcheck() {
       return 0
       ;;
     -*)
-      print -u2 -r -- "netcheck: unknown option: $1"
-      print -u2 -r -- "Run 'netcheck --help' for usage."
+      _say usage netcheck "unknown option: $1"
       return 2
       ;;
   esac
   if (( $# < 1 || $# > 2 )); then
-    print -u2 -r -- "netcheck: a host and optional port are required"
-    print -u2 -r -- "Run 'netcheck --help' for usage."
+    _say usage netcheck "a host and optional port are required"
     return 2
   fi
 
@@ -445,12 +435,12 @@ netcheck() {
   local -i port_number
   if [[ -n "$port" ]]; then
     if [[ "$port" != <-> ]]; then
-      print -u2 -r -- "netcheck: invalid port: $port"
+      _say usage netcheck "invalid port: $port"
       return 2
     fi
     port_number=$(( 10#$port ))
     if (( port_number < 1 || port_number > 65535 )); then
-      print -u2 -r -- "netcheck: port must be between 1 and 65535"
+      _say usage netcheck "port must be between 1 and 65535"
       return 2
     fi
     port="$port_number"
@@ -461,7 +451,7 @@ netcheck() {
   [[ -n "$port" ]] && required_tools+=(nc)
   for tool in "${required_tools[@]}"; do
     if (( ! $+commands[$tool] )); then
-      print -u2 -r -- "netcheck: $tool is required"
+      _say error "netcheck: $tool is required"
       return 1
     fi
   done
@@ -558,8 +548,8 @@ netcheck() {
     (( ${#check_results[$row_index]} > result_width )) && result_width=${#check_results[$row_index]}
   done
 
-  local row_format="%-${check_width}s %-${result_width}s %s\n"
-  printf "$row_format" "CHECK" "RESULT" "DETAIL"
+  local row_format="%-${check_width}s  %-${result_width}s  %s\n"
+  _say head "$row_format" "CHECK" "RESULT" "DETAIL"
   for (( row_index = 1; row_index <= ${#checks}; row_index++ )); do
     printf "$row_format" \
       "${checks[$row_index]}" "${check_results[$row_index]}" "${details[$row_index]}"

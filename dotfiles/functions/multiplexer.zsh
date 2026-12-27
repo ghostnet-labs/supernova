@@ -33,8 +33,7 @@ tmux_all_panes() {
 
   local cmd="$*"
   if [ -z "$cmd" ]; then
-    echo "❌ No command provided."
-    echo "Run 'tmux_all_panes --help' for usage." >&2
+    _say usage tmux_all_panes "no command provided"
     return 1
   fi
 
@@ -93,7 +92,7 @@ _tw_select_backend() {
     tmux|herdr) print -r -- "$requested" ;;
     zellij) print -r -- herdr ;; # A TW_BACKEND from before Herdr replaced it.
     *)
-      print -u2 -r -- "tw: TW_BACKEND must be 'herdr' or 'tmux' (got: $requested)"
+      _say usage tw "TW_BACKEND must be 'herdr' or 'tmux' (got: $requested)"
       return 2
       ;;
   esac
@@ -103,7 +102,7 @@ _tw_tmux() {
   local navigator="${DOTFILE_DIR:-${SETUP_DIR:-$HOME/dev/supernova}/dotfiles}/.bin/tmux-fzf"
   if [[ "${1:-}" == "-p" || "${1:-}" == "--projects" || "${1:-}" == "projects" ]]; then
     if [[ ! -x "$navigator" ]]; then
-      echo "tmux project launcher is unavailable: $navigator" >&2
+      _say error "tw: tmux project launcher is unavailable: $navigator"
       return 1
     fi
     "$navigator" projects
@@ -120,7 +119,7 @@ _tw_tmux() {
 
   if [[ -n "${1:-}" ]]; then
     if ! tmux has-session -t "$1" 2>/dev/null; then
-      echo "🆕 Creating new session: $1"
+      _say action "Creating new session: $1"
       if [[ -n "${TMUX:-}" ]]; then
         # Inside tmux: create detached, then switch
         tmux new-session -d -s "$1" -n "$1" 2>/dev/null
@@ -136,12 +135,12 @@ _tw_tmux() {
   fi
 
   if ! tmux list-sessions &>/dev/null; then
-    echo "No tmux sessions running. Create one with: tw <session-name>"
+    _say info "No tmux sessions running. Create one with: tw <session-name>"
     return 1
   fi
 
   if [[ ! -x "$navigator" ]]; then
-    echo "tmux navigator is unavailable: $navigator" >&2
+    _say error "tw: tmux navigator is unavailable: $navigator"
     return 1
   fi
   "$navigator" navigate
@@ -161,7 +160,7 @@ _tw_herdr_start() {
     _tw_herdr_run workspace list &>/dev/null && return
     sleep 0.1
   done
-  print -u2 -r -- "tw: Herdr did not start; see ~/.config/herdr/herdr-server.log"
+  _say error "tw: Herdr did not start; see ~/.config/herdr/herdr-server.log"
   return 1
 }
 
@@ -182,14 +181,14 @@ _tw_herdr_open() {
 
 _tw_herdr() {
   if ! command -v herdr >/dev/null; then
-    print -u2 -r -- "tw: herdr is not installed; run: supernova fix"
+    _say error "tw: herdr is not installed; run: supernova fix"
     return 1
   fi
 
   case "${1:-}" in
     "")
       if [[ "${HERDR_ENV:-}" == 1 ]]; then
-        print -r -- "Already in Herdr. Press Ctrl-a w to search panes, or run: tw -p"
+        _say info "Already in Herdr. Press Ctrl-a w to search panes, or run: tw -p"
       else
         _tw_herdr_run
       fi
@@ -197,7 +196,7 @@ _tw_herdr() {
     -ls)
       local workspaces
       if ! workspaces="$(_tw_herdr_run workspace list 2>/dev/null)"; then
-        print -r -- "Herdr is not running. Start it with: tw"
+        _say info "Herdr is not running. Start it with: tw"
         return 1
       fi
       jq -r '.result.workspaces[].label' <<<"$workspaces"
@@ -207,14 +206,14 @@ _tw_herdr() {
       local -a projects
       projects=("$root"/*/.git(N:h:t))
       if (( ! ${#projects} )); then
-        print -u2 -r -- "tw: no Git projects in $root"
+        _say error "tw: no Git projects in $root"
         return 1
       fi
       project="$(print -rl -- "${projects[@]}" | fzf --prompt='project > ')" || return 0
       _tw_herdr_open "$project" "$root/$project"
       ;;
     -*)
-      print -u2 -r -- "tw: unknown option: $1"
+      _say usage tw "unknown option: $1"
       return 2
       ;;
     *) _tw_herdr_open "$1" "$PWD" ;;
@@ -244,7 +243,7 @@ tw () {
   backend="$(_tw_select_backend "$requested_backend" "$current")" || return
   # Both use Ctrl-a, so one inside the other would never see its keys.
   if [[ -n "$current" && "$backend" != "$current" && "${1:-}" != "-ls" ]]; then
-    print -u2 -r -- "tw: this shell is inside $current; detach with Ctrl-a d, then run: tw --$backend"
+    _say error "tw: this shell is inside $current; detach with Ctrl-a d, then run: tw --$backend"
     return 1
   fi
   "_tw_$backend" "$@"
@@ -281,14 +280,15 @@ tkill () {
 	fi
 
 	if [[ "$1" == "--all" ]]; then
-		read -q "REPLY?⚠️  Kill ALL tmux sessions? [y/N] " || {
-			echo "\n❌ Aborted."
+		_say prompt "Kill ALL tmux sessions? [y/N] " >&2
+		read -q || {
+			print
+			_say info "Aborted."
 			return 1
 		}
-		echo "\n🔪 Killing all tmux sessions..."
+		print
 		tmux list-sessions -F '#S' | while read -r session; do
-			tmux kill-session -t "$session"
-			echo "☠️  Killed $session"
+			tmux kill-session -t "$session" && _say pass "Killed $session"
 		done
 		return
 	fi
@@ -299,8 +299,7 @@ tkill () {
 	local i
 	for i in "${(f@)sessions}"; do
 		[[ $i =~ '([^:]*):.*' ]] && {
-			echo "Killing $match[1]"
-			tmux kill-session -t "$match[1]"
+			tmux kill-session -t "$match[1]" && _say pass "Killed $match[1]"
 		}
 	done
 }

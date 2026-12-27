@@ -111,11 +111,15 @@ setup_status_start() {
     local timer_pid=""
     local latest=""
     local line
+    # An interactive zsh saves its history when this ends, too.
+    unset HISTFILE
     trap '[[ -n "$timer_pid" ]] && kill -TERM "$timer_pid" 2>/dev/null; exit 0' INT TERM
     while true; do
       # Re-read the command's output every fifth frame.
       if [[ -n "$output_file" ]] && (( index % 5 == 0 )); then
         latest="$(setup_status_latest_line "$output_file")"
+        # sudo asks on the terminal with the echo off, and this line hides the question.
+        [[ "$({ stty -a </dev/tty; } 2>/dev/null)" != *" -echo "* ]] || latest="enter your password"
       fi
       line="$label${latest:+ · $latest}"
       line="${line:0:$((SETUP_STATUS_WIDTH - 4))}"

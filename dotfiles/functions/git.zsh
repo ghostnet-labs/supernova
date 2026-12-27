@@ -94,13 +94,13 @@ _origin_relation() {
 # toolbox-example: groot
 groot() {
   (( $# == 0 )) || {
-    print -u2 -r -- "groot: this command does not accept arguments"
+    _say error "groot: this command does not accept arguments"
     return 2
   }
 
   local root
   root="$(command git rev-parse --show-toplevel 2>/dev/null)" || {
-    print -u2 -r -- "groot: not inside a Git worktree"
+    _say error "groot: not inside a Git worktree"
     return 1
   }
   builtin cd -- "$root"
@@ -147,8 +147,7 @@ changes() {
         show_stat=true
         ;;
       *)
-        print -u2 -r -- "changes: unknown option or argument: $1"
-        print -u2 -r -- "Run 'changes --help' for usage."
+        _say usage changes "unknown option or argument: $1"
         return 2
         ;;
     esac
@@ -157,14 +156,14 @@ changes() {
 
   local root
   root="$(command git rev-parse --show-toplevel 2>/dev/null)" || {
-    print -u2 -r -- "changes: not inside a Git worktree"
+    _say error "changes: not inside a Git worktree"
     return 1
   }
 
   # -z keeps paths unquoted and puts a rename's original path in the next field.
   local status_snapshot
   status_snapshot="$(GIT_OPTIONAL_LOCKS=0 command git -C "$root" status --porcelain=v2 -z --branch --ahead-behind 2>/dev/null)" || {
-    print -u2 -r -- "changes: could not inspect the Git worktree"
+    _say error "changes: could not inspect the Git worktree"
     return 1
   }
 
@@ -260,12 +259,12 @@ changes() {
   local -i row_index
   if (( ${#statuses} )); then
     print
-    printf '%-6s %s\n' "STATUS" "PATH"
+    _say head '%-6s  %s\n' "STATUS" "PATH"
     for (( row_index = 1; row_index <= ${#statuses}; row_index++ )); do
-      printf '  %-4s %s\n' "${statuses[$row_index]}" "${paths[$row_index]}"
+      printf '  %-4s  %s\n' "${statuses[$row_index]}" "${paths[$row_index]}"
     done
   else
-    print -r -- "Working tree clean."
+    _say info "Working tree clean."
   fi
 
   if [[ "$show_stat" == true ]]; then
@@ -273,13 +272,11 @@ changes() {
     unstaged_stat="$(command git -C "$root" -c core.quotePath=false diff --stat -- 2>/dev/null)"
     staged_stat="$(command git -C "$root" -c core.quotePath=false diff --cached --stat -- 2>/dev/null)"
     if [[ -n "$staged_stat" ]]; then
-      print
-      print -r -- "Staged diff:"
+      _say section "Staged diff"
       print -r -- "$staged_stat"
     fi
     if [[ -n "$unstaged_stat" ]]; then
-      print
-      print -r -- "Unstaged diff:"
+      _say section "Unstaged diff"
       print -r -- "$unstaged_stat"
     fi
   fi
@@ -331,8 +328,7 @@ branches() {
         cached=true
         ;;
       *)
-        print -u2 -r -- "branches: unknown option or argument: $1"
-        print -u2 -r -- "Run 'branches --help' for usage."
+        _say usage branches "unknown option or argument: $1"
         return 2
         ;;
     esac
@@ -340,29 +336,31 @@ branches() {
   done
 
   command git rev-parse --git-common-dir >/dev/null 2>&1 || {
-    print -u2 -r -- "branches: not inside a Git repository"
+    _say error "branches: not inside a Git repository"
     return 1
   }
 
   local origin_state="current" fetch_output fetch_line
   if ! command git remote get-url origin >/dev/null 2>&1; then
     origin_state="no-origin"
-    print -r -- "Origin: no remote configured."
+    _say info "Origin: no remote configured."
   elif [[ "$cached" == true ]]; then
     origin_state="cached"
-    print -r -- "Origin refs: local cache; run branches without --cached to refresh."
+    _say info "Origin refs: local cache; run branches without --cached to refresh."
   else
-    print -r -- "Refreshing origin metadata..."
+    _say progress "Refreshing origin metadata..."
     if ! fetch_output="$(command git fetch --quiet --prune origin 2>&1)"; then
       origin_state="fetch-failed"
-      print -u2 -r -- "branches: could not fetch origin:"
+      _say error "branches: could not fetch origin:"
       if [[ -n "$fetch_output" ]]; then
         while IFS= read -r fetch_line; do
-          print -u2 -r -- "  $fetch_line"
+          _say detail "$fetch_line" >&2
         done <<<"$fetch_output"
       else
-        print -u2 -r -- "  unknown error"
+        _say detail "unknown error" >&2
       fi
+    else
+      _say pass "Refreshed origin metadata"
     fi
   fi
   print
@@ -465,13 +463,13 @@ branches() {
   )
 
   if (( row_index == 0 )); then
-    print -r -- "No local branches found."
+    _say info "No local branches found."
     [[ "$origin_state" != "fetch-failed" ]]
     return
   fi
 
-  local row_format="%-${state_width}s %-${main_width}s %-${origin_width}s %-${age_width}s %-${branch_width}s %s\n"
-  printf "$row_format" "STATE" "MAIN" "ORIGIN" "AGE" "BRANCH" "WORKTREE"
+  local row_format="%-${state_width}s  %-${main_width}s  %-${origin_width}s  %-${age_width}s  %-${branch_width}s  %s\n"
+  _say head "$row_format" "STATE" "MAIN" "ORIGIN" "AGE" "BRANCH" "WORKTREE"
   for (( row_index = 1; row_index <= ${#branch_names}; row_index++ )); do
     printf "$row_format" "${states[$row_index]}" "${main_relations[$row_index]}" "${origins[$row_index]}" "${ages[$row_index]}" "${branch_names[$row_index]}" "${worktree_paths[$row_index]}"
   done
@@ -556,35 +554,34 @@ worktrees() {
         prune_requested=true
         ;;
       *)
-        print -u2 -r -- "worktrees: unknown option or argument: $1"
-        print -u2 -r -- "Run 'worktrees --help' for usage."
+        _say usage worktrees "unknown option or argument: $1"
         return 2
         ;;
     esac
     shift
   done
   command git rev-parse --git-common-dir >/dev/null 2>&1 || {
-    print -u2 -r -- "worktrees: not inside a Git repository"
+    _say error "worktrees: not inside a Git repository"
     return 1
   }
 
   if [[ "$prune_requested" == true ]]; then
     local prune_preview confirmation
     if ! prune_preview="$(command git worktree prune --dry-run --verbose --expire now 2>&1)"; then
-      print -u2 -r -- "$prune_preview"
+      _say error "worktrees: $prune_preview"
       return 1
     fi
     if [[ -z "$prune_preview" ]]; then
-      print -r -- "No prunable worktree registrations."
+      _say info "No prunable worktree registrations."
       print
     else
       print -r -- "Prunable worktree registrations:"
       print -r -- "$prune_preview"
-      print
-      read -r "confirmation?Prune these stale registrations? [y/N] " || confirmation=""
+      _say prompt "Prune these stale registrations? [y/N] " >&2
+      read -r confirmation || confirmation=""
       if [[ "${confirmation:l}" != "y" && "${confirmation:l}" != "yes" ]]; then
         print
-        print -r -- "Aborted."
+        _say info "Aborted."
         return 1
       fi
       print
@@ -596,17 +593,19 @@ worktrees() {
   local origin_state="current" fetch_output fetch_summary
   if ! command git remote get-url origin >/dev/null 2>&1; then
     origin_state="no-origin"
-    print -r -- "Origin: no remote configured."
+    _say info "Origin: no remote configured."
   elif [[ "$cached" == true ]]; then
     origin_state="cached"
-    print -r -- "Origin refs: local cache; run worktrees without --cached to refresh."
+    _say info "Origin refs: local cache; run worktrees without --cached to refresh."
   else
-    print -r -- "Refreshing origin metadata..."
+    _say progress "Refreshing origin metadata..."
     if ! fetch_output="$(command git fetch --quiet origin 2>&1)"; then
       origin_state="fetch-failed"
       fetch_summary="${fetch_output%%$'\n'*}"
       [[ -n "$fetch_summary" ]] || fetch_summary="unknown error"
-      print -u2 -r -- "worktrees: could not fetch origin: $fetch_summary"
+      _say error "worktrees: could not fetch origin: $fetch_summary"
+    else
+      _say pass "Refreshed origin metadata"
     fi
   fi
   print
@@ -668,8 +667,8 @@ worktrees() {
     (( ${#branch} > branch_width )) && branch_width=${#branch}
   done
 
-  local row_format="%-${state_width}s %-${changes_width}s %-${origin_width}s %-${main_width}s %-${branch_width}s %s\n"
-  printf "$row_format" "STATE" "CHANGES" "ORIGIN" "MAIN" "BRANCH" "PATH"
+  local row_format="%-${state_width}s  %-${changes_width}s  %-${origin_width}s  %-${main_width}s  %-${branch_width}s  %s\n"
+  _say head "$row_format" "STATE" "CHANGES" "ORIGIN" "MAIN" "BRANCH" "PATH"
   for (( worktree_index = 1; worktree_index <= ${#paths}; worktree_index++ )); do
     printf "$row_format" \
       "${states[$worktree_index]}" "${change_sets[$worktree_index]}" \
@@ -775,14 +774,12 @@ repos() {
         cached=true
         ;;
       -*)
-        print -u2 -r -- "repos: unknown option: $1"
-        print -u2 -r -- "Run 'repos --help' for usage."
+        _say usage repos "unknown option: $1"
         return 2
         ;;
       *)
         if [[ -n "$root" ]]; then
-          print -u2 -r -- "repos: at most one root path is accepted"
-          print -u2 -r -- "Run 'repos --help' for usage."
+          _say usage repos "at most one root path is accepted"
           return 2
         fi
         root="$1"
@@ -794,7 +791,7 @@ repos() {
   root="${root:-$HOME/dev}"
   root="${~root:A}"
   [[ -d "$root" ]] || {
-    print -u2 -r -- "repos: directory not found: $root"
+    _say error "repos: directory not found: $root"
     return 1
   }
 
@@ -872,14 +869,14 @@ repos() {
   done
 
   if (( row_index == 0 )); then
-    print -r -- "No Git repositories found beneath $root."
+    _say info "No Git repositories found beneath $root."
     return 0
   fi
 
   if [[ "$cached" == true ]]; then
-    print -r -- "Origin refs: local cache; run repos without --cached to refresh."
+    _say info "Origin refs: local cache; run repos without --cached to refresh."
   else
-    print -r -- "Refreshing origin metadata..."
+    _say progress "Refreshing origin metadata..."
   fi
 
   for (( repository_index = 1; repository_index <= ${#repository_roots}; repository_index++ )); do
@@ -891,9 +888,10 @@ repos() {
       (( fetch_failure_count++ ))
       fetch_summary="${fields[2]%%$'\n'*}"
       [[ -n "$fetch_summary" ]] || fetch_summary="unknown error"
-      print -u2 -r -- "repos: could not fetch origin for $seed: $fetch_summary"
+      _say error "repos: could not fetch origin for $seed: $fetch_summary"
     fi
   done
+  [[ "$cached" == true ]] || (( fetch_failure_count )) || _say pass "Refreshed origin metadata"
   print
 
   for (( row_index = 1; row_index <= ${#paths}; row_index++ )); do
@@ -917,8 +915,8 @@ repos() {
     (( ${#branch} > branch_width )) && branch_width=${#branch}
   done
 
-  local row_format="%-${state_width}s %-${changes_width}s %-${origin_width}s %-${age_width}s %-${branch_width}s %s\n"
-  printf "$row_format" "STATE" "CHANGES" "ORIGIN" "AGE" "BRANCH" "PATH"
+  local row_format="%-${state_width}s  %-${changes_width}s  %-${origin_width}s  %-${age_width}s  %-${branch_width}s  %s\n"
+  _say head "$row_format" "STATE" "CHANGES" "ORIGIN" "AGE" "BRANCH" "PATH"
   for (( row_index = 1; row_index <= ${#paths}; row_index++ )); do
     printf "$row_format" \
       "${states[$row_index]}" "${change_sets[$row_index]}" \
@@ -977,15 +975,14 @@ stashes() {
       ;;
   esac
   (( $# == 0 )) || {
-    print -u2 -r -- "stashes: this command does not accept arguments"
-    print -u2 -r -- "Run 'stashes --help' for usage."
+    _say usage stashes "this command does not accept arguments"
     return 2
   }
 
   local root="${HOME}/dev"
   [[ -d "$root" ]] || {
     _compact_home_path "$root"
-    print -u2 -r -- "stashes: directory not found: $REPLY"
+    _say error "stashes: directory not found: $REPLY"
     return 1
   }
 
@@ -1032,14 +1029,14 @@ stashes() {
   done
 
   if (( ${#records} == 0 )); then
-    print -r -- "No stashes found beneath ~/dev."
+    _say info "No stashes found beneath ~/dev."
     return 0
   fi
 
   local sorted_records
   sorted_records="$(printf '%s\n' "${records[@]}" |
     LC_ALL=C command sort -t $'\x1f' -k1,1nr -k3,3 -k4,4)" || {
-    print -u2 -r -- "stashes: could not sort stash records"
+    _say error "stashes: could not sort stash records"
     return 1
   }
 
@@ -1059,8 +1056,8 @@ stashes() {
     (( ${#branch} > branch_width )) && branch_width=${#branch}
   done <<<"$sorted_records"
 
-  local row_format="%-${age_width}s %-${repository_width}s %-${stash_width}s %-${branch_width}s %s\n"
-  printf "$row_format" "AGE" "REPOSITORY" "STASH" "BRANCH" "MESSAGE"
+  local row_format="%-${age_width}s  %-${repository_width}s  %-${stash_width}s  %-${branch_width}s  %s\n"
+  _say head "$row_format" "AGE" "REPOSITORY" "STASH" "BRANCH" "MESSAGE"
   for (( row_index = 1; row_index <= ${#ages}; row_index++ )); do
     printf "$row_format" "${ages[$row_index]}" "${repositories[$row_index]}" \
       "${stash_refs[$row_index]}" "${branches[$row_index]}" "${messages[$row_index]}"
