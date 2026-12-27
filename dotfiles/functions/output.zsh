@@ -28,7 +28,7 @@ _say() {
       ;;
     table)
       _say head '%s\n' "${1%%$'\n'*}"
-      print -r -- "${1#*$'\n'}"
+      [[ "$1" != *$'\n'* ]] || print -r -- "${1#*$'\n'}"
       ;;
     *) "setup_status_$kind" "$@" ;;
   esac
