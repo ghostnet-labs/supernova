@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # setup-test: Reinstall apps
+# setup-test-order: first
 
 set -euo pipefail
 

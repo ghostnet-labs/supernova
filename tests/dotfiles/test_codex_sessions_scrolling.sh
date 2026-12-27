@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # setup-test: Agent session transcript scrolling
+# setup-test-order: first
 set -euo pipefail
 
 repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"

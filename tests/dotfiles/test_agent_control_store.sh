@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # setup-test: Agent session store and provider lifecycle
+# setup-test-order: first
 set -euo pipefail
 repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
 source "$repo_root/tests/lib/assert.sh"
