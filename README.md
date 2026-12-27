@@ -371,7 +371,7 @@ no option, each shows whether its app is installed; `--install` builds it from
 
 | Task | Command |
 | --- | --- |
-| Codex messages and sessions | `codex-sessions --tui` |
+| Codex sessions | `codex-sessions` |
 | Agents, conversations, and Git worktrees in one app | `agent-workspace --install`, `agent-workspace --open` |
 | Codex and Claude usage menu bar app | `codex-bal-bar --install` |
 | Claude Code sessions | `claude-sessions` |
@@ -468,8 +468,8 @@ Some `dotfiles/.bin` commands are launched for you rather than typed.
 `dotfiles/.tmux.conf` runs `tmux-git-status` in the status bar and opens
 `tmux-git-popup` and `tmux-fzf` in popups. `dotfiles/.tmux.native-activity.conf`
 starts `tmux-codex-status`. `tw` runs `tmux-fzf` inside tmux.
-Herdr runs `herdr-arrows` for Alt+arrows, and its keybindings also open
-`tmux-git-popup` and `codex-sessions`. Codex runs `codex-turn-bell` after each turn, unless a Mac has the Computer Use
+Herdr runs `herdr-arrows` for Alt+arrows, and one of its keybindings opens
+`tmux-git-popup`. Codex runs `codex-turn-bell` after each turn, unless a Mac has the Computer Use
 client, whose own turn-ended notifier is used instead.
 
 Atuin is a managed dependency for local command history. In a new shell,

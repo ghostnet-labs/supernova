@@ -28,7 +28,7 @@ Dotfiles and system setup repo. Manages shell/editor configs, install automation
 - New managed dependency, link, or app: declare it in `setup/dependencies.sh`, extend `tests/setup/test_dependencies.sh`, and use it for real in a check in `tests/compatibility.py`, which runs before each release; `tests/setup/test_compatibility.py` fails without one. A tool that setup, updates or the shell can't do without also goes in `SETUP_ESSENTIAL`, because people can leave the others out (`setup_is_skipped`). When the dotfiles start using a newer option of an installed command, add a case to `setup_command_too_old` there
 - Dropping a managed tool or app: take it out of `setup/dependencies.sh` and add it to `SETUP_RETIRED` there, which uninstalls it on every computer with the next update, unless something still uses it. `SETUP_RETIRED_FILES` lists the caches it leaves behind. `SETUP_LEFT_INSTALLED` is for what people may use themselves
 - New repository check: add it to `run_repository_tests` in `setup.sh` so `./setup.sh --test` and CI both run it; don't add separate workflow steps
-- New test: drop a `tests/<area>/test_*.{sh,zsh,py}` file with a `# setup-test: Label` header in its first five lines (plus `# setup-test-scope: work` when it exercises Work scope); it is picked up automatically. Never put tests in a PATH directory. Shell tests source `tests/lib/assert.sh` instead of defining their own asserts; Python tests that need Textual skip, not fail, when it is missing
+- New test: drop a `tests/<area>/test_*.{sh,zsh,py}` file with a `# setup-test: Label` header in its first five lines (plus `# setup-test-scope: work` when it exercises Work scope); it is picked up automatically. Never put tests in a PATH directory. Shell tests source `tests/lib/assert.sh` instead of defining their own asserts
 - New Swift app: its `--install` must stop the running copy before replacing it; `reinstall-apps` picks it up automatically
 - Changing `ghactivity` in `dotfiles/functions/github.zsh` or the GitHub Activity app's event descriptions: change both together
 
@@ -76,7 +76,7 @@ Dotfiles and system setup repo. Manages shell/editor configs, install automation
 - Vim themes and application configs are tracked assets; validate them before provisioning instead of downloading replacements into the checkout
 - Tracked configs reference `$SETUP_DIR`, which `.zshrc` derives from its symlink; new configs must not hard-code the checkout path
 - `~/.gitconfig` stays machine-local; shared Git settings go in `dotfiles/git/`
-- The Python TUI (`codex-sessions --tui`) uses **Textual**, not curses or blessed. Tmux prefix is `Ctrl+A`
+- Tmux prefix is `Ctrl+A`
 
 ## Things to know
 - Don't just claim changes work without actually running and testing them

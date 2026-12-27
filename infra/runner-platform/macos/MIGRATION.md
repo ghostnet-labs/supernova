@@ -79,8 +79,8 @@ registration slots do not imply ten guest VMs or ten simultaneous builds.
    scripts neither accept them silently nor bypass the prompts. Homebrew's
    macOS installer needs guest administrator authorization. Use a dedicated
    guest account, and do not sign in to personal iCloud or copy host credentials.
-6. Install the workflow dependencies inside the guest (`git`, `yq`, Python,
-   `rich`, `textual` and the repository's Swift toolchain requirements), then
+6. Install the workflow dependencies inside the guest (`git`, `yq`, Python
+   and the repository's Swift toolchain requirements), then
    run `./setup.sh --test` locally in the guest. From the host, run
    `host-runner.py run-one --organization OWNER --expected-login LOGIN`.
    The driver verifies host capacity and guest isolation/tools, downloads the

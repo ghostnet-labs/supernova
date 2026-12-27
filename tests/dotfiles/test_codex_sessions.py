@@ -4,7 +4,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import io
 import json
 import os
@@ -23,23 +22,11 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-try:
-    import textual.app  # noqa: F401
-except ImportError:
-    TEXTUAL_AVAILABLE = False
-else:
-    TEXTUAL_AVAILABLE = True
-
-
 SCRIPT = Path(__file__).parents[2] / "dotfiles" / ".bin" / "codex-sessions"
 SCRIPT_GLOBALS = runpy.run_path(str(SCRIPT))
-BUILD_TUI_APP = SCRIPT_GLOBALS["build_tui_app"]
 DISCOVER_SESSIONS = SCRIPT_GLOBALS["discover_transcript_sessions"]
 LIVE_ROLLOUT = SCRIPT_GLOBALS["LiveRollout"]
 PARSE_OPTIONS = SCRIPT_GLOBALS["parse_report_options"]
-READ_TRANSCRIPT = SCRIPT_GLOBALS["read_transcript"]
-REPORT_OPTIONS = SCRIPT_GLOBALS["ReportOptions"]
-TRANSCRIPT_SESSION = SCRIPT_GLOBALS["TranscriptSession"]
 USAGE_ERROR = SCRIPT_GLOBALS["UsageError"]
 
 
@@ -77,104 +64,8 @@ class SessionStatusTests(unittest.TestCase):
         self.assertEqual(SCRIPT_GLOBALS["session_status"]("OPEN", "unknown"), "UNKNOWN")
 
 
-class HeaderDetailsTests(unittest.TestCase):
-    header_details = staticmethod(SCRIPT_GLOBALS["header_details"])
-
-    def test_long_paths_shorten_and_the_other_parts_stay_whole(self) -> None:
-        parts = ["git:main", "gpt-5.6-codex", "high reasoning", "1h 5m elapsed", "herdr:12", "abc12345…ef90"]
-        details = self.header_details("/private/tmp/some/very/long/worktree/path/for/setup", parts, 110)
-        self.assertLessEqual(len(details), 110)
-        self.assertTrue(details.endswith(" · ".join(parts)), details)
-        self.assertTrue(details.startswith("…") and "/for/setup · git:main" in details, details)
-        # When even the other parts don't fit, the path shrinks first and only the tail is cut.
-        tight = self.header_details("/private/tmp/some/very/long/worktree/path/for/setup", parts, 80)
-        self.assertLessEqual(len(tight), 80)
-        self.assertIn("1h 5m elapsed", tight)
-
-    def test_short_paths_and_missing_parts_are_unchanged(self) -> None:
-        self.assertEqual(self.header_details("~/dev/supernova", ["git:main", "", "1h elapsed"], 80),
-                         "~/dev/supernova · git:main · 1h elapsed")
-        self.assertEqual(self.header_details("", ["git:main"], 80), "git:main")
-
-    def test_a_narrow_header_still_fits_its_width(self) -> None:
-        details = self.header_details("/a/long/path/to/project", ["git:main", "gpt-5.6-codex", "high reasoning"], 30)
-        self.assertLessEqual(len(details), 30)
-
-
-class TranscriptParsingTests(unittest.TestCase):
-    def test_reads_visible_messages_incrementally_and_waits_for_complete_lines(self) -> None:
-        with tempfile.TemporaryDirectory() as temporary:
-            path = Path(temporary) / "rollout-test.jsonl"
-            prefix = b"".join(
-                (
-                    session_metadata("root", temporary),
-                    record(
-                        "2026-09-02T12:01:00Z",
-                        "event_msg",
-                        {"type": "user_message", "message": "Please inspect this."},
-                    ),
-                    record(
-                        "2026-09-02T12:02:00Z",
-                        "event_msg",
-                        {"type": "agent_message", "message": "Working on it.", "phase": "commentary"},
-                    ),
-                )
-            )
-            final = record(
-                "2026-09-02T12:03:00Z",
-                "event_msg",
-                {"type": "agent_message", "message": "Done.", "phase": "final_answer"},
-            )
-            split = len(final) // 2
-            path.write_bytes(prefix + final[:split])
-
-            messages, offset = READ_TRANSCRIPT(path)
-            self.assertEqual([message.text for message in messages], ["Please inspect this.", "Working on it."])
-            self.assertEqual(offset, len(prefix))
-
-            with path.open("ab") as stream:
-                stream.write(final[split:])
-            messages, new_offset = READ_TRANSCRIPT(path, offset)
-            self.assertEqual([message.text for message in messages], ["Done."])
-            self.assertEqual(messages[0].phase, "final_answer")
-            self.assertEqual(new_offset, path.stat().st_size)
-
-    def test_reads_completed_items_and_shows_no_message_twice(self) -> None:
-        def item(kind: str, text: str, **values: object) -> bytes:
-            content = [{"type": "Text" if kind == "AgentMessage" else "text", "text": text}, {"type": "image", "image_url": "data:"}]
-            return record("2026-12-01T12:00:00Z", "event_msg",
-                          {"type": "item_completed", "item": {"type": kind, "id": "1", "content": content, **values}})
-
-        def event(kind: str, text: str) -> bytes:
-            return record("2026-12-01T12:00:00Z", "event_msg", {"type": kind, "message": text})
-
-        def response(role: str, text: str) -> bytes:
-            return record("2026-12-01T12:00:00Z", "response_item",
-                          {"type": "message", "role": role, "content": [{"type": "input_text", "text": text}]})
-
-        with tempfile.TemporaryDirectory() as temporary:
-            path = Path(temporary) / "rollout-root.jsonl"
-            path.write_bytes(
-                session_metadata("root", temporary)
-                # An older Codex began the session.
-                + event("user_message", "First") + event("agent_message", "Answer")
-                + response("user", "<environment_context>") + response("user", "Second") + item("UserMessage", "Second")
-                + item("CommandExecution", "ls") + response("assistant", "Reply") + item("AgentMessage", "Reply", phase="final_answer")
-                # In both formats, and the user really sent it twice.
-                + item("UserMessage", "continue") + event("user_message", "continue")
-                + item("UserMessage", "continue") + event("user_message", "continue")
-            )
-            messages, _ = READ_TRANSCRIPT(path)
-        self.assertEqual(
-            [(message.role, message.text) for message in messages],
-            [("user", "First"), ("assistant", "Answer"), ("user", "Second"), ("assistant", "Reply"),
-             ("user", "continue"), ("user", "continue")],
-        )
-        self.assertEqual(messages[3].phase, "final_answer")
-
-
 class TranscriptDiscoveryTests(unittest.TestCase):
-    def test_defaults_to_root_sessions_and_marks_exact_open_rollout_live(self) -> None:
+    def test_finds_sessions_and_subagents_and_marks_exact_open_rollout_live(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             codex_home = Path(temporary)
             sessions_dir = codex_home / "sessions" / "2026" / "09" / "02"
@@ -189,21 +80,13 @@ class TranscriptDiscoveryTests(unittest.TestCase):
                 DISCOVER_SESSIONS.__globals__,
                 {
                     "live_rollouts": mock.Mock(return_value={root.resolve(): live}),
-                    "load_thread_index": mock.Mock(
-                        return_value={
-                            "root": {"model": "gpt-5.6-codex", "reasoning_effort": "high", "git_branch": "main"}
-                        }
-                    ),
+                    "load_thread_index": mock.Mock(return_value={}),
                 },
             ):
-                roots = DISCOVER_SESSIONS(codex_home)
-                all_sessions = DISCOVER_SESSIONS(codex_home, include_subagents=True)
+                sessions = DISCOVER_SESSIONS(codex_home)
 
-            self.assertEqual([session.session_id for session in roots], ["root"])
-            self.assertEqual(roots[0].live, live)
-            self.assertEqual((roots[0].model, roots[0].reasoning_effort, roots[0].git_branch),
-                             ("gpt-5.6-codex", "high", "main"))
-            self.assertEqual({session.session_id for session in all_sessions}, {"root", "child"})
+            self.assertEqual([(session.session_id, session.cwd, session.live) for session in sessions],
+                             [("root", "/tmp/project", live), ("child", "/tmp/project", None)])
 
     def test_rollouts_from_before_thread_source_are_roots_unless_spawned(self) -> None:
         report = SCRIPT_GLOBALS["report"]
@@ -226,10 +109,8 @@ class TranscriptDiscoveryTests(unittest.TestCase):
                 report.__globals__, {"live_rollouts": mock.Mock(return_value={})}
             ):
                 result = report(PARSE_OPTIONS(["--json"]), output, errors, False)
-                discovered = DISCOVER_SESSIONS(home)
             rows = json.loads(output.getvalue())
             self.assertEqual((result, [row["session_id"] for row in rows]), (0, [root_id]))
-            self.assertEqual([session.session_id for session in discovered], [root_id])
             self.assertEqual((rows[0]["thread_source"], rows[0]["client_type"], rows[0]["status"]), ("user", "CLI", "CLOSED"))
             url = SCRIPT_GLOBALS["resume_url"](rows[0], "", "")
             self.assertEqual(SCRIPT_GLOBALS["parse_resume_url"](url)[:2], (root_id, home))
@@ -412,7 +293,7 @@ class SessionTitleTests(unittest.TestCase):
                 index = SCRIPT_GLOBALS["load_thread_index"](path)
                 self.assertEqual(SCRIPT_GLOBALS["session_title"](index.get("root", {})), "")
 
-    def test_names_reach_live_json_and_transcript_browser(self) -> None:
+    def test_names_reach_live_json(self) -> None:
         report = SCRIPT_GLOBALS["report"]
         with tempfile.TemporaryDirectory() as temporary:
             home = Path(temporary)
@@ -430,10 +311,9 @@ class SessionTitleTests(unittest.TestCase):
                 report.__globals__, {"live_rollouts": mock.Mock(return_value={rollout.resolve(): LIVE_ROLLOUT(pid=123)})}
             ):
                 result = report(PARSE_OPTIONS(["--json", "--live", "--all", "--limit", "200"]), output, errors, False)
-                discovered = DISCOVER_SESSIONS(home)
             self.assertEqual((result, errors.getvalue()), (0, ""))
             rows = json.loads(output.getvalue())
-            self.assertEqual((rows[0]["title"], discovered[0].title), ("Readable title", "Readable title"))
+            self.assertEqual(rows[0]["title"], "Readable title")
             self.assertEqual(rows[0]["first_user_request"], "The entire initial request")
 
     def test_cached_rollouts_refresh_names_without_rescanning_transcripts(self) -> None:
@@ -517,324 +397,6 @@ class TranscriptCliTests(unittest.TestCase):
         )
         self.assertEqual(live.herdr_pane, "7")
         self.assertEqual(live.tmux_pane, "%4")
-
-    def test_tui_mode_is_explicit_and_rejects_output_modes(self) -> None:
-        self.assertTrue(PARSE_OPTIONS(["--tui"]).tui)
-        for incompatible in ("--watch", "--json", "--verbose"):
-            with self.subTest(incompatible=incompatible), self.assertRaises(USAGE_ERROR):
-                PARSE_OPTIONS(["--tui", incompatible])
-
-    def test_tui_starts_with_another_python_that_has_textual(self) -> None:
-        run_tui = SCRIPT_GLOBALS["run_tui"]
-        with tempfile.TemporaryDirectory() as temporary:
-            for name, status in {"python3.99": 1, "python3.98": 0, "python3.9": 0, "python3.98-config": 0}.items():
-                (Path(temporary) / name).write_text(f"#!/bin/sh\nexit {status}\n")
-                (Path(temporary) / name).chmod(0o755)
-            with (
-                mock.patch.dict(run_tui.__globals__, {"build_tui_app": mock.Mock(side_effect=RuntimeError("Textual is unavailable"))}),
-                mock.patch.dict(os.environ, {"PATH": temporary}),
-                mock.patch.object(sys, "argv", ["/bin/codex-sessions", "--tui"]),
-                mock.patch("os.execv", side_effect=SystemExit) as execute,
-                self.assertRaises(SystemExit),
-            ):
-                run_tui(REPORT_OPTIONS(tui=True))
-            python = temporary + "/python3.98"
-            execute.assert_called_once_with(python, [python, "/bin/codex-sessions", "--tui"])
-
-    @unittest.skipUnless(TEXTUAL_AVAILABLE, "Textual is installed only in the work Python environment")
-    def test_textual_app_mounts_with_a_real_transcript(self) -> None:
-        with tempfile.TemporaryDirectory() as temporary:
-            path = Path(temporary) / "rollout-root.jsonl"
-            other_path = Path(temporary) / "rollout-other.jsonl"
-            history_path = Path(temporary) / "rollout-history.jsonl"
-            archived_path = Path(temporary) / "rollout-archived.jsonl"
-            path.write_bytes(
-                session_metadata("root", temporary)
-                + record(
-                    "2026-09-02T12:01:00Z",
-                    "event_msg",
-                    {
-                        "type": "user_message",
-                        "message": "**Hello** `viewer`.\n\n"
-                        + ("This transcript line must reflow when its pane gets wider. " * 40)
-                        + "\n\n```python\nplain_name = custom_value\nprint(\"ok\")\n```",
-                    },
-                )
-                + record(
-                    "2026-09-02T12:02:00Z",
-                    "event_msg",
-                    {"type": "agent_message", "message": "Checking the viewer.", "phase": "commentary"},
-                )
-                + record(
-                    "2026-09-02T12:03:00Z",
-                    "event_msg",
-                    {"type": "agent_message", "message": "Viewer ready.", "phase": "final_answer"},
-                )
-            )
-            other_path.write_bytes(session_metadata("other", temporary))
-            history_path.write_bytes(session_metadata("history", temporary))
-            archived_path.write_bytes(session_metadata("archived", temporary))
-            summary = TRANSCRIPT_SESSION(
-                session_id="root",
-                path=path,
-                cwd=str(Path.cwd()),
-                title="Hello viewer",
-                updated_at=path.stat().st_mtime,
-                live=LIVE_ROLLOUT(pid=123, herdr_socket="work", herdr_pane="7"),
-                archived=False,
-                thread_source="user",
-                model="gpt-5.6-codex",
-                reasoning_effort="high",
-                git_branch="main",
-                started_at=time.time() - 3600,
-            )
-            other = TRANSCRIPT_SESSION(
-                session_id="other",
-                path=other_path,
-                cwd=temporary,
-                title="Other live work",
-                updated_at=other_path.stat().st_mtime,
-                live=LIVE_ROLLOUT(pid=456, herdr_socket="work", herdr_pane="8"),
-                archived=False,
-                thread_source="user",
-            )
-            history = TRANSCRIPT_SESSION(
-                session_id="history",
-                path=history_path,
-                cwd=temporary,
-                title="Earlier work",
-                updated_at=history_path.stat().st_mtime,
-                live=None,
-                archived=False,
-                thread_source="user",
-            )
-            archived = TRANSCRIPT_SESSION(
-                session_id="archived",
-                path=archived_path,
-                cwd=temporary,
-                title="Archived work",
-                updated_at=archived_path.stat().st_mtime,
-                live=None,
-                archived=True,
-                thread_source="user",
-            )
-
-            async def resize(app, pilot, width: int, height: int) -> None:
-                # Resizes reflow the transcript on a debounce timer and restore the scroll
-                # position after later refreshes; wait for that instead of a fixed pause.
-                await pilot.resize_terminal(width, height)
-                for _ in range(100):
-                    await pilot.pause(0.05)
-                    if app.layout_width == width and app.transcript_resize_timer is None:
-                        break
-                await pilot.pause()
-                await pilot.pause()
-
-            async def mount() -> None:
-                with mock.patch.dict(
-                    BUILD_TUI_APP.__globals__,
-                    {"discover_transcript_sessions": mock.Mock(return_value=[archived, history, other, summary])},
-                ):
-                    app = BUILD_TUI_APP(REPORT_OPTIONS(tui=True))
-                    async with app.run_test(size=(120, 36)) as pilot:
-                        await pilot.pause()
-                        self.assertEqual(app.theme, "tokyo-night")
-                        self.assertNotIn("Theme", [command.title for command in app.get_system_commands(app.screen)])
-                        self.assertEqual(app.scroll_sensitivity_y, 1.0)
-                        self.assertEqual(len(app.query("Header")), 0)
-                        self.assertEqual(app.selected.session_id if app.selected else None, "root")
-                        self.assertEqual(app.selected_offset, path.stat().st_size)
-                        self.assertEqual(
-                            [item.section for item in app.query(".session-section")],
-                            ["LIVE", "HISTORY", "ARCHIVED"],
-                        )
-                        self.assertEqual(app.query_one(".session-section").styles.color.hex, "#7F849C")
-                        self.assertEqual(app.query_one("#sidebar").region.width, 36)
-                        self.assertEqual(app.query_one("#main").region.width, 84)
-                        selected_item = next(
-                            item for item in app.query(".session-item") if item.session.session_id == "root"
-                        )
-                        self.assertEqual(selected_item.styles.background.hex, "#2E3654")
-                        self.assertEqual(app.query_one("#session-header").region.height, 3)
-                        session_header = str(app.query_one("#session-header").content)
-                        self.assertIn("● LIVE", session_header)
-                        self.assertIn("git:main", session_header)
-                        self.assertIn("gpt-5.6-codex", session_header)
-                        self.assertIn("high reasoning", session_header)
-                        self.assertIn("elapsed", session_header)
-                        transcript = app.query_one("#transcript")
-                        self.assertEqual(transcript.min_width, 1)
-                        transcript_text = "\n".join(line.text for line in transcript.lines)
-                        self.assertIn("│", transcript_text)
-                        self.assertIn("╭", transcript_text)
-                        self.assertIn("╰", transcript_text)
-                        self.assertIn("CODEX · UPDATE", transcript_text)
-                        self.assertIn("CODEX · FINAL", transcript_text)
-                        final_frame = "\n".join(line.text for line in transcript.lines[-4:])
-                        self.assertNotIn("╮", final_frame)
-                        self.assertNotIn("╯", final_frame)
-                        rendered_styles = [str(segment.style).lower() for line in transcript.lines for segment in line]
-                        for old_background in ("#211c2d", "#1b2337", "#1d2a29"):
-                            self.assertFalse(any(f"on {old_background}" in style for style in rendered_styles))
-                        for accent in ("#bb9af7", "#7aa2f7", "#9ece6a"):
-                            self.assertTrue(
-                                any("╭" in segment.text and accent in str(segment.style).lower()
-                                    for line in transcript.lines for segment in line)
-                            )
-                        code_border_styles = [
-                            segment.style
-                            for line in transcript.lines
-                            for segment in line
-                            if "╭" in segment.text and "#5f668f" in str(segment.style).lower()
-                        ]
-                        self.assertTrue(code_border_styles)
-                        self.assertTrue(all("on #16161e" not in str(style).lower() for style in code_border_styles))
-                        expected_day = app.message_day_label(
-                            datetime.fromisoformat("2026-09-02T12:01:00+00:00").timestamp()
-                        )
-                        self.assertIn(f"── {expected_day}", transcript_text)
-                        date_rule = next(line for line in transcript.lines if f"── {expected_day}" in line.text)
-                        self.assertGreater(date_rule.cell_length, 40)
-                        self.assertNotIn("**", transcript_text)
-                        self.assertNotIn("`viewer`", transcript_text)
-                        plain_code_styles = [
-                            segment.style
-                            for line in transcript.lines
-                            for segment in line
-                            if segment.text in {"plain_name", "custom_value"}
-                        ]
-                        self.assertEqual(len(plain_code_styles), 2)
-                        self.assertTrue(all("#c0caf5" in str(style).lower() for style in plain_code_styles))
-                        self.assertEqual(
-                            {style.bgcolor for style in code_border_styles},
-                            {style.bgcolor for style in plain_code_styles},
-                        )
-                        self.assertNotIn("palette", str(app.query_one("#footer").content))
-                        self.assertTrue(
-                            any("on #24283b" in str(span.style).lower() for span in app.query_one("#footer").content.spans)
-                        )
-                        self.assertEqual(app.query_one("#footer").styles.background.hex, "#16161E")
-                        with other_path.open("ab") as stream:
-                            stream.write(
-                                record(
-                                    "2026-09-02T12:04:00Z",
-                                    "event_msg",
-                                    {"type": "agent_message", "message": "New elsewhere.", "phase": "commentary"},
-                                )
-                            )
-                        app.poll_selected()
-                        await pilot.pause()
-                        other_item = next(
-                            item for item in app.query(".session-item") if item.session.session_id == "other"
-                        )
-                        self.assertEqual(other_item.unread, 1)
-                        view = app.query_one("#session-list")
-                        view.index = list(view.children).index(other_item)
-                        await pilot.pause()
-                        self.assertEqual(other_item.unread, 0)
-                        for selector in ("#session-list", "#transcript"):
-                            styles = app.query_one(selector).styles
-                            self.assertEqual(styles.scrollbar_size_vertical, 1)
-                            self.assertEqual(styles.scrollbar_size_horizontal, 0)
-                            self.assertEqual(styles.scrollbar_color.hex, "#5F668F")
-                            self.assertEqual(styles.scrollbar_color_hover.hex, "#8992B3")
-                            self.assertEqual(styles.scrollbar_background.a, 0)
-                        history_item = next(
-                            item
-                            for item in app.query(".session-item")
-                            if item.session.session_id == "history"
-                        )
-                        view.index = list(view.children).index(history_item)
-                        await pilot.pause()
-                        self.assertTrue(app.query_one("#transcript-empty").display)
-                        self.assertIn("NO MESSAGES YET", str(app.query_one("#transcript-empty").content))
-                        root_item = next(
-                            item for item in app.query(".session-item") if item.session.session_id == "root"
-                        )
-                        view.index = list(view.children).index(root_item)
-                        await pilot.pause()
-                        self.assertFalse(app.query_one("#transcript-empty").display)
-                        await resize(app, pilot, 71, 30)
-                        self.assertTrue(app.screen.has_class("narrow"))
-                        self.assertEqual(app.query_one("#sidebar").region.width, 71)
-                        self.assertEqual(app.query_one("#main").region.width, 0)
-                        await resize(app, pilot, 72, 30)
-                        self.assertFalse(app.screen.has_class("narrow"))
-                        self.assertEqual(app.query_one("#sidebar").region.width, 34)
-                        self.assertEqual(app.query_one("#main").region.width, 38)
-                        await resize(app, pilot, 44, 30)
-                        self.assertTrue(app.screen.has_class("narrow"))
-                        self.assertEqual(app.query_one("#sidebar").region.width, 44)
-                        self.assertEqual(app.query_one("#main").region.width, 0)
-                        await pilot.press("enter")
-                        await pilot.pause()
-                        self.assertTrue(app.screen.has_class("show-transcript"))
-                        self.assertEqual(app.query_one("#main").region.width, 44)
-                        self.assertEqual(app.query_one("#transcript").region.width, 44)
-                        await pilot.press("pageup")
-                        await pilot.pause()
-                        self.assertFalse(app.follow)
-                        self.assertIn("f paused", str(app.query_one("#footer").content))
-                        self.assertRegex(str(app.query_one("#footer").content), r"\d+%")
-                        self.assertTrue(app.screen.has_class("follow-paused"))
-                        self.assertEqual(transcript.styles.scrollbar_color.hex, "#FF9E64")
-                        with path.open("ab") as stream:
-                            stream.write(
-                                record(
-                                    "2026-09-02T12:04:00Z",
-                                    "event_msg",
-                                    {
-                                        "type": "agent_message",
-                                        "message": "A new paused update.",
-                                        "phase": "commentary",
-                                    },
-                                )
-                            )
-                        app.poll_selected()
-                        await pilot.pause()
-                        self.assertEqual(app.unread_messages, 1)
-                        self.assertIn("↓1", str(app.query_one("#footer").content))
-                        narrow_line_count = len(transcript.lines)
-                        narrow_scroll_ratio = float(transcript.scroll_y) / max(
-                            1.0, float(transcript.max_scroll_y)
-                        )
-                        await resize(app, pilot, 120, 30)
-                        self.assertFalse(app.screen.has_class("narrow"))
-                        self.assertEqual(app.query_one("#sidebar").region.width, 36)
-                        self.assertEqual(app.query_one("#main").region.width, 84)
-                        self.assertLess(len(transcript.lines), narrow_line_count)
-                        self.assertIn("↓ 1 new", str(app.query_one("#footer").content))
-                        self.assertAlmostEqual(
-                            float(transcript.scroll_y) / max(1.0, float(transcript.max_scroll_y)),
-                            narrow_scroll_ratio,
-                            delta=0.05,
-                        )
-                        await pilot.press("f")
-                        await pilot.pause()
-                        self.assertTrue(app.follow)
-                        self.assertEqual(app.unread_messages, 0)
-                        self.assertFalse(app.screen.has_class("follow-paused"))
-                        self.assertEqual(transcript.styles.scrollbar_color.hex, "#5F668F")
-                        self.assertNotIn("new", str(app.query_one("#footer").content))
-                        await pilot.press("s")
-                        await pilot.pause()
-                        self.assertFalse(app.screen.has_class("show-transcript"))
-                        self.assertEqual(app.focused.id if app.focused else None, "session-list")
-                        await pilot.click("#session-filter")
-                        await pilot.press(*tuple("viewer"))
-                        await pilot.pause()
-                        self.assertEqual(app.query_one("#session-filter").value, "viewer")
-                        self.assertEqual(app.focused.id if app.focused else None, "session-filter")
-                        app.query_one("#session-filter").value = "does-not-exist"
-                        await pilot.pause()
-                        self.assertEqual(
-                            app.query_one(".empty-state Label").content,
-                            "◇  NO MATCHES\n   Try another filter",
-                        )
-                        self.assertTrue(app.query_one("#transcript-empty").display)
-                        self.assertIn("NO MATCHES", str(app.query_one("#transcript-empty").content))
-
-            asyncio.run(mount())
 
 
 class ResumeHandlerInstallTests(unittest.TestCase):

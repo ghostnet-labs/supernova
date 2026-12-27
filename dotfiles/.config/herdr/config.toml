@@ -74,11 +74,6 @@ command = "c=$(readlink \"$HOME/.config/herdr/config.toml\"); \"${c%/.config/*}/
 width = "90%"
 height = "80%"
 
-[[keys.command]]
-key = "prefix+shift+l"
-type = "pane"
-command = "c=$(readlink \"$HOME/.config/herdr/config.toml\"); \"${c%/.config/*}/.bin/codex-sessions\" --tui"
-
 # Alt+arrows move between panes. Left from the leftmost pane goes to the sidebar,
 # where up and down go through spaces and agents, and right comes back.
 [[keys.command]]
