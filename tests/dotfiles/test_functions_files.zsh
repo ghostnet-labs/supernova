@@ -100,6 +100,7 @@ if [[ "$OSTYPE" == linux* ]]; then
     print -r -- 'printf "%s\n" \'
     print -r -- '  "Filesystem Type Size Used Avail Use% Mounted on" \'
     print -r -- '  "/dev/root ext4 291G 191G 101G 66% /" \'
+    print -r -- '  "shared disk ext4 9G 4G 5G 44% /mnt" \'
     print -r -- '  "server:/volume nfs4 15T 8.7T 5.5T 62% /net/shared data"'
   } >"$mounts_bin/df"
 else
@@ -109,6 +110,8 @@ else
     print -r -- 'printf "%s\n" \'
     print -r -- '  "Filesystem Size Used Avail Capacity Mounted on" \'
     print -r -- '  "/dev/root 291G 191G 101G 66% /" \'
+    print -r -- '  "map auto_home 0B 0B 0B 100% /home" \'
+    print -r -- '  "shared disk 9G 4G 5G 44% /mnt" \'
     print -r -- '  "devfs 205K 205K 0B 100% /dev" \'
     print -r -- '  "server:/volume 15T 8.7T 5.5T 62% /net/shared data"'
   } >"$mounts_bin/df"
@@ -125,12 +128,14 @@ print -r -- "$mounts_output" | command grep -Eq '^DEVICE +TYPE +SIZE +USED +AVAI
 assert_contains "$mounts_output" "/dev/root"
 assert_contains "$mounts_output" "server:/volume"
 assert_contains "$mounts_output" "/net/shared data"
+print -r -- "$mounts_output" | command grep -Eq '^shared disk +(-|ext4) +9G +4G +5G +44%  /mnt$' || fail_test "mounts moved the columns of a device with a space in its name"
 if [[ "$OSTYPE" == linux* ]]; then
   assert_contains "$(<$mounts_call_log)" "-x tmpfs"
   assert_contains "$(<$mounts_call_log)" "-x overlay"
 else
-  [[ "$(<$mounts_call_log)" == "-hP" ]] || fail_test "mounts passed unexpected df arguments on $OSTYPE"
+  [[ "$(<$mounts_call_log)" == "-Ph" ]] || fail_test "mounts passed unexpected df arguments on $OSTYPE"
   assert_not_contains "$mounts_output" "devfs"
+  assert_not_contains "$mounts_output" "auto_home"
 fi
 
 mounts_status=0
