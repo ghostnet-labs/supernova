@@ -160,6 +160,35 @@ _newdev_warn_repo() {
   _newdev_log "SKIP" "$display_name — $reason"
 }
 
+# Print why repository $1 of pull_repos is not pulled, after FAIL or SKIP and a
+# NUL. Like the two functions below, it uses the variables of pull_repos.
+_pull_repos_check() {
+  local repo_path="${repositories[$1]}" repo_status
+  if ! repo_status=$(git -C "$repo_path" status --porcelain --untracked-files=no 2>&1); then
+    print -rn -- "FAIL"$'\0'"$repo_status"
+  elif [[ -n "$repo_status" ]]; then
+    print -rn -- "SKIP"$'\0'"tracked local changes"
+  elif ! git -C "$repo_path" symbolic-ref -q HEAD >/dev/null 2>&1; then
+    print -rn -- "SKIP"$'\0'"detached HEAD"
+  elif ! git -C "$repo_path" rev-parse --abbrev-ref --symbolic-full-name '@{upstream}' >/dev/null 2>&1; then
+    print -rn -- "SKIP"$'\0'"no upstream branch"
+  fi
+}
+
+# Pull repository $1 of those to pull. Print the exit code, a NUL and the output.
+_pull_repos_pull() {
+  local output
+  output="$(_git_unattended "${to_pull[$1]}" pull --ff-only 2>&1 </dev/null)"
+  print -rn -- "$?"$'\0'"$output"
+}
+
+# Print what the next pull printed, and return its exit code.
+_pull_repos_result() {
+  _next_in_parallel _pull_repos_pull $(( ++pulled )) ${#to_pull}
+  print -r -- "${REPLY#*$'\0'}"
+  return "${REPLY%%$'\0'*}"
+}
+
 # toolbox: maintenance git | Update safe Git repositories.
 # toolbox-example: pull_repos
 pull_repos() {
@@ -171,7 +200,9 @@ pull_repos() {
   local failed=0
   local discovered=0
   local repo_root="$HOME/dev"
-  local repo_status
+  local d REPLY
+  local -i number pulled=0
+  local -a repositories to_pull checks
   local summary
   local reason
 
@@ -182,39 +213,36 @@ pull_repos() {
   fi
 
   find "$repo_root" -maxdepth 2 -name .git -type d | while IFS= read -r d; do
-    local repo_path=$(dirname "$d")
-    local repo_name=$(basename "$repo_path")
-    local parent_name=$(basename "$(dirname "$repo_path")")
-    local display_name="$parent_name/$repo_name"
-    ((discovered++))
+    repositories+=("${d:h}")
+  done
+  discovered=${#repositories}
+  for (( number = 1; number <= discovered; number++ )); do
+    _next_in_parallel _pull_repos_check $number $discovered
+    checks+=("$REPLY")
+    [[ -n "$REPLY" ]] || to_pull+=("${repositories[$number]}")
+  done
 
-    if ! repo_status=$(git -C "$repo_path" status --porcelain --untracked-files=no 2>&1); then
-      reason="$(_newdev_summary_line "$repo_status")"
-      _newdev_log "FAIL" "$display_name — $reason"
-      _newdev_record_attention "FAILED" "$display_name — git status" "$repo_status" "$reason"
-      ((failed++))
-      continue
-    fi
+  for (( number = 1; number <= discovered; number++ )); do
+    local repo_path="${repositories[$number]}"
+    local display_name="${repo_path:h:t}/${repo_path:t}"
+    local output="${checks[$number]#*$'\0'}"
 
-    if [[ -n "$repo_status" ]]; then
-      _newdev_warn_repo "$display_name" "tracked local changes"
-      ((skipped++))
-      continue
-    fi
+    case "${checks[$number]%%$'\0'*}" in
+      FAIL)
+        reason="$(_newdev_summary_line "$output")"
+        _newdev_log "FAIL" "$display_name — $reason"
+        _newdev_record_attention "FAILED" "$display_name — git status" "$output" "$reason"
+        ((failed++))
+        continue
+        ;;
+      SKIP)
+        _newdev_warn_repo "$display_name" "$output"
+        ((skipped++))
+        continue
+        ;;
+    esac
 
-    if ! git -C "$repo_path" symbolic-ref -q HEAD >/dev/null 2>&1; then
-      _newdev_warn_repo "$display_name" "detached HEAD"
-      ((skipped++))
-      continue
-    fi
-
-    if ! git -C "$repo_path" rev-parse --abbrev-ref --symbolic-full-name '@{upstream}' >/dev/null 2>&1; then
-      _newdev_warn_repo "$display_name" "no upstream branch"
-      ((skipped++))
-      continue
-    fi
-
-    run_spinner "$display_name" git -C "$repo_path" pull --ff-only
+    run_spinner "$display_name" _pull_repos_result
 
     if [ $run_spinner_status -eq 0 ]; then
       if echo "$run_spinner_output" | grep -q "Already up to date"; then
