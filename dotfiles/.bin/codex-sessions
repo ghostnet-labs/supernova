@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 # toolbox: agents codex sessions | Browse local Codex sessions, inspect live agents, and focus or resume a session.
-# toolbox-args: [--limit COUNT] [--live] [--all] [--json] [--watch|--tui] | --jump SESSION_ID
+# toolbox-args: [--limit COUNT] [--live] [--all] [--json] [--watch] | --jump SESSION_ID
 # toolbox-example: codex-sessions --watch --limit 20
-# toolbox-example: codex-sessions --tui
 # toolbox-example: codex-sessions --json --live --all
 # toolbox-example: codex-sessions --jump SESSION_ID
 """List local Codex sessions and install their macOS resume-link handler."""
@@ -58,7 +57,6 @@ class ReportOptions:
     live_only: bool = False
     no_links: bool = False
     watch: bool = False
-    tui: bool = False
     interval: int = DEFAULT_INTERVAL
     display_args: tuple[str, ...] = ()
 
@@ -90,30 +88,12 @@ class LiveRollout:
 
 @dataclass(frozen=True)
 class TranscriptSession:
-    """Lightweight session-list record used by the transcript TUI."""
+    """What --jump needs to know about a session."""
 
     session_id: str
-    path: Path
     cwd: str
-    title: str
     updated_at: float
     live: Optional[LiveRollout]
-    archived: bool
-    thread_source: str
-    model: str = ""
-    reasoning_effort: str = ""
-    git_branch: str = ""
-    started_at: float = 0.0
-
-
-@dataclass(frozen=True)
-class TranscriptMessage:
-    """One user-visible message extracted from a rollout."""
-
-    role: str
-    text: str
-    timestamp: float
-    phase: str = ""
 
 
 class UsageError(Exception):
@@ -128,7 +108,6 @@ def build_help_parser() -> argparse.ArgumentParser:
             "Examples:\n"
             "  codex-sessions\n"
             "  codex-sessions --watch --limit 20\n"
-            "  codex-sessions --tui\n"
             "  codex-sessions --json --live --all\n"
             "  codex-sessions --jump SESSION_ID\n\n"
             "Environment:\n"
@@ -146,7 +125,6 @@ def build_help_parser() -> argparse.ArgumentParser:
     parser.add_argument("--jump", metavar="SESSION_ID", help="Show a live session's exact Ghostty window, tab, and pane, or resume it.")
     parser.add_argument("--no-links", action="store_true", help="Render plain IDs instead of resume links.")
     parser.add_argument("-w", "--watch", action="store_true", help="Refresh in a resize-safe terminal screen.")
-    parser.add_argument("--tui", action="store_true", help="Browse live and historical user/Codex messages interactively.")
     parser.add_argument("-n", "--interval", metavar="SECONDS", help="Watch refresh interval (default: 2).")
     parser.add_argument("--install-resume-handler", action="store_true", help="Install the macOS codex-resume:// handler.")
     parser.add_argument("--force", action="store_true", help="Replace the installed handler (install only).")
@@ -202,8 +180,6 @@ def parse_report_options(argv: list[str]) -> ReportOptions:
         elif argument in {"-w", "--watch"}:
             options.watch = True
             index += 1
-        elif argument == "--tui":
-            options.tui = True
             index += 1
         elif argument in {"-n", "--interval"}:
             value = argv[index + 1] if index + 1 < len(argv) else None
@@ -215,15 +191,13 @@ def parse_report_options(argv: list[str]) -> ReportOptions:
         else:
             raise UsageError(f"Unknown argument: {argument}")
     if options.stream_json:
-        if options.watch or options.tui or options.verbose or options.live_only or options.json_output:
+        if options.watch or options.verbose or options.live_only or options.json_output:
             raise UsageError("--stream-json cannot be combined with other output modes")
         if "--interval" not in argv and "-n" not in argv:
             options.interval = 5
     options.display_args = tuple(display_args)
     if options.live_only and not options.json_output:
         raise UsageError("--live requires --json")
-    if options.tui and (options.watch or options.json_output or options.verbose):
-        raise UsageError("--tui cannot be combined with --watch, --json, or --verbose")
     return options
 
 
@@ -432,20 +406,19 @@ def live_rollouts(sessions_dir: Path, strict: bool = False) -> dict[Path, LiveRo
     return live or {}
 
 
-def discover_transcript_sessions(codex_home: Path, include_subagents: bool = False) -> list[TranscriptSession]:
-    """Collect lightweight records for the interactive transcript browser."""
+def discover_transcript_sessions(codex_home: Path) -> list[TranscriptSession]:
+    """All saved sessions and subagents: running ones first, then the newest."""
     sessions_dir = codex_home / "sessions"
     archived_dir = codex_home / "archived_sessions"
     thread_index = load_thread_index(codex_home / "state_5.sqlite")
     live_by_path = live_rollouts(sessions_dir)
     sessions: list[TranscriptSession] = []
-    for root, archived in ((sessions_dir, False), (archived_dir, True)):
+    for root in (sessions_dir, archived_dir):
         if not root.is_dir():
             continue
         for path in root.rglob("rollout-*.jsonl"):
             metadata = read_metadata(path)
-            thread_source = str(metadata.get("thread_source") or "-")
-            if not metadata or (not include_subagents and thread_source != "user"):
+            if not metadata:
                 continue
             try:
                 rollout_stat = path.stat()
@@ -454,92 +427,16 @@ def discover_transcript_sessions(codex_home: Path, include_subagents: bool = Fal
                 continue
             session_id = str(metadata.get("id") or metadata.get("session_id") or path.stem)
             database_row = thread_index.get(session_id, {})
-            title = session_title(database_row) or session_id
-            git = metadata.get("git") if isinstance(metadata.get("git"), dict) else {}
             sessions.append(
                 TranscriptSession(
                     session_id=session_id,
-                    path=path,
                     cwd=str(metadata.get("cwd") or database_row.get("cwd") or "-"),
-                    title=" ".join(title.split()),
                     updated_at=rollout_stat.st_mtime,
                     live=live_by_path.get(resolved_path),
-                    archived=archived,
-                    thread_source=thread_source,
-                    model=str(database_row.get("model") or metadata.get("model") or ""),
-                    reasoning_effort=str(database_row.get("reasoning_effort") or ""),
-                    git_branch=str(git.get("branch") or database_row.get("git_branch") or ""),
-                    started_at=parse_start_timestamp(metadata.get("timestamp"), rollout_stat.st_mtime),
                 )
             )
     sessions.sort(key=lambda session: (not bool(session.live), -session.updated_at, session.session_id))
     return sessions
-
-
-# Newer Codex versions (0.162 does) complete an item where older ones wrote an event. Their response_item records also
-# hold what Codex adds to a request by itself, so those aren't read.
-MESSAGE_ROLES = {"user_message": "user", "agent_message": "assistant", "UserMessage": "user", "AgentMessage": "assistant"}
-MESSAGE_MARKS = [f'"{name}"'.encode() for name in MESSAGE_ROLES]
-
-
-def transcript_message(record: object, fallback_time: float) -> Optional[TranscriptMessage]:
-    """Extract one user-visible message from a JSONL record."""
-    if not isinstance(record, dict) or record.get("type") != "event_msg":
-        return None
-    payload = record.get("payload")
-    if not isinstance(payload, dict):
-        return None
-    message = payload.get("message")
-    if payload.get("type") == "item_completed" and isinstance(payload.get("item"), dict):
-        payload = payload["item"]
-        content = payload.get("content") if isinstance(payload.get("content"), list) else []
-        message = "".join(str(part["text"]) for part in content if isinstance(part, dict) and part.get("text"))
-    role = MESSAGE_ROLES.get(str(payload.get("type")), "")
-    if not role or not isinstance(message, str) or not message.strip():
-        return None
-    return TranscriptMessage(
-        role=role,
-        text=message.strip(),
-        timestamp=parse_start_timestamp(record.get("timestamp"), fallback_time),
-        phase=str(payload.get("phase") or ""),
-    )
-
-
-def read_transcript(path: Path, offset: int = 0) -> tuple[list[TranscriptMessage], int]:
-    """Read complete user/assistant events at or after offset, tolerating an active partial line."""
-    try:
-        rollout_stat = path.stat()
-        size = rollout_stat.st_size
-        if offset < 0 or offset > size:
-            offset = 0
-        with path.open("rb") as stream:
-            stream.seek(offset)
-            data = stream.read()
-    except OSError:
-        return [], offset
-    if not data:
-        return [], offset
-    complete_size = len(data) if data.endswith(b"\n") else data.rfind(b"\n") + 1
-    messages: list[TranscriptMessage] = []
-    fallback_time = rollout_stat.st_mtime
-    last_is_item = False
-    for raw_line in data[:complete_size].splitlines():
-        if b'"event_msg"' not in raw_line or not any(mark in raw_line for mark in MESSAGE_MARKS):
-            continue
-        try:
-            record = json.loads(raw_line)
-        except (UnicodeDecodeError, json.JSONDecodeError):
-            continue
-        message = transcript_message(record, fallback_time)
-        if not message:
-            continue
-        is_item = record["payload"]["type"] == "item_completed"
-        # The same message right after itself in the other format is one message that was written twice.
-        if messages and is_item != last_is_item and (messages[-1].role, messages[-1].text) == (message.role, message.text):
-            continue
-        messages.append(message)
-        last_is_item = is_item
-    return messages, offset + complete_size
 
 
 def load_database_threads(path: Path) -> dict[str, dict[str, object]]:
@@ -657,17 +554,6 @@ def number_text(value: object) -> str:
     if number >= 1_000:
         return f"{number / 1_000:.1f}k"
     return str(number)
-
-
-def header_details(cwd: str, parts: list[str], width: int) -> str:
-    """Join the session header's detail line, shortening only the path so the other parts stay whole."""
-    rest = " · ".join(part for part in parts if part)
-    if cwd:
-        room = max(12, width - (len(rest) + 3 if rest else 0))
-        # Keep the end of the path, the part that names the project: …/dev/supernova.
-        if len(cwd) > room:
-            cwd = "…" + cwd[-(room - 1):]
-    return compact_text(" · ".join(part for part in (cwd, rest) if part), width)
 
 
 def compact_text(value: object, width: int) -> str:
@@ -1429,868 +1315,6 @@ def report(
     return 0
 
 
-def build_tui_app(options: ReportOptions):
-    """Build the optional Textual transcript browser without affecting report-only imports."""
-    try:
-        from pygments.style import Style as PygmentsStyle
-        from pygments.token import Comment, Generic, Keyword, Name, Number, Operator, Punctuation, String
-        from pygments.token import Text as PygmentsText
-        import asyncio  # Slow to load, and only this view needs it.
-
-        from rich import box
-        from rich.box import Box
-        from rich.console import Group
-        from rich.markdown import CodeBlock, Markdown
-        from rich.panel import Panel
-        from rich.syntax import PygmentsSyntaxTheme
-        from rich.syntax import Syntax
-        from rich.text import Text
-        from textual import events
-        from textual.app import App, ComposeResult
-        from textual.binding import Binding
-        from textual.containers import Horizontal, Vertical
-        from textual.widgets import Input, Label, ListItem, ListView, RichLog, Static
-    except ImportError as error:
-        raise RuntimeError("Textual is unavailable; run setup repair for the configured work environment") from error
-
-    codex_home = Path(os.environ.get("CODEX_HOME", str(Path.home() / ".codex")))
-
-    message_box = Box(
-        "╭   \n"
-        "│ │ \n"
-        "    \n"
-        "│ │ \n"
-        "    \n"
-        "    \n"
-        "│ │ \n"
-        "╰   "
-    )
-    class TokyoNightCodeStyle(PygmentsStyle):
-        background_color = None
-        styles = {
-            PygmentsText: "#c0caf5",
-            Comment: "italic #7f849c",
-            Keyword: "#bb9af7",
-            Name: "#c0caf5",
-            Name.Builtin: "#7aa2f7",
-            Name.Class: "#e0af68",
-            Name.Function: "#7aa2f7",
-            Number: "#ff9e64",
-            Operator: "#89ddff",
-            Punctuation: "#a9b1d6",
-            String: "#9ece6a",
-            Generic.Deleted: "#f7768e",
-            Generic.Heading: "bold #7aa2f7",
-            Generic.Inserted: "#9ece6a",
-        }
-
-    code_theme = PygmentsSyntaxTheme(TokyoNightCodeStyle)
-
-    class TranscriptCodeBlock(CodeBlock):
-        def __rich_console__(self, console, render_options):
-            syntax = Syntax(
-                str(self.text).rstrip(),
-                self.lexer_name,
-                theme=self.theme,
-                word_wrap=True,
-                padding=(0, 1),
-            )
-            yield Panel(
-                syntax,
-                box=box.ROUNDED,
-                border_style="#5f668f",
-                padding=0,
-            )
-
-    class TranscriptMarkdown(Markdown):
-        elements = {
-            **Markdown.elements,
-            "fence": TranscriptCodeBlock,
-            "code_block": TranscriptCodeBlock,
-        }
-
-    class SessionLabel:
-        def __init__(self, session: TranscriptSession, unread: int = 0) -> None:
-            self.session = session
-            self.unread = unread
-
-        def __rich_console__(self, console, render_options):
-            session = self.session
-            width = max(1, render_options.max_width)
-            marker = "●" if session.live else "◆" if session.archived else "○"
-            marker_style = "bold #9ece6a" if session.live else "#bb9af7" if session.archived else "#a9b1d6"
-            timestamp = compact_local_time(session.updated_at)
-            cwd = relative_cwd(session.cwd)
-            cwd = Path(cwd).name if cwd not in {"-", "~"} else cwd
-            cwd_width = max(1, width - len(timestamp) - 3)
-            first_line = Text.assemble(
-                (f"{marker} ", marker_style),
-                (compact_text(cwd, cwd_width), "bold #c0caf5"),
-            )
-            first_line.append(" " * max(1, width - first_line.cell_len - len(timestamp)))
-            first_line.append(timestamp, style="#a9b1d6")
-            yield first_line
-            badge_count = str(self.unread) if self.unread < 100 else "99+"
-            badge = f"●{badge_count}" if self.unread else ""
-            title_width = max(1, width - len(badge) - (1 if badge else 0))
-            title = Text(compact_text(session.title, title_width), style="#a9b1d6")
-            if badge:
-                title.append(" " * max(1, width - title.cell_len - len(badge)))
-                title.append(badge, style="bold #f7768e")
-            yield title
-
-    class SectionLabel:
-        def __init__(self, section: str) -> None:
-            self.section = section
-
-        def __rich_console__(self, console, render_options):
-            prefix = f"─ {self.section} "
-            yield Text(prefix + "─" * max(0, render_options.max_width - len(prefix)))
-
-    class SessionItem(ListItem):
-        def __init__(self, session: TranscriptSession, unread: int = 0) -> None:
-            self.session = session
-            self.unread = unread
-            super().__init__(Label(SessionLabel(session, unread)), classes="session-item")
-
-        def update_unread(self, unread: int) -> None:
-            self.unread = unread
-            self.query_one(Label).update(SessionLabel(self.session, unread))
-
-    class SessionSection(ListItem):
-        def __init__(self, label: str) -> None:
-            self.section = label
-            super().__init__(Label(SectionLabel(label)), classes="session-section", disabled=True)
-
-    class SessionEmptyState(ListItem):
-        def __init__(self) -> None:
-            super().__init__(
-                Label("◇  NO MATCHES\n   Try another filter"),
-                classes="empty-state",
-                disabled=True,
-            )
-
-    class SessionLoadingState(ListItem):
-        def __init__(self) -> None:
-            super().__init__(
-                Label("◌  LOADING SESSIONS\n   Reading local Codex history"),
-                classes="loading-state",
-                disabled=True,
-            )
-
-    class TranscriptLog(RichLog):
-        def pause_follow(self) -> None:
-            self.app.set_follow(False)
-
-        def update_scroll_feedback(self) -> None:
-            self.call_after_refresh(self.app.update_footer)
-
-        def _on_mouse_scroll_up(self, event: events.MouseScrollUp) -> None:
-            self.pause_follow()
-            super()._on_mouse_scroll_up(event)
-            self.update_scroll_feedback()
-
-        def _on_mouse_scroll_down(self, event: events.MouseScrollDown) -> None:
-            super()._on_mouse_scroll_down(event)
-            self.update_scroll_feedback()
-
-        def action_scroll_up(self) -> None:
-            self.pause_follow()
-            super().action_scroll_up()
-            self.update_scroll_feedback()
-
-        def action_scroll_down(self) -> None:
-            super().action_scroll_down()
-            self.update_scroll_feedback()
-
-        def action_page_up(self) -> None:
-            self.pause_follow()
-            super().action_page_up()
-            self.update_scroll_feedback()
-
-        def action_page_down(self) -> None:
-            super().action_page_down()
-            self.update_scroll_feedback()
-
-        def action_scroll_home(self) -> None:
-            self.pause_follow()
-            super().action_scroll_home()
-            self.update_scroll_feedback()
-
-        def action_scroll_end(self) -> None:
-            self.app.set_follow(True)
-            super().action_scroll_end()
-            self.update_scroll_feedback()
-
-    class CodexTranscriptApp(App[None]):
-        TITLE = "Codex Messages"
-        SUB_TITLE = "live and historical session transcripts"
-        CSS = """
-        Screen {
-            background: #1a1b26;
-            color: #c0caf5;
-        }
-        #body {
-            height: 1fr;
-        }
-        #sidebar {
-            width: 30%;
-            min-width: 34;
-            max-width: 46;
-            border-right: solid #5f668f;
-            background: #16161e;
-        }
-        #session-filter {
-            height: 2;
-            margin: 0 1;
-            border-bottom: solid #5f668f;
-            background: #16161e;
-        }
-        #session-filter:focus {
-            border-bottom: solid #7aa2f7;
-            background: #1a1b26;
-        }
-        #session-list, #transcript {
-            scrollbar-size-vertical: 1;
-            scrollbar-size-horizontal: 0;
-            scrollbar-color: #5f668f;
-            scrollbar-color-hover: #8992b3;
-            scrollbar-color-active: #7aa2f7;
-            scrollbar-background: transparent;
-            scrollbar-background-hover: transparent;
-            scrollbar-background-active: transparent;
-        }
-        #session-list {
-            height: 1fr;
-            background: #16161e;
-            background-tint: transparent;
-        }
-        .session-item {
-            height: 3;
-            padding: 0 1;
-            background: #16161e;
-        }
-        .session-item > Label {
-            width: 1fr;
-            text-wrap: nowrap;
-            text-overflow: ellipsis;
-        }
-        #session-list > .session-item.-hovered {
-            background: #24283b;
-        }
-        #session-list > .session-item.-highlight {
-            color: #c0caf5;
-            background: #2e3654;
-            border-left: tall #7aa2f7;
-            padding-left: 1;
-        }
-        .session-section {
-            height: 1;
-            padding: 0 2;
-            color: #7f849c;
-            background: #16161e;
-            text-style: bold;
-            opacity: 1;
-        }
-        .empty-state, .loading-state {
-            height: 4;
-            padding: 1 2;
-            color: #8992b3;
-            background: #16161e;
-        }
-        #main {
-            width: 1fr;
-        }
-        #session-header {
-            height: 3;
-            padding: 0 2;
-            border-bottom: solid #5f668f;
-            background: #16161e;
-        }
-        #transcript {
-            height: 1fr;
-            min-width: 0;
-            padding: 1 2;
-            background: #1a1b26;
-            background-tint: transparent;
-        }
-        #transcript-empty {
-            display: none;
-            height: 1fr;
-            padding: 0 2;
-            content-align: center middle;
-            background: #1a1b26;
-        }
-        #footer {
-            dock: bottom;
-            height: 1;
-            padding: 0 1;
-            background: #16161e;
-            color: #8992b3;
-        }
-        Screen.narrow #sidebar {
-            width: 1fr;
-            min-width: 0;
-            max-width: 100%;
-            border-right: none;
-        }
-        Screen.narrow #main {
-            display: none;
-            width: 1fr;
-        }
-        Screen.narrow.show-transcript #sidebar {
-            display: none;
-        }
-        Screen.narrow.show-transcript #main {
-            display: block;
-        }
-        Screen.follow-paused #transcript {
-            scrollbar-color: #ff9e64;
-        }
-        """
-        BINDINGS = [
-            Binding("q", "quit", "Quit"),
-            Binding("/", "focus_filter", "Filter"),
-            Binding("f", "toggle_follow", "Follow"),
-            Binding("r", "refresh_sessions", "Refresh"),
-            Binding("g", "goto_pane", "Go to pane"),
-            Binding("s", "show_sessions", "Sessions", show=False),
-            Binding("escape", "show_sessions", "Sessions", show=False),
-        ]
-
-        def __init__(self) -> None:
-            super().__init__()
-            self.theme = "tokyo-night"
-            self.scroll_sensitivity_y = 1.0
-            self.sessions: list[TranscriptSession] = []
-            self.visible_sessions: list[TranscriptSession] = []
-            self.selected: Optional[TranscriptSession] = None
-            self.selected_offset = 0
-            self.selected_size = 0
-            self.follow = True
-            self.unread_messages = 0
-            self.unread_by_session: dict[str, int] = {}
-            self.session_offsets: dict[str, int] = {}
-            self.session_sizes: dict[str, int] = {}
-            self.rendered_day = None
-            self.launch_cwd = os.getcwd()
-            self.layout_width = 0
-            self.transcript_resize_timer = None
-
-        def get_system_commands(self, screen):
-            yield from (command for command in super().get_system_commands(screen) if command.title != "Theme")
-
-        def compose(self) -> ComposeResult:
-            with Horizontal(id="body"):
-                with Vertical(id="sidebar"):
-                    yield Input(placeholder="Filter sessions  /", id="session-filter", compact=True)
-                    yield ListView(id="session-list")
-                with Vertical(id="main"):
-                    yield Static("Select a session", id="session-header")
-                    yield TranscriptLog(
-                        id="transcript",
-                        min_width=1,
-                        wrap=True,
-                        highlight=False,
-                        markup=False,
-                        auto_scroll=True,
-                        max_lines=50_000,
-                    )
-                    yield Static(id="transcript-empty")
-            yield Static(id="footer")
-
-        async def on_mount(self) -> None:
-            self.update_responsive_mode(self.size.width)
-            await self.reload_sessions()
-            self.update_footer()
-            self.set_interval(1.0, self.poll_selected)
-
-        def on_resize(self, event: events.Resize) -> None:
-            previous_width = self.layout_width
-            self.layout_width = event.size.width
-            self.update_responsive_mode(event.size.width)
-            if self.selected and previous_width and previous_width != event.size.width:
-                if self.transcript_resize_timer is not None:
-                    self.transcript_resize_timer.stop()
-                # On a busy computer the new layout can take longer than the timer.
-                self.transcript_resize_timer = self.set_timer(0.12, lambda: self.call_after_refresh(self.reflow_transcript))
-
-        def reflow_transcript(self) -> None:
-            self.transcript_resize_timer = None
-            if not self.selected:
-                return
-            log = self.query_one("#transcript", TranscriptLog)
-            if log.region.width == 0:
-                return
-            scroll_ratio = float(log.scroll_y) / max(1.0, float(log.max_scroll_y))
-            self.load_session(self.selected)
-            if not self.follow:
-                self.call_after_refresh(self.restore_transcript_scroll, scroll_ratio)
-
-        def restore_transcript_scroll(self, scroll_ratio: float) -> None:
-            log = self.query_one("#transcript", TranscriptLog)
-            log.scroll_to(y=float(log.max_scroll_y) * scroll_ratio, animate=False)
-            self.call_after_refresh(self.update_footer)
-
-        @property
-        def is_narrow(self) -> bool:
-            return self.screen.has_class("narrow")
-
-        def update_responsive_mode(self, width: int) -> None:
-            narrow = width < 72
-            self.screen.set_class(narrow, "narrow")
-            if not narrow:
-                self.screen.remove_class("show-transcript")
-            if self.selected:
-                self.update_session_header()
-            if self.query("#footer"):
-                self.update_footer()
-
-        def update_footer(self) -> None:
-            footer = Text()
-
-            def add(key: str, label: str = "") -> None:
-                if footer:
-                    footer.append("  ")
-                keycap = key if self.is_narrow else f" {key} "
-                footer.append(keycap, style="bold #ff9e64 on #24283b")
-                if label:
-                    footer.append(f" {label}", style="#a9b1d6")
-
-            follow_label = "on" if self.follow else "paused"
-            if self.is_narrow:
-                add("q")
-                if self.screen.has_class("show-transcript"):
-                    add("s", "list")
-                    add("f", follow_label)
-                    add("r")
-                    add("g")
-                else:
-                    add("/", "filter")
-                    add("↵", "open")
-                    add("f", follow_label)
-                    add("r")
-            else:
-                add("q", "Quit")
-                add("/", "Filter")
-                add("f", "Following" if self.follow else "Paused")
-                add("r", "Refresh")
-                add("g", "Go to pane")
-            if self.unread_messages:
-                if footer:
-                    footer.append("  ")
-                unread_label = (
-                    f"↓{self.unread_messages}"
-                    if self.is_narrow
-                    else f"↓ {self.unread_messages} new"
-                )
-                footer.append(unread_label, style="bold #f7768e")
-            if not self.follow and self.selected:
-                log = self.query_one("#transcript", TranscriptLog)
-                scroll_limit = float(log.max_scroll_y)
-                scroll_percent = 100 if scroll_limit <= 0 else round(100 * float(log.scroll_y) / scroll_limit)
-                if footer:
-                    footer.append("  ")
-                footer.append(f"{scroll_percent}%", style="bold #e0af68")
-            self.query_one("#footer", Static).update(footer)
-
-        async def reload_sessions(self) -> None:
-            selected_id = self.selected.session_id if self.selected else ""
-            view = self.query_one("#session-list", ListView)
-            await view.clear()
-            await view.append(SessionLoadingState())
-            self.query_one("#session-header", Static).update("LOADING SESSIONS")
-            self.show_empty_transcript("◌  LOADING SESSIONS", "Reading local Codex history")
-            await asyncio.sleep(0)
-            self.sessions = discover_transcript_sessions(codex_home, options.include_subagents)
-            live_ids = {session.session_id for session in self.sessions if session.live}
-            self.unread_by_session = {
-                session_id: count
-                for session_id, count in self.unread_by_session.items()
-                if session_id in live_ids
-            }
-            for session in self.sessions:
-                if not session.live or session.session_id in self.session_sizes:
-                    continue
-                try:
-                    size = session.path.stat().st_size
-                except OSError:
-                    continue
-                self.session_offsets[session.session_id] = size
-                self.session_sizes[session.session_id] = size
-            if not selected_id:
-                preferred = next(
-                    (session for session in self.sessions if session.live and session.cwd == self.launch_cwd),
-                    None,
-                )
-                selected_id = preferred.session_id if preferred else ""
-            focus_list = not (self.is_narrow and self.screen.has_class("show-transcript"))
-            await self.populate_sessions(selected_id, focus_list=focus_list)
-
-        @staticmethod
-        def session_section(session: TranscriptSession) -> str:
-            if session.live:
-                return "LIVE"
-            if session.archived:
-                return "ARCHIVED"
-            return "HISTORY"
-
-        async def populate_sessions(self, selected_id: str = "", focus_list: bool = True) -> None:
-            query = self.query_one("#session-filter", Input).value.casefold().strip()
-            self.visible_sessions = [
-                session
-                for session in self.sessions
-                if not query
-                or query in session.session_id.casefold()
-                or query in session.cwd.casefold()
-                or query in session.title.casefold()
-                or (query == "live" and session.live is not None)
-            ]
-            section_order = {"LIVE": 0, "HISTORY": 1, "ARCHIVED": 2}
-            self.visible_sessions.sort(
-                key=lambda session: (section_order[self.session_section(session)], -session.updated_at)
-            )
-            view = self.query_one("#session-list", ListView)
-            await view.clear()
-            if not self.visible_sessions:
-                self.selected = None
-                self.unread_messages = 0
-                await view.append(SessionEmptyState())
-                self.query_one("#session-header", Static).update("NO MATCHES")
-                self.show_empty_transcript("◇  NO MATCHES", "Try another filter")
-                self.update_footer()
-                return
-            items: list[ListItem] = []
-            session_indexes: dict[str, int] = {}
-            previous_section = ""
-            for session in self.visible_sessions:
-                section = self.session_section(session)
-                if section != previous_section:
-                    items.append(SessionSection(section))
-                    previous_section = section
-                session_indexes[session.session_id] = len(items)
-                items.append(SessionItem(session, self.unread_by_session.get(session.session_id, 0)))
-            await view.extend(items)
-            selected_index = session_indexes.get(selected_id, 1)
-            view.index = selected_index
-            if focus_list:
-                view.focus()
-            selected_item = items[selected_index]
-            if isinstance(selected_item, SessionItem):
-                self.load_session(selected_item.session)
-
-        @staticmethod
-        def message_day_label(timestamp: float) -> str:
-            message_day = datetime.fromtimestamp(timestamp).astimezone().date()
-            today = datetime.now().astimezone().date()
-            if message_day == today:
-                return "TODAY"
-            if (today - message_day).days == 1:
-                return "YESTERDAY"
-            return message_day.strftime("%a · %b %d, %Y").replace(" 0", " ").upper()
-
-        def show_empty_transcript(self, title: str, hint: str) -> None:
-            log = self.query_one("#transcript", TranscriptLog)
-            log.clear()
-            log.display = False
-            empty = self.query_one("#transcript-empty", Static)
-            empty.update(Text.assemble((title, "bold #7aa2f7"), (f"\n{hint}", "#8992b3")))
-            empty.display = True
-
-        def show_transcript(self) -> None:
-            self.query_one("#transcript-empty", Static).display = False
-            self.query_one("#transcript", TranscriptLog).display = True
-
-        def render_message(self, message: TranscriptMessage) -> None:
-            log = self.query_one("#transcript", RichLog)
-            message_day = datetime.fromtimestamp(message.timestamp).astimezone().date()
-            if message_day != self.rendered_day:
-                self.rendered_day = message_day
-                day_label = self.message_day_label(message.timestamp)
-                rule_width = max(12, log.scrollable_content_region.width)
-                rule_prefix = f"── {day_label} "
-                date_rule = rule_prefix + "─" * max(0, rule_width - len(rule_prefix))
-                log.write(Text(date_rule, style="bold #7f849c"), scroll_end=self.follow)
-                log.write("", scroll_end=self.follow)
-            timestamp = datetime.fromtimestamp(message.timestamp).astimezone().strftime("%H:%M:%S")
-            if message.role == "user":
-                accent = "#bb9af7"
-                is_final = False
-                label = Text.assemble((timestamp, "#8992b3"), ("  YOU", f"bold {accent}"))
-            else:
-                is_final = message.phase == "final_answer"
-                accent = "#9ece6a" if is_final else "#7aa2f7"
-                phase = " · FINAL" if is_final else " · UPDATE" if message.phase == "commentary" else ""
-                label = Text.assemble(
-                    (timestamp, "#8992b3"),
-                    ("  CODEX", f"bold {accent}"),
-                    (phase, f"bold {accent}"),
-                )
-            body = TranscriptMarkdown(
-                message.text,
-                code_theme=code_theme,
-                inline_code_theme=code_theme,
-                style="#c0caf5",
-            )
-            panel = Panel(
-                Group(label, body),
-                box=message_box,
-                border_style=accent,
-                style="#c0caf5",
-                padding=(0, 1),
-            )
-            log.write(panel, scroll_end=self.follow)
-
-        def set_session_unread(self, session_id: str, unread: int) -> None:
-            if unread:
-                self.unread_by_session[session_id] = unread
-            else:
-                self.unread_by_session.pop(session_id, None)
-            for item in self.query(SessionItem):
-                if item.session.session_id == session_id:
-                    item.update_unread(unread)
-                    break
-
-        def update_session_header(self) -> None:
-            session = self.selected
-            if not session:
-                return
-            live = session.live
-            location = ""
-            if live and live.herdr_pane:
-                location = f"herdr:{live.herdr_pane}"
-            state = "LIVE" if live else "ARCHIVED" if session.archived else "HISTORY"
-            state_marker = "●" if live else "◆" if session.archived else "○"
-            state_label = f"{state_marker} {state}"
-            state_style = "bold #9ece6a" if live else "bold #bb9af7" if session.archived else "bold #7aa2f7"
-            display_id = (
-                f"{session.session_id[:8]}…{session.session_id[-4:]}"
-                if len(session.session_id) > 13
-                else session.session_id
-            )
-            sidebar_width = self.query_one("#sidebar").region.width
-            header_width = self.size.width if self.is_narrow else max(1, self.size.width - sidebar_width)
-            title_width = max(12, header_width - len(state_label) - 6)
-            elapsed = ""
-            if session.started_at:
-                elapsed_end = time.time() if live else session.updated_at
-                elapsed = f"{duration_text(max(0, elapsed_end - session.started_at))} elapsed"
-            details = header_details(
-                relative_cwd(session.cwd) if session.cwd else "",
-                [
-                    f"git:{session.git_branch}" if session.git_branch else "",
-                    session.model,
-                    f"{session.reasoning_effort} reasoning" if session.reasoning_effort else "",
-                    elapsed,
-                    location,
-                    display_id,
-                ],
-                max(12, header_width - 4),
-            )
-            header = Text.assemble(
-                (state_label, state_style),
-                ("  ", ""),
-                (compact_text(session.title, title_width), "bold #c0caf5"),
-                (f"\n{details}", "#8992b3"),
-            )
-            self.query_one("#session-header", Static).update(header)
-
-        def load_session(self, session: TranscriptSession) -> None:
-            self.selected = session
-            log = self.query_one("#transcript", RichLog)
-            log.clear()
-            self.rendered_day = None
-            messages, self.selected_offset = read_transcript(session.path)
-            try:
-                self.selected_size = session.path.stat().st_size
-            except OSError:
-                self.selected_size = self.selected_offset
-            self.session_offsets[session.session_id] = self.selected_offset
-            self.session_sizes[session.session_id] = self.selected_size
-            self.update_session_header()
-            if not messages:
-                self.show_empty_transcript("◇  NO MESSAGES YET", "Waiting for user or Codex activity")
-                return
-            self.show_transcript()
-            for message in messages:
-                self.render_message(message)
-            if self.follow:
-                log.scroll_end(animate=False)
-
-        def poll_selected(self) -> None:
-            session = self.selected
-            if not session:
-                return
-            for candidate in self.sessions:
-                if not candidate.live or candidate.session_id == session.session_id:
-                    continue
-                try:
-                    candidate_size = candidate.path.stat().st_size
-                except OSError:
-                    continue
-                candidate_id = candidate.session_id
-                previous_size = self.session_sizes.get(candidate_id)
-                if previous_size is None:
-                    self.session_offsets[candidate_id] = candidate_size
-                    self.session_sizes[candidate_id] = candidate_size
-                    continue
-                if candidate_size == previous_size:
-                    continue
-                candidate_offset = self.session_offsets.get(candidate_id, previous_size)
-                if candidate_size < previous_size:
-                    self.session_offsets[candidate_id] = candidate_size
-                    self.session_sizes[candidate_id] = candidate_size
-                    self.set_session_unread(candidate_id, 0)
-                    continue
-                messages, new_offset = read_transcript(candidate.path, candidate_offset)
-                self.session_offsets[candidate_id] = new_offset
-                self.session_sizes[candidate_id] = candidate_size
-                if messages:
-                    self.set_session_unread(
-                        candidate_id,
-                        self.unread_by_session.get(candidate_id, 0) + len(messages),
-                    )
-            if session.live:
-                self.update_session_header()
-            try:
-                size = session.path.stat().st_size
-            except OSError:
-                return
-            if size == self.selected_size:
-                return
-            if size < self.selected_offset:
-                self.load_session(session)
-                return
-            messages, new_offset = read_transcript(session.path, self.selected_offset)
-            self.selected_offset = new_offset
-            self.selected_size = size
-            self.session_offsets[session.session_id] = new_offset
-            self.session_sizes[session.session_id] = size
-            if messages:
-                self.show_transcript()
-                if not self.follow:
-                    self.unread_messages += len(messages)
-                    self.set_session_unread(
-                        session.session_id,
-                        self.unread_by_session.get(session.session_id, 0) + len(messages),
-                    )
-                    self.update_footer()
-            for message in messages:
-                self.render_message(message)
-
-        def on_list_view_highlighted(self, event: ListView.Highlighted) -> None:
-            if isinstance(event.item, SessionItem):
-                self.unread_messages = 0
-                self.set_session_unread(event.item.session.session_id, 0)
-                if event.item.session is not self.selected:  # A new list has loaded it already.
-                    self.load_session(event.item.session)
-                self.update_footer()
-
-        def on_list_view_selected(self, event: ListView.Selected) -> None:
-            if isinstance(event.item, SessionItem):
-                self.unread_messages = 0
-                self.set_session_unread(event.item.session.session_id, 0)
-                self.load_session(event.item.session)
-                if self.is_narrow:
-                    self.screen.add_class("show-transcript")
-                    self.query_one("#transcript", TranscriptLog).focus()
-                    self.update_footer()
-                    # The transcript was hidden (zero width) while it loaded; wrap it again
-                    # once the narrow layout shows it.
-                    self.call_after_refresh(self.reflow_transcript)
-
-        async def on_input_changed(self, event: Input.Changed) -> None:
-            if event.input.id == "session-filter":
-                await self.populate_sessions(self.selected.session_id if self.selected else "", focus_list=False)
-
-        def on_input_submitted(self, event: Input.Submitted) -> None:
-            if event.input.id == "session-filter":
-                self.query_one("#session-list", ListView).focus()
-
-        def action_focus_filter(self) -> None:
-            self.action_show_sessions()
-            self.query_one("#session-filter", Input).focus()
-
-        def set_follow(self, enabled: bool) -> None:
-            self.follow = enabled
-            self.screen.set_class(not enabled, "follow-paused")
-            if enabled:
-                self.unread_messages = 0
-                if self.selected:
-                    self.set_session_unread(self.selected.session_id, 0)
-            log = self.query_one("#transcript", RichLog)
-            log.auto_scroll = self.follow
-            if self.follow:
-                log.scroll_end(animate=False)
-            self.update_footer()
-
-        def action_toggle_follow(self) -> None:
-            self.set_follow(not self.follow)
-            self.notify(f"Follow {'on' if self.follow else 'off'}")
-
-        def action_show_sessions(self) -> None:
-            if self.is_narrow:
-                self.screen.remove_class("show-transcript")
-            self.query_one("#session-list", ListView).focus()
-            self.update_footer()
-
-        async def action_refresh_sessions(self) -> None:
-            await self.reload_sessions()
-            self.notify(f"Refreshed {len(self.sessions)} sessions")
-
-        def action_goto_pane(self) -> None:
-            live = self.selected.live if self.selected else None
-            if not live or not live.herdr_pane:
-                self.notify("This session has no live Herdr pane", severity="warning")
-                return
-            herdr = shutil.which("herdr")
-            if not herdr:
-                self.notify("herdr is unavailable", severity="error")
-                return
-            try:
-                completed = subprocess.run(
-                    [herdr, "agent", "focus", live.herdr_pane],
-                    capture_output=True,
-                    text=True,
-                    timeout=5,
-                    check=False,
-                    env={**os.environ, "HERDR_SOCKET_PATH": live.herdr_socket},
-                )
-            except (OSError, subprocess.TimeoutExpired) as error:
-                self.notify(str(error), severity="error")
-                return
-            if completed.returncode:
-                self.notify(completed.stderr.strip() or "Could not focus pane", severity="error")
-
-    return CodexTranscriptApp()
-
-
-def textual_python() -> Optional[str]:
-    """Another Python on PATH that has Textual: after an update, `python3` is a new version without it."""
-    found = {path.name: path for folder in reversed(os.get_exec_path()) for path in Path(folder).glob("python3.*")
-             if re.fullmatch(r"python3\.\d+", path.name)}
-    for name in sorted(found, key=lambda name: int(name.split(".")[1]), reverse=True):
-        try:
-            check = subprocess.run([found[name], "-c", "from textual.widgets import RichLog"], capture_output=True, timeout=20)
-        except (OSError, subprocess.TimeoutExpired):
-            continue
-        if check.returncode == 0:
-            return str(found[name])
-    return None
-
-
-def run_tui(options: ReportOptions) -> int:
-    try:
-        app = build_tui_app(options)
-    except RuntimeError as error:
-        if python := textual_python():
-            os.execv(python, [python, *sys.argv])
-        print(f"Error: {error}", file=sys.stderr)
-        return 1
-    app.run()
-    return 0
-
-
 def watch(options: ReportOptions) -> int:
     arguments = "".join(f" {shlex.quote(argument)}" for argument in options.display_args)
     last_size: Optional[os.terminal_size] = None
@@ -2533,7 +1557,7 @@ def show_terminal(pid: int, cwd: str) -> None:
 def jump_to_session(session_id: str) -> int:
     """Focus a live multiplexer pane for SESSION_ID, or resume it in Ghostty."""
     codex_home = Path(os.environ.get("CODEX_HOME", str(Path.home() / ".codex")))
-    sessions = discover_transcript_sessions(codex_home, include_subagents=True)
+    sessions = discover_transcript_sessions(codex_home)
     session = next((candidate for candidate in sessions if candidate.session_id == session_id), None)
     if not session:
         fail_resume(f"session not found: {session_id}")
@@ -2680,8 +1704,6 @@ def main(argv: list[str]) -> int:
     options = parse_report_options(argv)
     if options.stream_json:
         return stream_snapshots(options)
-    if options.tui:
-        return run_tui(options)
     if options.watch:
         return watch(options)
     return report(options, sys.stdout, sys.stderr, sys.stdout.isatty(), cache=ReportCache.persistent())

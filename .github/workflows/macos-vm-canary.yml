@@ -27,11 +27,7 @@ jobs:
           test "$(cat /etc/ci-runner-vm)" = runner-platform-macos-v1
           swift --version
       - name: Install test dependencies
-        run: |
-          brew install yq fzf atuin gitleaks starship tmux
-          python3 -m venv "$RUNNER_TEMP/venv"
-          "$RUNNER_TEMP/venv/bin/pip" install rich==14.3.3 textual==8.0.1
-          echo "$RUNNER_TEMP/venv/bin" >>"$GITHUB_PATH"
+        run: brew install yq fzf atuin gitleaks starship tmux
       - name: Run full repository suite
         env:
           NO_COLOR: "1"

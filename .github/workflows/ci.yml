@@ -64,12 +64,12 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
-      # The Python packages are fetched while apt works. "wait" fails the step
-      # when they could not be, and a failing apt command does so right away.
+      # Ruff is fetched while apt works. "wait" fails the step when it could
+      # not be, and a failing apt command does so right away.
       - name: Install test dependencies
         run: |
           { python3 -m venv "$RUNNER_TEMP/venv" &&
-            "$RUNNER_TEMP/venv/bin/pip" install rich==14.3.3 textual==8.0.1 "ruff==$RUFF_VERSION"; } &
+            "$RUNNER_TEMP/venv/bin/pip" install "ruff==$RUFF_VERSION"; } &
           if [[ "$RUNNER_ENVIRONMENT" == github-hosted ]]; then
             sudo apt-get update
             sudo apt-get install -y zsh tmux
@@ -147,11 +147,6 @@ jobs:
       - name: Install Homebrew test dependencies
         if: runner.environment == 'github-hosted'
         run: brew install yq fzf atuin gitleaks starship tmux
-      - name: Install the Python tools
-        run: |
-          python3 -m venv "$RUNNER_TEMP/venv"
-          "$RUNNER_TEMP/venv/bin/pip" install rich==14.3.3 textual==8.0.1
-          echo "$RUNNER_TEMP/venv/bin" >>"$GITHUB_PATH"
       # The fzf, Atuin, gitleaks, Starship and tmux tests skip without their
       # tool. On the Studio they are installed once by hand.
       - name: Check the test tools are installed
