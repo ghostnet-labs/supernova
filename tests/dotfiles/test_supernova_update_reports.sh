@@ -144,4 +144,28 @@ run_update 0
 assert_contains "$output" 'which was undone here'
 assert_equals "$(version "$machine")" "$undone_at"
 
+# A result also says what the machine has: its system, its room, and each tested tool
+# with its version. Homebrew's record of an app that updates itself is too old.
+printf '%s\n' '#!/bin/sh' "printf '%s' '{\"formulae\": [{\"name\": \"fzf\", \"linked_keg\": \"0.77.0\"}, {\"name\": \"own\", \"linked_keg\": \"1.0\"}],
+  \"casks\": [{\"token\": \"app\", \"installed\": \"1.0,5\", \"artifacts\": [{\"uninstall\": []}, {\"app\": [\"An App.app\"]}]}, {\"token\": \"font\", \"installed\": \"3.0\", \"artifacts\": [{\"font\": []}]}]}'" >"$HOME/.local/bin/brew"
+printf '%s\n' '#!/bin/sh' '[ "$2" = "/Applications/An App.app/Contents/Info" ] && echo 1.2' >"$HOME/.local/bin/defaults"
+chmod +x "$HOME/.local/bin/brew" "$HOME/.local/bin/defaults"
+release "$origin" -
+git -C "$origin" tag -a -m $'supernova v2.0.0\n\nformula fzf 0.76.0\nformula gone 1.0\ncask app 1.1\ncask font 3.0' v2.0.0
+git -C "$machine" config supernova.reportRemote "$tmp/reports"
+run_update 0
+assert_equals "$(git -C "$tmp/reports" log -1 --format=%s machines/test-mac)" "$(cat "$machine/.local/update/last")"
+facts="$(git -C "$tmp/reports" log -1 --format=%b machines/test-mac)"
+assert_contains "$facts" $'tool\tfzf\t0.77.0\ntool\tapp\t1.2\ntool\tfont\t3.0'
+assert_equals "$(grep -c '^tool' <<<"$facts")" 3
+[[ "$facts" =~ ^os$'\t'[^$'\n']+$'\n'disk$'\t'[0-9]+$'\t'[0-9]+$'\n' ]] || fail_test "no system or room in: $facts"
+# What can't be read is left out, and the update still counts.
+printf '#!/bin/sh\nexit 1\n' | tee "$HOME/.local/bin/brew" "$HOME/.local/bin/df" >"$HOME/.local/bin/sw_vers"
+chmod +x "$HOME/.local/bin/df" "$HOME/.local/bin/sw_vers"
+run_update 0
+facts="$(git -C "$tmp/reports" log -1 --format=%b machines/test-mac)"
+[[ "$macos" == false ]] || assert_equals "$facts" ''
+assert_not_contains "$facts" tool
+assert_not_contains "$facts" disk
+
 printf 'PASS: Update reports, schedule and tools\n'
