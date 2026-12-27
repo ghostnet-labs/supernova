@@ -93,9 +93,14 @@ final class RepositoryCache: @unchecked Sendable {
         }.sorted()
     }
 
-    /// Reports changes since the scan began, so none is missed while the watch starts.
+    /// Reports changes since the scan began, so none is missed while the watch starts, and
+    /// those that the watch before it still held back.
     private func watch(_ folders: [String]) {
-        if let stream { FSEventStreamStop(stream); FSEventStreamInvalidate(stream); FSEventStreamRelease(stream) }
+        var since = scanStart
+        if let stream {
+            since = min(since, FSEventStreamGetLatestEventId(stream))
+            FSEventStreamStop(stream); FSEventStreamInvalidate(stream); FSEventStreamRelease(stream)
+        }
         watched = folders
         // The stream holds the cache until it's released, so a late event never finds it gone.
         var context = FSEventStreamContext(version: 0, info: Unmanaged.passRetained(self).toOpaque(), retain: nil,
@@ -111,7 +116,7 @@ final class RepositoryCache: @unchecked Sendable {
                 if cache.changed(lost ? "/" : path.hasSuffix("/") && path != "/" ? String(path.dropLast()) : path) { shown = true }
             }
             if shown { cache.onChange?() }
-        }, &context, folders as CFArray, scanStart, 1,
+        }, &context, folders as CFArray, since, 1,
            FSEventStreamCreateFlags(kFSEventStreamCreateFlagUseCFTypes | kFSEventStreamCreateFlagWatchRoot))
         guard let stream else { return }
         FSEventStreamSetDispatchQueue(stream, queue)
