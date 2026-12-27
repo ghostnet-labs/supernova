@@ -26,7 +26,14 @@ from typing import Optional, TextIO
 
 # Shared with the native app; resolve symlinked PATH launchers back to this checkout.
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "apps/agent-workspace"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 from session_stream import JsonlCache, claude_summary, consume_claude, file_metadata, run_stream  # noqa: E402
+
+
+def look():
+    # Only when something prints: Agent Workspace sends this file to other computers without it.
+    import status_output
+    return status_output
 
 
 SUBAGENT_ACTIVE_SECONDS = 300
@@ -494,7 +501,7 @@ def collect_rows(home: Path, live_only: bool, include_subagents: bool, limit: Op
 
 
 def render_table(rows: list[dict[str, object]], stream: TextIO) -> None:
-    print(f"{'STATUS':<8} {'ELAPSED':>8}  {'PROJECT':<22} {'SESSION':<36}  REQUEST", file=stream)
+    print(look().heading(f"{'STATUS':<8} {'ELAPSED':>8}  {'PROJECT':<22} {'SESSION':<36}  REQUEST", stream), file=stream)
     width = shutil.get_terminal_size((120, 20)).columns
     for row in rows:
         project = Path(str(row["cwd"])).name or str(row["cwd"])
@@ -503,7 +510,7 @@ def render_table(rows: list[dict[str, object]], stream: TextIO) -> None:
 
 
 def fail(message: str) -> None:
-    print(f"claude-sessions: {message}", file=sys.stderr)
+    look().fail("claude-sessions", message)
     raise SystemExit(1)
 
 
@@ -596,7 +603,9 @@ def jump_to_session(session_id: str) -> int:
 
 
 def main(argv: list[str]) -> int:
-    options = build_parser().parse_args(argv)
+    parser = build_parser()
+    parser.error = lambda message: look().usage_error("claude-sessions", message)
+    options = parser.parse_args(argv)
     if options.jump:
         if len(argv) > 2:
             fail("--jump is a standalone action and cannot be combined with report options")
@@ -624,16 +633,14 @@ def main(argv: list[str]) -> int:
                     "active_subagents": [row for row in children if row["liveness"] == "OPEN"], "subagents": children}
         return run_stream("claude", options.interval, snapshot)
     if not (home / "projects").is_dir():
-        print(f"Error: Claude Code projects directory not found at {home / 'projects'}", file=sys.stderr)
-        return 1
+        fail(f"Claude Code projects directory not found at {home / 'projects'}")
     rows = collect_rows(home, options.live, options.all, options.limit, CommandCache.persistent("claude-command", home))
     if options.json:
         json.dump(rows, sys.stdout, indent=2)
         print()
         return 0
     if not rows:
-        print("No Claude Code sessions found.", file=sys.stderr)
-        return 1
+        fail(f"no sessions found in {home / 'projects'}")
     render_table(rows, sys.stdout)
     return 0
 

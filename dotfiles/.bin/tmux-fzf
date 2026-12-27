@@ -20,6 +20,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+import status_output as look  # noqa: E402
+
 
 COMMAND_TIMEOUT = 5
 DEFAULT_PROJECT_ROOT = Path.home() / "dev"
@@ -92,7 +95,7 @@ class ProjectRecord:
 
 
 def help_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
+    parser = look.Parser(
         prog="tmux-fzf",
         usage="tmux-fzf [navigate|projects] [--list]",
         description="Switch or attach to live tmux panes, or open Git projects through an fzf interface.",
@@ -851,5 +854,5 @@ if __name__ == "__main__":
     try:
         raise SystemExit(main(sys.argv[1:]))
     except TmuxFzfError as error:
-        print(f"tmux-fzf: {error}", file=sys.stderr)
+        look.fail("tmux-fzf", error)
         raise SystemExit(1)

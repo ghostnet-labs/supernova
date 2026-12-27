@@ -75,7 +75,10 @@ Reference detail behind [AGENTS.md](../AGENTS.md): what each directory holds, ho
 - `.zshrc` loads `.aliases`, every `dotfiles/functions/*.zsh`, and the job's aliases and functions through `_setup_source`, which keeps a compiled `.zwc` copy beside each file (gitignored) and recompiles it when stale; this cut helper loading from about 11 ms to under 1 ms
 
 ## Status output
-- Keep test, health, and repair output on the shared one-row status renderer. In a terminal, a cyan Braille spinner settles to green `✓` (pass), cyan `•` (information, including healthy no-ops), yellow `!` (warning: working but degraded), or red `✗` (failure). Color only those markers, honor `NO_COLOR` and `TERM=dumb`, and keep redirected output plain. `→` marks actions, `──` marks sections, and summaries have one blank line above them
+- `setup/status_output.sh` has the look of everything that prints, for Bash and zsh; `dotfiles/lib/status_output.py` has it for Python. One line for each result: a marker, two spaces, and the text. `✓` green is done, `•` dim is information or nothing to do, `!` gold works but needs a look, `✗` red failed, and `→` pink is what happens next or a question. `✦` is a title and `──` a section. More about a line goes under it, indented by three spaces
+- An error is `✗  NAME: what is wrong` on stderr. A wrong call adds `   Run 'NAME --help' for usage.` and exits with 2 (`setup_status_usage_error`)
+- Long work shows one line with a pink Braille spinner and the command's latest output, which settles into its result. Only the markers, titles and section dashes have color, from the four mid-tones there, so they can be read on light and dark
+- In a terminal, the last line sums up in words: `Everything works here`, `1 failure, 2 manual follow-ups`. Redirected output stays plain, without control characters, and keeps `[SUMMARY]` with every number, because Setup Doctor, `supernova-update` and the release scripts read it. So do `NO_COLOR` (no colors) and `TERM=dumb` (plain)
 
 ## The `main` ruleset
 - With the ruleset applied, `main` takes changes only through rebase-merged PRs whose checks pass. A repository admin applies it once: `gh api --method POST repos/ghostnet-labs/supernova/rulesets --input .github/rulesets/main.json`. Apply it only after the `pull_request_target` workflow is on `main`, or the required check never reports.

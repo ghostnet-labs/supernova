@@ -60,7 +60,7 @@ def main() -> int:
     try:
         restore()
     except (OSError, ValueError, json.JSONDecodeError) as error:
-        print(f"error: {error}", file=sys.stderr)
+        print(f"✗  {error}", file=sys.stderr)
         return 1
     return 0
 

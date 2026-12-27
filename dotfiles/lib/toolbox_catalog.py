@@ -503,5 +503,7 @@ if __name__ == "__main__":
         sys.exit(main())
     except (CatalogError, OSError, sqlite3.Error, EOFError) as error:
         message = str(error) if isinstance(error, CatalogError) else "Local catalog operation failed; no command was executed."
-        print(f"toolbox catalog: {message}", file=sys.stderr)
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import status_output
+        status_output.fail("toolbox catalog", message)
         sys.exit(1)

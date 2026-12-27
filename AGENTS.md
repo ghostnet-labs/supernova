@@ -68,7 +68,7 @@ Dotfiles and system setup repo. Manages shell/editor configs, install automation
 - Treat an explicit `--personal` or `--job NAME` repair scope as desired state even when the health check passes; reuse a saved job for `--work` only when saved work mode is enabled
 - Background repair tasks run through `run_spinner()`; privileged ones refresh sudo in the foreground through `run_sudo_spinner()`. The repair lock and signal cleanup must cover spinner children and temporary output
 - Dependencies must be installed and verified before setup links any files. Dotfiles are symlinked, not copied
-- Keep test, health, and repair output on the shared one-row status renderer (markers and colors in the repository map)
+- Everything that prints uses `setup/status_output.sh`: setup, app commands, and shell functions; Python tools use `dotfiles/lib/status_output.py`. Don't print your own `error:`, `[TAG]`, emoji, or colors (markers and wording in the repository map)
 - `setup.sh --test` runs all checks before summarizing failures, with empty stdin, time limits, and several checks in parallel. A test keeps everything it writes in its own `mktemp` directory, never uses a fixed path, process name, or socket, and stubs `launchctl`, `pkill`, and `open`. Swift window tests must never show a window or take focus
 - `setup.sh --check` mirrors the full managed install state; when setup starts managing something new, check it there too
 - Keep general commands in `dotfiles/.bin`, machine-local ones in `~/.local/bin`, and job-specific ones in `$WORK_DIR/bin-$JOB`
