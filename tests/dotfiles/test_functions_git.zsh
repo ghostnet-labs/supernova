@@ -30,6 +30,11 @@ expected_display_path() {
   fi
 }
 
+# More calls than run at once, the first of which is the last to finish.
+_late_first() { (( $1 > 1 )) || sleep 0.2; print -rn -- "$1 " }
+parallel_output="$(for number in {1..20}; do _next_in_parallel _late_first $number 20; print -rn -- "$REPLY"; done)"
+assert_equals "$parallel_output" "$(print -rn -- {1..20}) "
+
 groot_repo="$tmp_root/groot-repo"
 mkdir -p "$groot_repo/nested/deep"
 command git init -q "$groot_repo" || fail_test "could not create groot repository fixture"
@@ -368,6 +373,18 @@ repos_linked_row="$(print -r -- "$repos_output" | command awk -v path="$repos_li
 assert_contains "$repos_linked_row" "dirty"
 assert_contains "$repos_linked_row" "U1"
 assert_contains "$repos_linked_row" "no-branch"
+
+# Fetches at the same time never ask for a password or a key.
+print -rl -- '#!/bin/sh' 'echo "$GIT_TERMINAL_PROMPT $*" >>"$0.log"' 'echo "no key" >&2' 'exit 1' >"$tmp_root/ssh"
+chmod +x "$tmp_root/ssh"
+command git -C "$repos_repo" config core.sshCommand "$tmp_root/ssh"
+command git -C "$repos_repo" remote set-url origin ssh://host.invalid/project
+repos_status=0
+repos_failed_output="$(repos "$repos_root" 2>&1)" || repos_status=$?
+[[ "$repos_status" == 1 ]] || fail_test "repos failed fetch returned $repos_status"
+assert_contains "$repos_failed_output" "repos: could not fetch origin for $repos_repo: no key"
+[[ "$(print -r -- "$repos_failed_output" | command grep -c " unavailable ")" == 2 ]] || fail_test "repos did not mark both worktrees"
+assert_contains "$(<"$tmp_root/ssh.log")" "0 -o BatchMode=yes"
 
 repos_status=0
 repos_error="$(repos "$tmp_root/missing-repos-root" 2>&1)" || repos_status=$?

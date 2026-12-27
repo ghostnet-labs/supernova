@@ -2,6 +2,94 @@
 # Git: groot, changes, branches, worktrees, repos, and stashes.
 # .zshrc sources every file in dotfiles/functions/.
 
+# Set REPLY to what "$1 $2" prints. Call it with $2 counting from 1 to $3: the
+# calls run eight at a time, ahead of their turn, but come back in that order.
+_next_in_parallel() {
+  emulate -L zsh
+  # Ctrl+C reaches only the processes in the shell's own group.
+  setopt no_monitor
+  zmodload zsh/system
+  typeset -ga _parallel_fds
+  typeset -gi _parallel_started
+  local fd part
+  if (( $2 == 1 )); then
+    # A run that Ctrl+C stopped leaves some open.
+    for fd in $_parallel_fds; do exec {fd}<&-; done
+    _parallel_fds=() _parallel_started=0
+  fi
+  while (( _parallel_started < $3 && $#_parallel_fds < 8 )); do
+    (( ++_parallel_started ))
+    # Zsh starts these with Ctrl+C ignored.
+    exec {fd}< <(trap - INT; "$1" $_parallel_started)
+    _parallel_fds+=($fd)
+  done
+  fd=$_parallel_fds[1] REPLY=''
+  while sysread -i $fd part; do REPLY+="$part"; done
+  exec {fd}<&-
+  shift _parallel_fds
+}
+
+# Run Git in the repository at $1 without ever asking for a password or a key,
+# because several run at the same time.
+_git_unattended() {
+  local ssh="${GIT_SSH_COMMAND:-$(command git -C "$1" config core.sshCommand)}"
+  GIT_TERMINAL_PROMPT=0 GIT_ASKPASS='' GIT_SSH_COMMAND="${ssh:-${GIT_SSH:-ssh}} -o BatchMode=yes" \
+    command git -C "$@"
+}
+
+# Print the state and the counted changes of the worktree at $1, with a NUL after
+# each. $2 and $3 say whether Git lists it as prunable and as locked.
+_worktree_state() {
+  local snapshot entry xy state="clean" changes=""
+  local -i modified=0 staged=0 untracked=0 conflicts=0 skip_source=0
+
+  if [[ "$2" == true ]]; then
+    state="prunable"
+  elif [[ ! -d "$1" ]]; then
+    state="missing"
+  elif ! snapshot="$(command git -C "$1" status --porcelain=v1 -z --untracked-files=all 2>/dev/null)"; then
+    state="unavailable"
+  else
+    for entry in "${(@0)snapshot}"; do
+      if (( skip_source )); then
+        skip_source=0
+        continue
+      fi
+      xy="${entry[1,2]}"
+      case "$xy" in
+        '') continue ;;
+        '??') (( ++untracked )); continue ;;
+        DD|AU|UD|UA|DU|AA|UU) (( ++conflicts )) ;;
+      esac
+      (( ++modified ))
+      [[ "$xy" == ' '* ]] || (( ++staged ))
+      [[ "$xy" != *[RC]* ]] || skip_source=1
+    done
+    (( ! modified && ! untracked )) || state="dirty"
+    (( ! conflicts )) || state="conflict"
+    (( modified )) && changes+="M$modified "
+    (( staged )) && changes+="S$staged "
+    (( untracked )) && changes+="U$untracked "
+    (( conflicts )) && changes+="C$conflicts "
+  fi
+  [[ "$3" != true ]] || state+="+locked"
+  print -rn -- "$state"$'\0'"${${changes% }:--}"$'\0'
+}
+
+# Print how commit $3 compares with origin's branch $2 in the repository at $1.
+_origin_relation() {
+  local ref="refs/remotes/origin/$2" behind ahead relation=""
+  if read -r behind ahead < <(command git -C "$1" rev-list --left-right --count "$ref...$3" 2>/dev/null); then
+    (( ahead )) && relation="ahead:$ahead"
+    (( behind )) && relation+="${relation:+/}behind:$behind"
+    print -rn -- "${relation:-synced}"
+  elif command git -C "$1" show-ref --verify --quiet "$ref"; then
+    print -rn -- "unknown"
+  else
+    print -rn -- "no-branch"
+  fi
+}
+
 # toolbox: git navigation | Jump to the root of the current Git worktree.
 # toolbox-example: groot
 groot() {
@@ -315,12 +403,11 @@ branches() {
     done < <(command git for-each-ref --merged="$main_ref" --format='%(refname:short)' refs/heads 2>/dev/null)
   fi
 
-  local branch head upstream_ref age state main_relation origin origin_ref divergence
-  local behind ahead display_worktree
+  local branch head upstream_ref age track state main_relation origin display_worktree
   local -i row_index=0 state_width=5 main_width=4 origin_width=6 age_width=3 branch_width=6
   local -a branch_names ages states main_relations origins worktree_paths
 
-  while IFS=$'\x1f' read -r branch head upstream_ref age; do
+  while IFS=$'\x1f' read -r branch head upstream_ref age track; do
     [[ -n "$branch" ]] || continue
     (( row_index++ ))
 
@@ -349,35 +436,12 @@ branches() {
     elif [[ "$origin_state" == "fetch-failed" ]]; then
       origin="unavailable"
     else
-      origin_ref=""
       if [[ "$upstream_ref" == refs/remotes/origin/* ]]; then
-        if command git show-ref --verify --quiet "$upstream_ref"; then
-          origin_ref="$upstream_ref"
-        else
-          origin="gone"
-        fi
-      elif command git show-ref --verify --quiet "refs/remotes/origin/$branch"; then
-        origin_ref="refs/remotes/origin/$branch"
+        # Such as "ahead 1, behind 2" or "gone", or nothing.
+        origin="${${track/, //}// /:}"
+        origin="${origin:-synced}"
       else
-        origin="no-branch"
-      fi
-
-      if [[ -n "$origin_ref" ]]; then
-        divergence="$(command git rev-list --left-right --count "$origin_ref...$head" 2>/dev/null)"
-        if [[ -z "$divergence" ]]; then
-          origin="unknown"
-        else
-          read -r behind ahead <<<"$divergence"
-          if (( ahead && behind )); then
-            origin="ahead:$ahead/behind:$behind"
-          elif (( ahead )); then
-            origin="ahead:$ahead"
-          elif (( behind )); then
-            origin="behind:$behind"
-          else
-            origin="synced"
-          fi
-        fi
+        origin="$(_origin_relation . "$branch" "$head")"
       fi
     fi
 
@@ -397,7 +461,7 @@ branches() {
     (( ${#age} > age_width )) && age_width=${#age}
     (( ${#branch} > branch_width )) && branch_width=${#branch}
   done < <(
-    command git for-each-ref --sort=-committerdate --format='%(refname:short)%1f%(objectname)%1f%(upstream)%1f%(committerdate:relative)' refs/heads
+    command git for-each-ref --sort=-committerdate --format='%(refname:short)%1f%(objectname)%1f%(upstream)%1f%(committerdate:relative)%1f%(upstream:track,nobracket)' refs/heads
   )
 
   if (( row_index == 0 )); then
@@ -442,6 +506,32 @@ Examples:
   worktrees --cached --prune
   cd ~/dev/project && worktrees
 EOF
+}
+
+# Print the fields of row $1 of worktrees, whose variables it uses.
+_worktrees_row() {
+  local head="${heads[$1]}" branch="${branches[$1]}"
+  _worktree_state "${paths[$1]}" "${prunable_flags[$1]}" "${locked_flags[$1]}"
+
+  if [[ -z "$branch" ]]; then
+    print -rn -- "detached"
+  elif [[ "$origin_state" == "no-origin" ]]; then
+    print -rn -- "no-origin"
+  elif [[ "$origin_state" == "fetch-failed" ]]; then
+    print -rn -- "unavailable"
+  else
+    _origin_relation . "$branch" "$head"
+  fi
+
+  if [[ "$origin_state" == "fetch-failed" ]]; then
+    print -rn -- $'\0'"unavailable"
+  elif [[ "$main_exists" == false ]]; then
+    print -rn -- $'\0'"no-ref"
+  elif command git merge-base --is-ancestor "$head" origin/main; then
+    print -rn -- $'\0'"merged"
+  else
+    print -rn -- $'\0'"unique"
+  fi
 }
 
 # toolbox: git | Inspect registered Git worktrees.
@@ -521,14 +611,11 @@ worktrees() {
   fi
   print
 
-  local field worktree_path head branch state changes origin main_relation
-  local divergence origin_ref stash_count
-  local status_entry x y xy
-  local modified staged untracked conflicts behind ahead skip_source
+  local field head branch state changes origin main_relation stash_count main_exists=false
   local -i worktree_index=0
   local -i state_width=5 changes_width=7 origin_width=6 main_width=4 branch_width=6
   local -a paths heads branches prunable_flags locked_flags
-  local -a states change_sets origins main_relations display_branches display_paths
+  local -a states change_sets origins main_relations display_branches display_paths fields
 
   while IFS= read -r -d $'\0' field; do
     case "$field" in
@@ -559,101 +646,13 @@ worktrees() {
   print -r -- "Stashes: $stash_count (shared by repository)"
   print
 
+  command git show-ref --verify --quiet refs/remotes/origin/main && main_exists=true
   for (( worktree_index = 1; worktree_index <= ${#paths}; worktree_index++ )); do
-    worktree_path="${paths[$worktree_index]}"
     head="${heads[$worktree_index]}"
-    branch="${branches[$worktree_index]}"
-    [[ -n "$branch" ]] || branch="@${head[1,12]}"
-    modified=0
-    staged=0
-    untracked=0
-    conflicts=0
-    skip_source=false
-
-    if [[ "${prunable_flags[$worktree_index]}" == true ]]; then
-      state="prunable"
-      changes="-"
-    elif [[ ! -d "$worktree_path" ]]; then
-      state="missing"
-      changes="-"
-    elif ! command git -C "$worktree_path" status --porcelain=v1 -z --untracked-files=all >/dev/null 2>&1; then
-      state="unavailable"
-      changes="-"
-    else
-      while IFS= read -r -d $'\0' status_entry; do
-        if [[ "$skip_source" == true ]]; then
-          skip_source=false
-          continue
-        fi
-        xy="${status_entry[1,2]}"
-        x="${xy[1]}"
-        y="${xy[2]}"
-        if [[ "$xy" == "??" ]]; then
-          (( untracked++ ))
-          continue
-        fi
-
-        (( modified++ ))
-        [[ "$x" != " " ]] && (( staged++ ))
-        [[ "$xy" == (DD|AU|UD|UA|DU|AA|UU) ]] && (( conflicts++ ))
-        [[ "$x" == (R|C) || "$y" == (R|C) ]] && skip_source=true
-      done < <(command git -C "$worktree_path" status --porcelain=v1 -z --untracked-files=all 2>/dev/null)
-
-      if (( conflicts )); then
-        state="conflict"
-      elif (( modified || untracked )); then
-        state="dirty"
-      else
-        state="clean"
-      fi
-      changes=""
-      (( modified )) && changes+="M$modified "
-      (( staged )) && changes+="S$staged "
-      (( untracked )) && changes+="U$untracked "
-      (( conflicts )) && changes+="C$conflicts "
-      changes="${changes% }"
-      [[ -n "$changes" ]] || changes="-"
-    fi
-    [[ "${locked_flags[$worktree_index]}" == true ]] && state+="+locked"
-
-    if [[ "$branch" == @* ]]; then
-      origin="detached"
-    elif [[ "$origin_state" == "no-origin" ]]; then
-      origin="no-origin"
-    elif [[ "$origin_state" == "fetch-failed" ]]; then
-      origin="unavailable"
-    else
-      origin_ref="refs/remotes/origin/$branch"
-      if ! command git show-ref --verify --quiet "$origin_ref"; then
-        origin="no-branch"
-      else
-        divergence="$(command git rev-list --left-right --count "$origin_ref...$head" 2>/dev/null)"
-        if [[ -z "$divergence" ]]; then
-          origin="unknown"
-        else
-          read -r behind ahead <<<"$divergence"
-          if (( ahead && behind )); then
-            origin="ahead:$ahead/behind:$behind"
-          elif (( ahead )); then
-            origin="ahead:$ahead"
-          elif (( behind )); then
-            origin="behind:$behind"
-          else
-            origin="synced"
-          fi
-        fi
-      fi
-    fi
-
-    if [[ "$origin_state" == "fetch-failed" ]]; then
-      main_relation="unavailable"
-    elif ! command git show-ref --verify --quiet refs/remotes/origin/main; then
-      main_relation="no-ref"
-    elif command git merge-base --is-ancestor "$head" origin/main; then
-      main_relation="merged"
-    else
-      main_relation="unique"
-    fi
+    branch="${branches[$worktree_index]:-@${head[1,12]}}"
+    _next_in_parallel _worktrees_row $worktree_index ${#paths}
+    fields=("${(@0)REPLY}")
+    state="${fields[1]}" changes="${fields[2]}" origin="${fields[3]}" main_relation="${fields[4]}"
 
     states[$worktree_index]="$state"
     change_sets[$worktree_index]="$changes"
@@ -694,7 +693,9 @@ Description:
   tracked paths, S for the staged subset, U for untracked paths, and C for the
   conflicted subset. By default, each repository fetches origin once so ORIGIN
   can report an exact current ahead/behind count. Fetching updates Git metadata,
-  but does not change local branches, staged changes, or working files.
+  but does not change local branches, staged changes, or working files. Several
+  repositories fetch at the same time, so none asks for a password or a key; one
+  that needs it is reported instead.
 
 Options:
   --cached     Skip fetching and compare against locally cached origin refs.
@@ -709,6 +710,50 @@ Examples:
 Environment:
   HOME          Supplies the default repository root, $HOME/dev.
 EOF
+}
+
+# Print the shared Git directory of seed $1 of repos, and its worktrees. Like the
+# two functions below, it uses the variables of repos.
+_repos_seed() {
+  local seed="${seeds[$1]}" common_dir
+  common_dir="$(command git -C "$seed" rev-parse --git-common-dir 2>/dev/null)" || return 0
+  [[ "$common_dir" == /* ]] || common_dir="$seed/$common_dir"
+  print -rn -- "${common_dir:A}"$'\0'
+  command git -C "$seed" worktree list --porcelain -z 2>/dev/null
+}
+
+# Refresh origin in repository $1. Print its state, and why that failed.
+_repos_origin() {
+  local seed="${repository_roots[$1]}" output
+  if ! command git -C "$seed" remote get-url origin >/dev/null 2>&1; then
+    print -rn -- "no-origin"
+  elif [[ "$cached" == true ]]; then
+    print -rn -- "cached"
+  elif output="$(_git_unattended "$seed" fetch --quiet origin 2>&1)"; then
+    print -rn -- "current"
+  else
+    print -rn -- "fetch-failed"$'\0'"$output"
+  fi
+}
+
+# Print the fields of row $1.
+_repos_row() {
+  local seed="${repo_roots[$1]}" head="${heads[$1]}" branch="${branches[$1]}" age
+  local origin_state="${origin_states[${common_dirs[$1]}]}"
+  _worktree_state "${paths[$1]}" "${prunable_flags[$1]}" "${locked_flags[$1]}"
+
+  if [[ -z "$branch" ]]; then
+    print -rn -- "detached"
+  elif [[ "$origin_state" == "no-origin" ]]; then
+    print -rn -- "no-origin"
+  elif [[ "$origin_state" == "fetch-failed" ]]; then
+    print -rn -- "unavailable"
+  else
+    _origin_relation "$seed" "$branch" "$head"
+  fi
+
+  age="$(command git -C "$seed" show -s --format='%cr' "$head" 2>/dev/null)"
+  print -rn -- $'\0'"${age:-none}"
 }
 
 # toolbox: git | Inspect repositories and their linked worktrees.
@@ -753,16 +798,14 @@ repos() {
     return 1
   }
 
-  local dotgit seed common_dir field worktree_path head branch origin_state
-  local state changes origin age divergence origin_ref status_entry x y xy
-  local fetch_output fetch_summary
-  local modified staged untracked conflicts behind ahead skip_source
-  local -i seed_index worktree_index row_index=0 repository_index fetch_failure_count=0
+  local dotgit seed common_dir field worktree_path head branch
+  local state changes origin age fetch_summary
+  local -i seed_number seed_index worktree_index row_index=0 repository_index fetch_failure_count=0
   local -i state_width=5 changes_width=7 origin_width=6 age_width=3 branch_width=6
   local -a seeds seed_paths seed_heads seed_branches seed_prunable_flags seed_locked_flags
   local -a repository_roots repository_common_dirs
   local -a paths heads branches prunable_flags locked_flags repo_roots common_dirs
-  local -a states change_sets origins ages display_branches display_paths
+  local -a states change_sets origins ages display_branches display_paths fields
   local -A seen_common_dirs seen_paths origin_states
 
   while IFS= read -r -d $'\0' dotgit; do
@@ -772,11 +815,12 @@ repos() {
       \( -type d -o -type f \) -print0 2>/dev/null
   )
 
-  for seed in "${seeds[@]}"; do
-    common_dir="$(command git -C "$seed" rev-parse --git-common-dir 2>/dev/null)" || continue
-    [[ "$common_dir" == /* ]] || common_dir="$seed/$common_dir"
-    common_dir="${common_dir:A}"
-    [[ -n "${seen_common_dirs[$common_dir]:-}" ]] && continue
+  for (( seed_number = 1; seed_number <= ${#seeds}; seed_number++ )); do
+    seed="${seeds[$seed_number]}"
+    _next_in_parallel _repos_seed $seed_number ${#seeds}
+    fields=("${(@0)REPLY}")
+    common_dir="${fields[1]}"
+    [[ -n "$common_dir" && -z "${seen_common_dirs[$common_dir]:-}" ]] || continue
     seen_common_dirs[$common_dir]=1
     repository_roots+=("$seed")
     repository_common_dirs+=("$common_dir")
@@ -787,7 +831,7 @@ repos() {
     seed_prunable_flags=()
     seed_locked_flags=()
     worktree_index=0
-    while IFS= read -r -d $'\0' field; do
+    for field in "${(@)fields[2,-1]}"; do
       case "$field" in
         "worktree "*)
           (( worktree_index++ ))
@@ -810,7 +854,7 @@ repos() {
           seed_prunable_flags[$worktree_index]=true
           ;;
       esac
-    done < <(command git -C "$seed" worktree list --porcelain -z 2>/dev/null)
+    done
 
     for (( seed_index = 1; seed_index <= ${#seed_paths}; seed_index++ )); do
       worktree_path="${seed_paths[$seed_index]}"
@@ -840,17 +884,12 @@ repos() {
 
   for (( repository_index = 1; repository_index <= ${#repository_roots}; repository_index++ )); do
     seed="${repository_roots[$repository_index]}"
-    common_dir="${repository_common_dirs[$repository_index]}"
-    if ! command git -C "$seed" remote get-url origin >/dev/null 2>&1; then
-      origin_states[$common_dir]="no-origin"
-    elif [[ "$cached" == true ]]; then
-      origin_states[$common_dir]="cached"
-    elif fetch_output="$(command git -C "$seed" fetch --quiet origin 2>&1)"; then
-      origin_states[$common_dir]="current"
-    else
-      origin_states[$common_dir]="fetch-failed"
+    _next_in_parallel _repos_origin $repository_index ${#repository_roots}
+    fields=("${(@0)REPLY}")
+    origin_states[${repository_common_dirs[$repository_index]}]="${fields[1]}"
+    if [[ "${fields[1]}" == "fetch-failed" ]]; then
       (( fetch_failure_count++ ))
-      fetch_summary="${fetch_output%%$'\n'*}"
+      fetch_summary="${fields[2]%%$'\n'*}"
       [[ -n "$fetch_summary" ]] || fetch_summary="unknown error"
       print -u2 -r -- "repos: could not fetch origin for $seed: $fetch_summary"
     fi
@@ -858,96 +897,11 @@ repos() {
   print
 
   for (( row_index = 1; row_index <= ${#paths}; row_index++ )); do
-    worktree_path="${paths[$row_index]}"
     head="${heads[$row_index]}"
-    branch="${branches[$row_index]}"
-    seed="${repo_roots[$row_index]}"
-    common_dir="${common_dirs[$row_index]}"
-    [[ -n "$branch" ]] || branch="@${head[1,12]}"
-    modified=0
-    staged=0
-    untracked=0
-    conflicts=0
-    skip_source=false
-
-    if [[ "${prunable_flags[$row_index]}" == true ]]; then
-      state="prunable"
-      changes="-"
-    elif [[ ! -d "$worktree_path" ]]; then
-      state="missing"
-      changes="-"
-    elif ! command git -C "$worktree_path" status --porcelain=v1 -z --untracked-files=all >/dev/null 2>&1; then
-      state="unavailable"
-      changes="-"
-    else
-      while IFS= read -r -d $'\0' status_entry; do
-        if [[ "$skip_source" == true ]]; then
-          skip_source=false
-          continue
-        fi
-        xy="${status_entry[1,2]}"
-        x="${xy[1]}"
-        y="${xy[2]}"
-        if [[ "$xy" == "??" ]]; then
-          (( untracked++ ))
-          continue
-        fi
-
-        (( modified++ ))
-        [[ "$x" != " " ]] && (( staged++ ))
-        [[ "$xy" == (DD|AU|UD|UA|DU|AA|UU) ]] && (( conflicts++ ))
-        [[ "$x" == (R|C) || "$y" == (R|C) ]] && skip_source=true
-      done < <(command git -C "$worktree_path" status --porcelain=v1 -z --untracked-files=all 2>/dev/null)
-
-      if (( conflicts )); then
-        state="conflict"
-      elif (( modified || untracked )); then
-        state="dirty"
-      else
-        state="clean"
-      fi
-      changes=""
-      (( modified )) && changes+="M$modified "
-      (( staged )) && changes+="S$staged "
-      (( untracked )) && changes+="U$untracked "
-      (( conflicts )) && changes+="C$conflicts "
-      changes="${changes% }"
-      [[ -n "$changes" ]] || changes="-"
-    fi
-    [[ "${locked_flags[$row_index]}" == true ]] && state+="+locked"
-
-    origin_state="${origin_states[$common_dir]}"
-    if [[ "$branch" == @* ]]; then
-      origin="detached"
-    elif [[ "$origin_state" == "no-origin" ]]; then
-      origin="no-origin"
-    elif [[ "$origin_state" == "fetch-failed" ]]; then
-      origin="unavailable"
-    else
-      origin_ref="refs/remotes/origin/$branch"
-      if ! command git -C "$seed" show-ref --verify --quiet "$origin_ref"; then
-        origin="no-branch"
-      else
-        divergence="$(command git -C "$seed" rev-list --left-right --count "$origin_ref...$head" 2>/dev/null)"
-        if [[ -z "$divergence" ]]; then
-          origin="unknown"
-        else
-          read -r behind ahead <<<"$divergence"
-          if (( ahead && behind )); then
-            origin="ahead:$ahead/behind:$behind"
-          elif (( ahead )); then
-            origin="ahead:$ahead"
-          elif (( behind )); then
-            origin="behind:$behind"
-          else
-            origin="synced"
-          fi
-        fi
-      fi
-    fi
-
-    age="$(command git -C "$seed" show -s --format='%cr' "$head" 2>/dev/null)"
-    [[ -n "$age" ]] || age="none"
+    branch="${branches[$row_index]:-@${head[1,12]}}"
+    _next_in_parallel _repos_row $row_index ${#paths}
+    fields=("${(@0)REPLY}")
+    state="${fields[1]}" changes="${fields[2]}" origin="${fields[3]}" age="${fields[4]}"
 
     states[$row_index]="$state"
     change_sets[$row_index]="$changes"
@@ -997,6 +951,19 @@ Environment:
 EOF
 }
 
+# Print the shared Git directory, the first worktree, and the stashes of seed $1
+# of stashes, or nothing when it has none.
+_stashes_seed() {
+  local seed="${seeds[$1]}" records common_dir worktree
+  records="$(command git -C "$seed" stash list --format='%ct%x1f%cr%x1f%gd%x1f%gs' 2>/dev/null)"
+  [[ -n "$records" ]] || return 0
+  common_dir="$(command git -C "$seed" rev-parse --git-common-dir 2>/dev/null)" || return 0
+  [[ "$common_dir" == /* ]] || common_dir="$seed/$common_dir"
+  worktree="$(command git -C "$seed" worktree list --porcelain 2>/dev/null)"
+  worktree="${${worktree%%$'\n'*}#worktree }"
+  print -rn -- "${common_dir:A}"$'\0'"${worktree:-$seed}"$'\0'"$records"
+}
+
 # toolbox: git | Find stashes across Git repositories.
 # toolbox-example: stashes
 stashes() {
@@ -1022,24 +989,26 @@ stashes() {
     return 1
   }
 
-  local dotgit seed common_dir repository_root repository_display
+  local dotgit common_dir repository_display
   local timestamp age stash_ref subject details branch message
-  local -a records
+  local -i seed_number
+  local -a seeds fields records
   local -A seen_common_dirs
 
   while IFS= read -r -d $'\0' dotgit; do
-    seed="${dotgit:h}"
-    common_dir="$(command git -C "$seed" rev-parse --git-common-dir 2>/dev/null)" || continue
-    [[ "$common_dir" == /* ]] || common_dir="$seed/$common_dir"
-    common_dir="${common_dir:A}"
-    [[ -n "${seen_common_dirs[$common_dir]:-}" ]] && continue
-    seen_common_dirs[$common_dir]=1
+    seeds+=("${dotgit:h}")
+  done < <(
+    command find "$root" -mindepth 1 -maxdepth 3 -name .git \
+      \( -type d -o -type f \) -print0 2>/dev/null
+  )
 
-    repository_root="$(command git -C "$seed" worktree list --porcelain 2>/dev/null |
-      command sed -n 's/^worktree //p' |
-      command sed -n '1p')"
-    [[ -n "$repository_root" ]] || repository_root="$seed"
-    _compact_home_path "$repository_root"
+  for (( seed_number = 1; seed_number <= ${#seeds}; seed_number++ )); do
+    _next_in_parallel _stashes_seed $seed_number ${#seeds}
+    fields=("${(@0)REPLY}")
+    common_dir="${fields[1]}"
+    [[ -n "$common_dir" && -z "${seen_common_dirs[$common_dir]:-}" ]] || continue
+    seen_common_dirs[$common_dir]=1
+    _compact_home_path "${fields[2]}"
     repository_display="$REPLY"
 
     while IFS=$'\x1f' read -r timestamp age stash_ref subject; do
@@ -1059,11 +1028,8 @@ stashes() {
       esac
       [[ -n "$message" ]] || message="-"
       records+=("$timestamp"$'\x1f'"$age"$'\x1f'"$repository_display"$'\x1f'"$stash_ref"$'\x1f'"$branch"$'\x1f'"$message")
-    done < <(command git -C "$seed" stash list --format='%ct%x1f%cr%x1f%gd%x1f%gs' 2>/dev/null)
-  done < <(
-    command find "$root" -mindepth 1 -maxdepth 3 -name .git \
-      \( -type d -o -type f \) -print0 2>/dev/null
-  )
+    done <<<"${fields[3]}"
+  done
 
   if (( ${#records} == 0 )); then
     print -r -- "No stashes found beneath ~/dev."
