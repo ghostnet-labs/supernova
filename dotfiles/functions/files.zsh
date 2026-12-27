@@ -190,7 +190,8 @@ mounts() {
     }
     has_type=true
   else
-    df_output="$(command df -hP 2>/dev/null)" || {
+    # With -hP, macOS counts in blocks of 512 bytes.
+    df_output="$(command df -Ph 2>/dev/null)" || {
       _say error "mounts: could not read filesystem utilization"
       return 1
     }
@@ -208,28 +209,19 @@ mounts() {
     }
     NR == 1 { next }
     {
+      # A device can have spaces in its name; the use in percent ends the numbers.
       device = $1
-      if (has_type == "true") {
-        type = $2
-        size = $3
-        used = $4
-        avail = $5
-        use = $6
-        mount_start = 7
-      } else {
-        type = "-"
-        size = $2
-        used = $3
-        avail = $4
-        use = $5
-        mount_start = 6
-        if (device == "devfs" || device == "map") {
-          next
-        }
-      }
+      first = has_type == "true" ? 6 : 5
+      for (at = first; at < NF && $at !~ /^([0-9]+%|-)$/; at++) device = device " " $(at - first + 2)
+      type = has_type == "true" ? $(at - 4) : "-"
+      size = $(at - 3)
+      used = $(at - 2)
+      avail = $(at - 1)
+      use = $at
+      if (has_type != "true" && device ~ /^(devfs$|map )/) next
 
-      mount = $mount_start
-      for (field_index = mount_start + 1; field_index <= NF; field_index++) {
+      mount = $(at + 1)
+      for (field_index = at + 2; field_index <= NF; field_index++) {
         mount = mount " " $field_index
       }
       row_count++
