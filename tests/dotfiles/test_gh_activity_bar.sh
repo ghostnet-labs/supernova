@@ -296,13 +296,9 @@ func checkBackgroundPulls(root: String) async throws {
     let model = ActivityModel(repositoryRoot: root, defaults: defaults,
                               client: GitHubClient(token: { _ in nil }), now: { now })
     try await settled(model)
-    precondition(model.fetchedAt != nil && model.pullsFetchedAt == nil && EventPages.count == 1, "Startup must load activity only")
+    precondition(model.fetchedAt != nil && model.pulls.map { $0.event.pullNumber } == [1] && EventPages.count == 2, "Startup must load both lists")
     model.pullsAreSelected = true
-    precondition(!model.isRefreshingPulls, "A PRs tab in a closed panel must not load")
     model.panelIsOpen = true
-    precondition(model.isRefreshingPulls, "Opening the PRs tab must load it")
-    try await settled(model)
-    precondition(model.pullsFetchedAt != nil && model.pulls.map { $0.event.pullNumber } == [1] && EventPages.count == 2)
     model.panelIsOpen = false; model.panelIsOpen = true
     model.pullsAreSelected = false; model.pullsAreSelected = true
     model.refresh()
@@ -319,7 +315,7 @@ func checkBackgroundPulls(root: String) async throws {
     model.panelIsOpen = false
     model.refresh()
     try await settled(model)
-    precondition(model.pulls.map { $0.event.pullNumber } == [2] && EventPages.count == 1, "A closed panel must refresh activity only")
+    precondition(model.pulls.map { $0.event.pullNumber } == [2] && EventPages.count == 1, "A closed panel must not refresh PRs with each cycle")
     model.panelIsOpen = true
     try await settled(model)
     precondition(model.errorMessage != nil && model.pullsError == nil)
@@ -336,6 +332,12 @@ func checkBackgroundPulls(root: String) async throws {
     try await settled(model)
     precondition(model.errorMessage == nil && model.pulls.map { $0.event.pullNumber } == [4] && EventPages.count == 2,
                  "Opening the panel must refresh what is over a minute old")
+    model.panelIsOpen = false
+    now = now.addingTimeInterval(3_600)
+    stub(number: 5)
+    model.refresh()
+    try await settled(model)
+    precondition(model.pulls.map { $0.event.pullNumber } == [5] && EventPages.count == 2, "A closed panel must refresh PRs once an hour")
 
     // Each list is two pages of one PR: 1 and 9, then 2 and 9.
     var newest = 1

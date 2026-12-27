@@ -29,8 +29,8 @@ or at the next refresh once GitHub refuses one.
 Activity loads at startup and refreshes in the background every 15 minutes,
 regardless of the selected tab or whether the panel is open. Wake and failed
 checks share that cooldown. Opening the panel and the refresh button check sooner,
-once the last check is a minute old. Open PRs load only while their tab is open, once
-per refresh, because busy repositories have thousands. Set
+once the last check is a minute old. Open PRs load with each refresh while their tab
+is open, and otherwise once an hour, because busy repositories have thousands. Set
 `GH_ACTIVITY_BAR_INTERVAL` when installing to change the interval.
 Each repository requests one page of up to 50 events,
 with at most 16 requests in flight. ETags reuse unchanged responses.
