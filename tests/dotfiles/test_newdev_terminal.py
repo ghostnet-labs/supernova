@@ -39,6 +39,7 @@ esac
     brew.chmod(0o755)
     pid, terminal = pty.fork()
     if pid == 0:
+        os.environ.pop("NO_COLOR", None)
         os.environ.update(HOME=home, TMPDIR=home, PATH=f"{home}:/usr/bin:/bin", TERM="xterm-256color")
         os.execvp("zsh", ["zsh", "-dfi"])
     try:
