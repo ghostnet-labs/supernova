@@ -46,7 +46,7 @@ Options:
                 it. A work machine keeps its results to itself.
   --report URL  With --install, record results in this Git repository instead,
                 as a machines/NAME branch. Use a private one: results name the
-                machine and what failed.
+                machine, what is installed on it, and what failed.
   --uninstall   Stop updating by itself.
   --tools off   Leave Homebrew'\''s tools and apps on this machine alone; --tools on
                 updates them again.
@@ -196,6 +196,25 @@ unchanged_settings() {
   return 0
 }
 
+# What this machine has, one "NAME<tab>VALUE" a line, for who reads its results. A
+# fact that can't be read is left out.
+facts() {
+  local tested kind name version app own
+  if is_macos; then version="$(sw_vers -productVersion)"; else version="$(source /etc/os-release && printf '%s' "$PRETTY_NAME")"; fi
+  [[ -z "$version" ]] || printf 'os\t%s\n' "$version"
+  df -Pk "$HOME" | awk 'NR == 2 { printf "disk\t%.0f\t%.0f\n", $4 / 1048576, $2 / 1048576 }'
+  tested="$(tested_with)"
+  [[ -n "$tested" ]] || return 0
+  while IFS=$'\t' read -r kind name version app; do
+    [[ $'\n'"$tested" == *$'\n'"$kind $name "* ]] || continue
+    # An app that updates itself leaves Homebrew's record of it behind.
+    [[ -z "$app" ]] || ! own="$(defaults read "/Applications/$app/Contents/Info" CFBundleShortVersionString)" || version="$own"
+    printf 'tool\t%s\t%s\n' "$name" "$version"
+  done < <(HOMEBREW_NO_AUTO_UPDATE=1 brew info --json=v2 --installed </dev/null |
+    jq -r '(.formulae[] | ["formula", .name, .linked_keg // .installed[-1].version]),
+      (.casks[] | ["cask", .token, .installed, ([.artifacts[]?.app? // empty | .[0]] | first)]) | @tsv')
+}
+
 # Keep the last result here, and in the report repository when there is one.
 report() {
   local result="$1" message="$2" remote line
@@ -205,7 +224,7 @@ report() {
   printf '%s\n' "$line" >"$state_dir/last"
   if [[ "$result" == ok ]]; then setup_status_pass "$message"; else setup_status_fail "$message"; fi
   if [[ "$result" != ok && ! -t 1 ]] && is_macos; then notify supernova-update "$message"; fi
-  ! remote="$(report_remote)" || send_result "$reports" "$remote" "$machine" "$line"
+  ! remote="$(report_remote)" || send_result "$reports" "$remote" "$machine" "$line" "$(facts 2>/dev/null || true)"
 }
 
 # The tools follow the release. A problem with one is no reason to go back.

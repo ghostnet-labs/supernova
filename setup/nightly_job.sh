@@ -22,15 +22,22 @@ new_failure() {
 
 # Send LINE to the Git repository REMOTE as its machines/NAME branch, through the
 # bare repository STORE: one empty commit, replaced each time, so there are no
-# files, history or conflicts.
+# files, history or conflicts. FACTS, if any, are the rest of its message.
 send_result() {
-  local store="$1" remote="$2" name="$3" line="$4" commit
+  local store="$1" remote="$2" name="$3" line="$4" facts="${5:-}" commit
   git init -q --bare "$store"
   commit="$(GIT_AUTHOR_NAME=supernova-update GIT_AUTHOR_EMAIL=supernova-update@localhost \
     GIT_COMMITTER_NAME=supernova-update GIT_COMMITTER_EMAIL=supernova-update@localhost \
-    git -C "$store" commit-tree "$(git -C "$store" hash-object -w -t tree /dev/null)" -m "$line")"
+    git -C "$store" commit-tree "$(git -C "$store" hash-object -w -t tree /dev/null)" -m "$line" ${facts:+-m "$facts"})"
   git -C "$store" push -q --force "$remote" "$commit:refs/heads/machines/$name" ||
     setup_status_warning "The result could not be sent to $remote"
+}
+
+# "KIND NAME VERSION" for each tool and app that this checkout's release was tested with.
+tested_with() {
+  local release
+  release="$(git -C "$repo_dir" tag --list 'v[0-9]*' --merged HEAD --sort=-v:refname | awk '!/-/ && !found++')"
+  git -C "$repo_dir" for-each-ref --format='%(contents)' "refs/tags/${release:-none}" | grep -E '^(formula|cask) [^ ]+ [^ ]+$' || true
 }
 
 # Say when WHEN, "YYYY-MM-DD HH:MM", was, such as "today at 5:00".

@@ -212,7 +212,8 @@ exactly those:
   GitHub sign-in of the guided setup. A work machine's
   results stay on it, as they could name work tools. For a repository
   elsewhere, run `supernova-update --install --report URL`; keep it private too,
-  because results name the machine and what failed.
+  because results name the machine, its system, free disk space, the tools and apps
+  it has at which version, and what failed.
 - To see the results from a machine that doesn't update by itself, run
   `git config supernova.reportRemote URL` in its checkout.
 - The log is `.local/update/update.log` on macOS and

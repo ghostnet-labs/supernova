@@ -29,13 +29,11 @@ export HOMEBREW_NO_INSTALL_CLEANUP=1 HOMEBREW_NO_ASK=1 HOMEBREW_NO_ENV_HINTS=1 H
 tell() { local IFS=$'\t'; printf '%s\n' "$*" >&3; }
 
 tested_versions() {
-  local release line name
-  release="$(git -C "$repo_dir" tag --list 'v[0-9]*' --merged HEAD --sort=-v:refname | awk '!/-/ && !found++')"
-  git -C "$repo_dir" for-each-ref --format='%(contents)' "refs/tags/${release:-none}" | grep -E '^(formula|cask) [^ ]+ [^ ]+$' |
-    while IFS= read -r line; do
-      name="${line#* }"
-      setup_is_skipped "${name% *}" || printf '%s\n' "$line"
-    done || true
+  local line name
+  tested_with | while IFS= read -r line; do
+    name="${line#* }"
+    setup_is_skipped "${name% *}" || printf '%s\n' "$line"
+  done
 }
 
 # "KIND NAME VERSION" for everything that Homebrew installed.
