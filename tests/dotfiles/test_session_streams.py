@@ -235,9 +235,11 @@ class SnapshotTests(unittest.TestCase):
             # A later queued message can be delivered first; timestamp beats identical text.
             append(delivery(second_time, "second"))
             self.assertEqual([m["id"] for m in queued()], [original[0]["id"], original[2]["id"]])
-            cache = Cache(Path(temporary), version=5)
-            self.assertEqual(len(queued()), 2)
-            self.assertEqual(cache.records_read, 0)
+            # It came right after a save, so a restart reads that record again, and saves; the next one reads nothing.
+            for records in (1, 0):
+                cache = Cache(Path(temporary), version=5)
+                self.assertEqual(len(queued()), 2)
+                self.assertEqual(cache.records_read, records)
             append(removal("second"))
             append(delivery(second_time, "second"))
             self.assertEqual(len(queued()), 2, "delivery, removal, and replay must consume one entry only")
