@@ -6,7 +6,8 @@ _setup_atuin_disable() {
   # recording before changing paths; never complete its ID in another scope.
   export ATUIN_HISTORY_ID=''
   [[ -z "${_SETUP_ATUIN_SAVING:-}" ]] || exec {_SETUP_ATUIN_SAVING}<&-
-  typeset -g _SETUP_ATUIN_SAVING=''
+  [[ -z "${_SETUP_ATUIN_SAVED:-}" ]] || exec {_SETUP_ATUIN_SAVED}<&-
+  typeset -g _SETUP_ATUIN_SAVING='' _SETUP_ATUIN_SAVED=''
   preexec_functions=(${preexec_functions:#_atuin_preexec})
   precmd_functions=(${precmd_functions:#(_atuin_precmd|_setup_atuin_saved)})
   zshaddhistory_functions=(${zshaddhistory_functions:#_atuin_zshaddhistory})
@@ -36,8 +37,9 @@ _setup_atuin_session() {
 }
 
 # Atuin's preexec hook keeps every command waiting until it has saved it and
-# knows its ID. Run that hook while the command runs instead, and wait for the ID
-# when the command has ended, just before Atuin's precmd hook needs it.
+# knows its ID. Run that hook while the command runs instead. When the command has
+# ended, a second process waits for the ID and saves the exit code and the time.
+# Only what needs the command in the history waits: the next command and Ctrl+R.
 _setup_atuin_save_meanwhile() {
   # Keep Atuin's hooks as they are when an update has changed what these do, and
   # in its terminal proxy, whose marks need the ID before the command starts.
@@ -66,17 +68,36 @@ _atuin_preexec() {
       <(_setup_atuin_save "$1"; print -rn -- "$ATUIN_HISTORY_ID" 2>/dev/null)
     __atuin_preexec_time=$EPOCHREALTIME
   }
+  # Atuin's own hook does nothing then, because it gets no ID.
   precmd_functions[(i)_atuin_precmd]=(_setup_atuin_saved _atuin_precmd)
+  local waits
+  for waits in _atuin_preexec _atuin_zshaddhistory _atuin_search; do
+    (( ! $+functions[$waits] )) || functions[$waits]="_setup_atuin_wait; $functions[$waits]"
+  done
 }
 
 _setup_atuin_saved() {
+  local code=$? ended=$EPOCHREALTIME id duration
   [[ -n "$_SETUP_ATUIN_SAVING" ]] || return 0
-  local waiting_since=$EPOCHREALTIME
-  IFS= read -rd '' -u $_SETUP_ATUIN_SAVING ATUIN_HISTORY_ID
+  printf -v duration %.0f $(( ended > __atuin_preexec_time ? (ended - __atuin_preexec_time) * 1000000000 : 0 ))
+  # The terminal can also be closed now.
+  setopt localoptions localtraps posixtraps
+  trap '' HUP
+  sysopen -r -o cloexec -u _SETUP_ATUIN_SAVED <(
+    IFS= read -rd '' -u $_SETUP_ATUIN_SAVING id
+    exec >/dev/null 2>&1  # _setup_atuin_wait goes on here.
+    [[ -z "$id" ]] || atuin history end --hook --exit $code --duration=$duration -- $id
+  )
   exec {_SETUP_ATUIN_SAVING}<&-
   _SETUP_ATUIN_SAVING=''
-  # Atuin counts a command's time until its own hook runs.
-  (( __atuin_preexec_time += EPOCHREALTIME - waiting_since ))
+}
+
+_setup_atuin_wait() {
+  [[ -n "$_SETUP_ATUIN_SAVED" ]] || return 0
+  local REPLY
+  read -rd '' -u $_SETUP_ATUIN_SAVED
+  exec {_SETUP_ATUIN_SAVED}<&-
+  _SETUP_ATUIN_SAVED=''
 }
 
 _setup_atuin_init() {
