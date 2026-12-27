@@ -8,6 +8,12 @@ final class RepositoryCache: @unchecked Sendable {
         var root: String
         var records: [WorktreeRecord]
         var branches: [BranchRecord]
+        /// Copies share it, so what a lookup finds is kept exactly as long as the repository.
+        let origin = Origin()
+    }
+
+    final class Origin: @unchecked Sendable {
+        fileprivate var found: (address: String, defaultBranch: String?)?
     }
 
     private let lock = NSLock()
@@ -30,6 +36,16 @@ final class RepositoryCache: @unchecked Sendable {
         locked { repositories[common] }.flatMap { repository in
             repository.records.allSatisfy { $0.missing || FileManager.default.fileExists(atPath: $0.path) } ? repository : nil
         }
+    }
+
+    /// The address and default branch of the repository's origin; `read` runs only when a change may have altered them.
+    func origin(of root: String, read: () -> (address: String, defaultBranch: String?)?) -> (address: String, defaultBranch: String?)? {
+        let origin = locked { repositories.values.first { $0.root == root }?.origin }
+        if let found = locked({ origin?.found }) { return found }
+        // A change while Git reads makes the cache let go of this origin, so an outdated answer isn't kept.
+        let found = read()
+        locked { origin?.found = found }
+        return found
     }
 
     /// Git may read a file before a change that arrives during the scan, so `finish` forgets what changed since here.

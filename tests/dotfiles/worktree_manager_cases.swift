@@ -633,6 +633,7 @@ struct WorktreeManagerCases {
         }
         try makeRepository("one"); try makeRepository("two")
         try git("one", "worktree", "add", "-b", "linked", linked)
+        try git("two", "remote", "add", "origin", "https://example.invalid/old.git")
 
         let cache = RepositoryCache()
         cache.onChange = {}
@@ -656,6 +657,17 @@ struct WorktreeManagerCases {
         _ = try await scan("second scan")
         try check(kept("one") && kept("two"), "a scan must keep what it learned")
 
+        // Pull request lookups ask git for origin once, and again after a change.
+        var asked = 0
+        func origin(_ folder: String) -> String? {
+            cache.origin(of: dev + "/" + folder) {
+                asked += 1
+                return (try? GitTool.run(["-C", dev + "/" + folder, "remote", "get-url", "origin"])).map { ($0, nil) }
+            }?.address
+        }
+        try check(origin("two")?.hasSuffix("/old.git") == true && origin("two") != nil && asked == 1, "an unchanged origin must be read once: \(asked)")
+        try check(origin("one") == nil && origin("one") == nil && asked == 3, "an origin that git failed to read must be read again: \(asked)")
+
         fm.createFile(atPath: linked + "/new", contents: nil)
         try await waitUntil("a new file in a linked worktree went unnoticed") { !kept("one") }
         try check(kept("two"), "a change must not reread another repository")
@@ -664,6 +676,11 @@ struct WorktreeManagerCases {
         try git("two", "branch", "topic")
         try await waitUntil("a new branch went unnoticed") { !kept("two") }
         _ = try await scan("new branch")
+
+        try check(origin("two")?.hasSuffix("/old.git") == true, "origin must still be the first one")
+        try git("two", "remote", "set-url", "origin", "https://example.invalid/new.git")
+        try await waitUntil("a changed origin went unnoticed") { !kept("two") }
+        try check(origin("two")?.hasSuffix("/new.git") == true, "a changed origin must be read again")
 
         try makeRepository("plain")
         try await waitUntil("a folder that became a repository went unnoticed") { cache.commonDir(dev + "/plain") == nil }

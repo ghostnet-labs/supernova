@@ -35,6 +35,8 @@ private struct Counted: View {
             AnyView(Counted(store: store))
         },
                                    keepsDockIconWhenClosed: mode != "legacy")
+        var onScreen: [Bool] = []
+        delegate.onScreen = { onScreen.append($0) }
         let frameName = CommandLine.arguments[2]
         if mode != "legacy" { delegate.browserFrameAutosaveName = frameName }
         defer { if mode != "save-frame" { NSWindow.removeFrame(usingName: frameName) } }
@@ -57,6 +59,11 @@ private struct Counted: View {
         let window = app.windows.first { $0.title == title }!
         check(window.isVisible && delegate.dockPolicy == .regular, "opening joins the Dock and app switcher")
         check(window.frameAutosaveName == (mode == "legacy" ? "" : frameName), "only opted-in browsers save their frame")
+        // macOS never counts these transparent windows as seen, so this checks that its answer arrives, not what it is.
+        check(onScreen.last == window.occlusionState.contains(.visible), "opening tells whether the browser can be seen")
+        onScreen = []
+        NotificationCenter.default.post(name: NSWindow.didChangeOcclusionStateNotification, object: window)
+        check(onScreen == [window.occlusionState.contains(.visible)], "covering or uncovering the browser is told once")
         if mode == "save-frame" {
             let screen = window.screen!.visibleFrame
             let frame = NSRect(x: screen.minX + 20, y: screen.minY + 30,
@@ -79,6 +86,9 @@ private struct Counted: View {
         settle()
         let settings = app.windows.first { $0.title == title + " Settings" }!
         check(settings.frameAutosaveName.isEmpty, "settings do not overwrite the browser frame")
+        onScreen = []
+        NotificationCenter.default.post(name: NSWindow.didChangeOcclusionStateNotification, object: settings)
+        check(onScreen.isEmpty, "the settings window says nothing about the browser")
         settings.performClose(nil); settle()
         check(delegate.dockPolicy == .regular, "closing settings preserves a minimized browser in the Dock")
         _ = delegate.applicationShouldHandleReopen(app, hasVisibleWindows: false); settle()

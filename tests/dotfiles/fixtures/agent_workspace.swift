@@ -159,8 +159,17 @@ private final class Lookups: @unchecked Sendable { var count = 0 }
         check(lookups.count == 1, "a closed window looks up pull requests once, not on every refresh: \(lookups.count)")
         workspace.setVisible(true); try await pause { lookups.count == 2 }
         check(lookups.count == 2, "opening the window catches up: \(lookups.count)")
-        workspace.setVisible(false); worktrees.pullRefreshInterval = 55
-        print("PASS: pull request lookups wait for an open window")
+        workspace.setOnScreen(false)
+        worktrees.refresh(quietly: true); try await pause()
+        check(lookups.count == 2, "a window nobody can see looks up no pull requests: \(lookups.count)")
+        workspace.setOnScreen(true); try await pause { lookups.count == 3 }
+        check(lookups.count == 3, "a window that shows again catches up: \(lookups.count)")
+        worktrees.pullRefreshInterval = 55
+        workspace.setOnScreen(false); workspace.setOnScreen(true); try await pause()
+        check(lookups.count == 3, "showing again right after a lookup starts no other: \(lookups.count)")
+        workspace.setVisible(false); workspace.setOnScreen(true)
+        check(worktrees.pausesPulls, "a closed window stays paused")
+        print("PASS: pull request lookups wait for a window that can be seen")
 
         // The next launch opens with these lists, but offers to change nothing until it has looked for itself.
         try await pause { defaults.data(forKey: "Workspace.repositories") != nil }
