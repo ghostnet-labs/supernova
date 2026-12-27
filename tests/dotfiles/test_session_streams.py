@@ -115,7 +115,7 @@ class CacheTests(unittest.TestCase):
 
 class SnapshotTests(unittest.TestCase):
     def codex_snapshot(self, home, exercise, live=None, proc=None):
-        def run(_provider, _interval, collect):
+        def run(_provider, _interval, collect, **_):
             return exercise(collect)
 
         # A fake /proc runs the real Linux liveness reader; otherwise it is stubbed.
@@ -745,6 +745,77 @@ class ProtocolTests(unittest.TestCase):
                         child.wait()
                     child.stdout.close()
                     child.stderr.close()
+
+    @unittest.skipUnless(hasattr(select, "kqueue"), "watches macOS processes")
+    def test_watched_agents_are_read_again_when_they_write_or_end(self):
+        # A look every minute would miss all of this; the app's file events don't tell it either.
+        for provider in ("codex", "claude"):
+            with self.subTest(provider=provider), tempfile.TemporaryDirectory() as temporary:
+                home = Path(temporary).resolve()
+                codex = home / "sessions/rollout-root.jsonl"
+                claude = home / "projects/one/root.jsonl"
+                rollout(codex)
+                claude.parent.mkdir(parents=True)
+                claude.write_bytes(line({"type": "user", "message": {"content": "hello"}}))
+                # Codex keeps its transcript open. This parent doesn't collect the agent before the helper looks.
+                with codex.open("ab", buffering=0) as transcript:
+                    agent = subprocess.Popen(["codex", "60"], executable="/bin/sleep", stdin=transcript)
+                    started = CLAUDE["process_contexts"]([agent.pid])[agent.pid][0]
+                    (home / "sessions/1.json").write_text(json.dumps({"pid": agent.pid, "sessionId": "root", "procStart": started}))
+                    helper = subprocess.Popen(
+                        [str(ROOT / "dotfiles/.bin" / f"{provider}-sessions"), "--stream-json", "--interval", "60"],
+                        stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                        env={**os.environ, "CODEX_HOME": str(home), "CLAUDE_CONFIG_DIR": str(home), "CLAUDE_DESKTOP_HOME": str(home),
+                             "XDG_CACHE_HOME": temporary + "/cache", "PYTHONDONTWRITEBYTECODE": "1"},
+                    )
+                    try:
+                        def row():
+                            while True:
+                                self.assertTrue(select.select([helper.stdout], [], [], 10)[0], "stream timeout")
+                                state = json.loads(helper.stdout.readline())
+                                if state["health"] == "ok":
+                                    return state["sessions"][0]
+
+                        helper.stdin.write(line({"command": "watch", "least": 0.2}))
+                        helper.stdin.flush()
+                        first = row()
+                        self.assertEqual(first["liveness"], "OPEN")
+                        if provider == "codex":
+                            transcript.write(line({"type": "event_msg", "payload": {"type": "user_message", "message": "more"}}))
+                            self.assertGreater(row()["file_bytes"], first["file_bytes"])
+                        agent.kill()
+                        self.assertEqual(row()["liveness"], "CLOSED")
+                    finally:
+                        agent.kill()
+                        agent.wait()
+                        helper.stdin.close()
+                        helper.wait(timeout=5)
+                        helper.stdout.close()
+
+    @unittest.skipUnless(hasattr(select, "kqueue"), "watches macOS processes")
+    def test_a_watching_helper_says_that_it_runs_only_between_looks(self):
+        module = CODEX["run_stream"].__globals__
+        read_fd, write_fd = os.pipe()
+        os.write(write_fd, line({"command": "watch", "least": 1}))
+        lines = []
+
+        def snapshot():
+            lines.append("look")
+            module["time"].sleep(0.3)
+            lines.append("done")
+            if lines.count("look") == 3:
+                os.close(write_fd)
+            return {"health": "ok", "sessions": [], "active_subagents": []}
+
+        with (
+            os.fdopen(read_fd) as stdin,
+            mock.patch.dict(module, {"sys": mock.Mock(stdin=stdin, stderr=io.StringIO())}),
+            mock.patch("builtins.print", side_effect=lambda text, **_: lines.append("state" if text else "alive")),
+            mock.patch("os.setpgid"),
+        ):
+            CODEX["run_stream"]("claude", 0.1, snapshot)
+        # A look that hangs must stay silent, or the app would never replace the helper.
+        self.assertRegex(" ".join(lines), r"^(look done state( alive)+ ){2}look done")
 
     def test_stream_recovers_after_snapshot_exception(self):
         module = CODEX["run_stream"].__globals__

@@ -139,18 +139,19 @@ import Foundation
         import json,os,pathlib,sys,time
         os.setpgid(0,0) if os.getpgrp()!=os.getpid() else None
         path=pathlib.Path(\(String(reflecting: attempts.path)))
-        live=path.with_name('live')
         count=int(path.read_text())+1 if path.exists() else 1
         path.write_text(str(count))
         def emit(ids=[]):
-            sessions=json.loads(live.read_text()) if live.exists() else []
-            print(json.dumps({'version':1,'provider':'codex','health':'ok','sessions':sessions,'active_subagents':[],'refresh_ids':ids}),flush=True)
+            print(json.dumps({'version':1,'provider':'codex','health':'ok','sessions':[],'active_subagents':[],'refresh_ids':ids}),flush=True)
+        print(flush=True)  # Between two looks, a helper sends an empty line.
         emit()
         if count==1:
             print('malformed',flush=True)
             time.sleep(30)
         for line in sys.stdin:
-            emit([json.loads(line).get('request_id','refresh')])
+            command=json.loads(line)
+            if command['command']=='watch': path.with_name('watch').write_text(str(command['least']))
+            else: emit([command.get('request_id','refresh')])
         """
         try script.write(to: backend, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: backend.path)
@@ -185,11 +186,8 @@ import Foundation
         try Data("{}\n".utf8).write(to: CodexData.sessionsDirectory.appendingPathComponent("rollout-new.jsonl"))
         check(wait(seconds: 5) { baselines.count > answered }, "a changed session is read without waiting for the timer")
         // macOS doesn't report changes to a file that stays open, as a running Codex session's does.
-        try JSONSerialization.data(withJSONObject: [["session_id": "running", "transcript_path": "/tmp/absent-agent-fixture.jsonl",
-            "cwd": "/tmp", "liveness": "OPEN", "live_pid": 1]]).write(to: scratch.appendingPathComponent("live"))
-        client.refresh()
-        lock.lock(); let running = baselines.count; lock.unlock()
-        check(wait(seconds: 9) { baselines.count >= running + 3 }, "a running Codex session is read every interval")
+        check((try? String(contentsOf: scratch.appendingPathComponent("watch"), encoding: .utf8)) == "2",
+              "the helper is asked to watch running agents, and how often it may read them")
         try FileManager.default.removeItem(at: CodexData.sessionsDirectory)
         client.stop()
         let count = try String(contentsOf: attempts, encoding: .utf8)

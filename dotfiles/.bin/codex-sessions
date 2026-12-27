@@ -2629,7 +2629,7 @@ def stream_snapshots(options: ReportOptions) -> int:
         return {"health": "ok", "sessions": sorted(roots.values(), key=lambda row: row["last_activity"], reverse=True),
                 "active_subagents": list(agents.values())}
 
-    return run_stream("codex", options.interval, snapshot)
+    return run_stream("codex", options.interval, snapshot, keeps_open=True)
 
 
 def main(argv: list[str]) -> int:

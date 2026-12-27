@@ -236,11 +236,49 @@ def read_transcript(command, sessions):
     return reply
 
 
-def run_stream(provider, interval, snapshot):
+class AgentWatch:
+    """Tells when a running agent ends or, with FILES, writes to its transcript. For macOS only."""
+
+    def __init__(self, files):
+        self.files = files
+        self.queue = select.kqueue()
+        self.opened = []
+
+    def add(self, ident, kind, note):
+        self.queue.control([select.kevent(ident, kind, select.KQ_EV_ADD | select.KQ_EV_ONESHOT, note)], 0)
+
+    def follow(self, rows):
+        """Wait for the next event of each agent in ROWS. Returns whether one ended or wrote since they were read."""
+        missed = False
+        while self.opened:
+            os.close(self.opened.pop())
+        for row in rows:
+            if not row.get("live_pid"):
+                continue
+            try:
+                self.add(row["live_pid"], select.KQ_FILTER_PROC, select.KQ_NOTE_EXIT)
+                if self.files:
+                    self.opened.append(os.open(row["transcript_path"], os.O_RDONLY))
+                    self.add(self.opened[-1], select.KQ_FILTER_VNODE, select.KQ_NOTE_WRITE | select.KQ_NOTE_EXTEND)
+                    missed |= os.fstat(self.opened[-1]).st_size != row["file_bytes"]
+            except OSError:
+                missed = True
+        return missed
+
+    def ended(self):
+        """Take the events that came. Returns whether one is the end of an agent."""
+        return any(event.filter == select.KQ_FILTER_PROC for event in self.queue.control(None, 64, 0))
+
+
+def run_stream(provider, interval, snapshot, keeps_open=False):
     """NDJSON on stdout; coalesce refresh requests, exit when the owner closes stdin.
 
     An owner that sends `changes_only` gets just the ID of each row it already has: a long history is over
     1 MB, and most refreshes change one row or none.
+
+    One that sends `watch` asks for a refresh when macOS reports a changed file, and gets one by itself when an agent
+    ends. macOS reports a file once it's closed, so those of a provider that KEEPS_OPEN its files are watched here, and
+    read again after `least` seconds. An empty line every INTERVAL then says that the helper still runs.
     """
     # The application can terminate this group, including a ps/lsof child in flight.
     try:
@@ -260,6 +298,10 @@ def run_stream(provider, interval, snapshot):
     sessions = {}
     changes_only = False
     sent = {}
+    watch = None
+    least = interval
+    looked = 0
+    spoke = 0
 
     def unsent(state):
         message = dict(state)
@@ -323,18 +365,33 @@ def run_stream(provider, interval, snapshot):
                 emit(unsent(state) if changes_only and state.get("health") == "ok" else state, submitted)
                 initialized = True
                 active = False
-                deadline = now + (0.05 if requested else interval)
+                looked = spoke = now
+                rest = interval
+                if watch and state.get("health") == "ok":
+                    if watch.follow(sessions.values()):
+                        rest = least
+                    elif not keeps_open:
+                        rest = interval * 4  # Every change is reported, so this look is only a safeguard.
+                deadline = now + (0.05 if requested else rest)
+            elif watch and not active and now >= spoke + interval:
+                print("", flush=True)
+                spoke = now
             elif not initialized and now >= heartbeat:
                 emit({"health": "loading", "sessions": [], "active_subagents": []})
                 heartbeat = now + 5
         except BrokenPipeError:
             return 0
         # Sleep until there is something to do, rather than waking to look for it.
+        sources = [sys.stdin, collected]
         if not active:
-            timeout = max(0, deadline - time.monotonic())
+            timeout = max(0, (min(deadline, spoke + interval) if watch else deadline) - time.monotonic())
+            if watch:
+                sources.append(watch.queue)
         else:
             timeout = None if initialized else max(0, heartbeat - time.monotonic())
-        ready, _, _ = select.select([sys.stdin, collected], [], [], timeout)
+        ready, _, _ = select.select(sources, [], [], timeout)
+        if watch and watch.queue in ready:
+            deadline = min(deadline, time.monotonic() + 0.05 if watch.ended() else looked + least)
         if collected in ready:
             os.read(collected, 1)
         if sys.stdin in ready:
@@ -350,6 +407,10 @@ def run_stream(provider, interval, snapshot):
                         emit(read_transcript(command, sessions))
                     if isinstance(command, dict) and command.get("command") == "changes_only":
                         changes_only = True
+                    if isinstance(command, dict) and command.get("command") == "watch" and hasattr(select, "kqueue"):
+                        watch, least = AgentWatch(keeps_open), float(command.get("least", interval))
+                        if watch.follow(sessions.values()):
+                            deadline = min(deadline, looked + least)
                     if (
                         isinstance(command, dict)
                         and command.get("command") == "refresh"
