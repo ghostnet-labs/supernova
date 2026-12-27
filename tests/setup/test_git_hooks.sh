@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # setup-test: Git hooks
+# setup-test-order: first
 # Checks the tracked pre-commit, commit-msg, and pre-push hooks in scratch repositories,
 # including fail-closed scans and complete staged catalogs, with a fake scanner.
 set -euo pipefail

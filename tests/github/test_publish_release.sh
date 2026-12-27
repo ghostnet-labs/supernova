@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # setup-test: Publish a release
+# setup-test-order: first
 # Runs .github/scripts/publish-release.sh in a clone of a scratch origin, with a
 # fake gh and rehearsal, checking that nothing is published unless all is well.
 set -euo pipefail
