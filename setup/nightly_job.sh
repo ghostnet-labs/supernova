@@ -43,11 +43,11 @@ tested_with() {
 # Say when WHEN, "YYYY-MM-DD HH:MM", was, such as "today at 5:00".
 days_ago() {
   local day="${1%% *}" time="${1##* }" then days
-  if ! then="$(date -d "$day" +%s 2>/dev/null)" && ! then="$(date -j -f '%Y-%m-%d %H:%M' "$day 00:00" +%s 2>/dev/null)"; then
+  if ! then="$(date -j -f '%Y-%m-%d %H:%M' "$day 00:00" +%s 2>/dev/null)" && ! then="$(date -d "$day" +%s 2>/dev/null)"; then
     printf '%s' "$1"
     return
   fi
-  days=$((($(date +%s) - then) / 86400))
+  days=$(((${EPOCHSECONDS:-$(date +%s)} - then) / 86400))
   case "$days" in
     0) printf 'today at %s' "${time#0}" ;;
     1) printf 'yesterday at %s' "${time#0}" ;;

@@ -424,7 +424,8 @@ run() {
 show_status() {
   local remote lines="" name result version when message seen row
   if remote="$(report_remote)"; then
-    git init -q --bare "$reports"
+    # Git makes objects last, so a repository that has it is whole.
+    [[ -d "$reports/objects" ]] || git init -q --bare "$reports"
     git -C "$reports" fetch -q --prune "$remote" '+refs/heads/machines/*:refs/heads/machines/*' ||
       setup_status_warning "$remote could not be read; these results may be old"
     lines="$(git -C "$reports" for-each-ref --format='%(contents:subject)' refs/heads/machines)"
