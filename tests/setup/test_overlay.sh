@@ -70,7 +70,7 @@ assert_contains "$toolbox_output" 'acme_widget'
 assert_contains "$toolbox_output" 'acme-hello'
 assert_contains "$toolbox_output" 'acme-alias'
 assert_not_contains "$(cat "$TMP_ROOT/on.err")" 'acme'
-assert_not_contains "$on_output" 'Warning'
+assert_not_contains "$on_output" '!  WORK_ENV'
 
 login_output="$(sandbox_zsh -l -c 'print -r -- "zprofile=${ACME_ZPROFILE:-none}"')"
 assert_contains "$login_output" 'zprofile=1'
@@ -159,7 +159,7 @@ assert_contains "$off_output" 'acme_fn=0 acme_widget=0'
 assert_contains "$off_output" 'token=none last=none'
 assert_contains "$off_output" 'computer=none'
 assert_contains "$off_output" 'work_dir=none'
-assert_not_contains "$off_output" 'Warning'
+assert_not_contains "$off_output" '!  WORK_ENV'
 assert_not_contains "$off_output" "$WORK_DIR"
 assert_not_contains "$(cat "$TMP_ROOT/off.err")" 'acme'
 assert_contains "$(sandbox_zsh -l -c 'print -r -- "zprofile=${ACME_ZPROFILE:-none}"')" 'zprofile=none'
@@ -185,7 +185,7 @@ assert_not_contains "$apps" 'acme'
 # A work scope whose overlay checkout is missing warns once and stays personal.
 write_env true "$TMP_ROOT/missing"
 missing_output="$(sandbox_zsh -i -c "$interactive_probe" 2>&1)"
-assert_contains "$missing_output" 'Warning: WORK_ENV=true but the work overlay'
+assert_contains "$missing_output" '!  WORK_ENV=true but the work overlay'
 assert_contains "$missing_output" 'acme_fn=0 acme_widget=0'
 
 printf 'PASS: work overlay hooks\n'

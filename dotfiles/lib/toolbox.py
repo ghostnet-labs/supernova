@@ -10,6 +10,9 @@ import shlex
 import sqlite3
 import sys
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import status_output as look  # noqa: E402
+
 
 def clean(text):
     """Keep source comments from injecting terminal controls or extra rows."""
@@ -264,7 +267,7 @@ def main():
         return 0
     history, notices = history_records() if args.history else ([], [])
     for notice in notices:
-        print(f"toolbox: {notice}", file=sys.stderr)
+        look.fail("toolbox", notice)
     records = inventory(sys.stdin.buffer.read()) + (catalog_records() if args.catalog else []) + history
     records.sort(key=lambda record: (record["kind"] == "history", record["kind"] == "catalog",
                                      record["source"] != "home", record["source"], record["name"]))
@@ -279,7 +282,7 @@ def main():
         print(json.dumps({"schema_version": 1, "commands": records, "warnings": notices}, ensure_ascii=True))
         return 0
     if not records:
-        print(f"toolbox: no commands match: {clean(args.filter)}", file=sys.stderr)
+        look.fail("toolbox", f"no commands match: {clean(args.filter)}")
         return 1
     if args.mode == "describe":
         print(describe(records[0]), end="")
@@ -288,7 +291,7 @@ def main():
     else:
         command_width = max(7, *(len(clean(record["name"])) for record in records))
         source_width = max(6, *(len(clean(record["source"])) for record in records))
-        print(f"{'COMMAND':<{command_width}} {'SOURCE':<{source_width}} DESCRIPTION")
+        print(look.heading(f"{'COMMAND':<{command_width}} {'SOURCE':<{source_width}} DESCRIPTION", sys.stdout))
         for record in records:
             suffix = f" [{len(record['shadowed'])} shadowed]" if record["shadowed"] else ""
             print(f"{clean(record['name']):<{command_width}} {clean(record['source']):<{source_width}} "
@@ -300,5 +303,5 @@ if __name__ == "__main__":
     try:
         sys.exit(main())
     except (OSError, ValueError) as error:
-        print(f"toolbox: {error}", file=sys.stderr)
+        look.fail("toolbox", error)
         sys.exit(1)

@@ -42,12 +42,12 @@ SETUP_ENV_FILE="${SETUP_LOCAL_ENV_FILE:-$SETUP_DIR/.local/.env.zsh}"
 WORK_ENV="${WORK_ENV:-false}"
 
 if [[ "$WORK_ENV" == true && -z "${JOB:-}" ]]; then
-    echo "Warning: WORK_ENV=true but JOB is not set in $SETUP_ENV_FILE"
+    echo "!  WORK_ENV=true but JOB is not set in $SETUP_ENV_FILE"
     WORK_ENV=false
 fi
 # A work overlay is a separate checkout: WORK_ROOT holds $JOB/ with its tools.
 if [[ "$WORK_ENV" == true && ! -d "${WORK_ROOT:-}/$JOB" ]]; then
-    echo "Warning: WORK_ENV=true but the work overlay ${WORK_ROOT:+$WORK_ROOT/}$JOB is missing; set WORK_ROOT in $SETUP_ENV_FILE"
+    echo "!  WORK_ENV=true but the work overlay ${WORK_ROOT:+$WORK_ROOT/}$JOB is missing; set WORK_ROOT in $SETUP_ENV_FILE"
     WORK_ENV=false
 fi
 

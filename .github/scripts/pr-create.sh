@@ -62,7 +62,7 @@ if [[ -z "$branch" || "$branch" == "$base" ]]; then
 fi
 
 # Compare against the current base so the commit check sees exactly what the PR will hold.
-git fetch --quiet origin "$base" 2>/dev/null || printf 'warning: could not fetch origin/%s; checking against the local copy\n' "$base" >&2
+git fetch --quiet origin "$base" 2>/dev/null || printf '!  Could not fetch origin/%s; checking against the local copy\n' "$base" >&2
 if ! PR_TITLE="$title" PR_BODY="$body" PR_BASE="origin/$base" PR_HEAD=HEAD "$check"; then
   printf 'Nothing was pushed or opened. Fix the above, then run this again.\n' >&2
   exit 1

@@ -36,7 +36,14 @@ from uuid import UUID
 
 # Shared with the native app; resolve symlinked PATH launchers back to this checkout.
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "apps/agent-workspace"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 from session_stream import CodexQueue, JsonlCache, file_metadata, run_stream  # noqa: E402
+
+
+def look():
+    # Only when something prints: Agent Workspace sends this file to other computers without it.
+    import status_output
+    return status_output
 
 
 DEFAULT_LIMIT = 10
@@ -138,7 +145,7 @@ def print_usage(stream: TextIO = sys.stdout) -> None:
 
 def positive_integer(option: str, value: Optional[str]) -> int:
     if value is None or not re.fullmatch(r"[1-9][0-9]*", value):
-        raise UsageError(f"Error: {option} requires a positive integer")
+        raise UsageError(f"{option} requires a positive integer")
     return int(value)
 
 
@@ -1162,8 +1169,7 @@ def render_table(rows: list[dict[str, object]], links_enabled: bool, color_enabl
         ]
     rendered_rows = [[compact_text(getter(row), width) for _, width, getter in columns] for row in rows]
     widths = [max(len(header), *(len(row[index]) for row in rendered_rows)) for index, (header, _, _) in enumerate(columns)]
-    print(" ".join(f"{name:<{width}}" for (name, _, _), width in zip(columns, widths)).rstrip(), file=stream)
-    print(" ".join("-" * width for width in widths).rstrip(), file=stream)
+    print(look().heading(" ".join(f"{name:<{width}}" for (name, _, _), width in zip(columns, widths)).rstrip(), stream), file=stream)
     id_index = next((index for index, (name, _, _) in enumerate(columns) if name == "ID"), None)
     highest_scores = highlight_scores(rows)
     tmux_environment = os.environ.get("TMUX", "")
@@ -1225,7 +1231,7 @@ def report(
     sessions_dir = codex_home / "sessions"
     db_path = codex_home / "state_5.sqlite"
     if not sessions_dir.is_dir():
-        print(f"Error: Codex sessions directory not found at {sessions_dir}", file=error_stream)
+        look().fail("codex-sessions", f"Codex sessions directory not found at {sessions_dir}", error_stream)
         return 1
     files: list[dict[str, object]] = []
     for path in sessions_dir.rglob("rollout-*.jsonl"):
@@ -1237,7 +1243,7 @@ def report(
         if metadata:
             files.append({"path": path, "stat": rollout_stat, "metadata": metadata})
     if not files:
-        print(f"No Codex session rollouts found in {sessions_dir}", file=error_stream)
+        look().fail("codex-sessions", f"no sessions found in {sessions_dir}", error_stream)
         return 1
     agent_counts: Counter[str] = Counter(
         str(info["metadata"].get("session_id"))
@@ -1418,22 +1424,22 @@ INFO_PLIST = '''<?xml version="1.0" encoding="UTF-8"?>
 
 def install_resume_handler(force: bool) -> int:
     if sys.platform != "darwin":
-        print("Error: --install-resume-handler is supported only on macOS.", file=sys.stderr)
+        look().fail("codex-sessions", "--install-resume-handler is supported only on macOS.")
         return 1
     clang = shutil.which("clang")
     if not clang:
-        print("Error: clang is required. Install Xcode Command Line Tools first.", file=sys.stderr)
+        look().fail("codex-sessions", "clang is required. Install Xcode Command Line Tools first.")
         return 1
     if not LSREGISTER.is_file() or not os.access(LSREGISTER, os.X_OK):
-        print("Error: macOS LaunchServices registration tool was not found.", file=sys.stderr)
+        look().fail("codex-sessions", "macOS LaunchServices registration tool was not found.")
         return 1
     app_dir = Path.home() / "Applications" / APP_NAME
     if app_dir.exists() and not force:
-        print(f"Error: {app_dir} already exists; re-run with --force to replace it.", file=sys.stderr)
+        look().fail("codex-sessions", f"{app_dir} already exists; re-run with --force to replace it.")
         return 1
     source = Path(__file__).resolve()
     if not source.is_file():
-        print(f"Error: cannot locate the standalone script at {source}", file=sys.stderr)
+        look().fail("codex-sessions", f"cannot locate the standalone script at {source}")
         return 1
     with tempfile.TemporaryDirectory(prefix="codex-resume.") as temporary:
         build_dir = Path(temporary)
@@ -1443,7 +1449,7 @@ def install_resume_handler(force: bool) -> int:
         try:
             subprocess.run([clang, "-fobjc-arc", "-framework", "AppKit", str(handler), "-o", str(binary)], check=True)
         except subprocess.CalledProcessError as error:
-            print(f"Error: failed to build the resume handler: {error}", file=sys.stderr)
+            look().fail("codex-sessions", f"failed to build the resume handler: {error}")
             return error.returncode or 1
         staged_app = build_dir / APP_NAME
         resources = staged_app / "Contents" / "Resources"
@@ -1460,13 +1466,13 @@ def install_resume_handler(force: bool) -> int:
             shutil.rmtree(app_dir)
         shutil.move(str(staged_app), app_dir)
     subprocess.run([str(LSREGISTER), "-f", str(app_dir)], check=True)
-    print(f"Installed and registered {app_dir}")
-    print("Run codex-sessions from tmux, then Command-click a session ID to resume it in a right-side pane.")
+    print(f"✓  Installed and registered {app_dir}")
+    print("   Run codex-sessions from tmux, then Command-click a session ID to resume it in a right-side pane.")
     return 0
 
 
 def fail_resume(message: str) -> None:
-    print(f"codex-sessions: {message}", file=sys.stderr)
+    look().fail("codex-sessions", message)
     raise SystemExit(1)
 
 
@@ -1629,7 +1635,7 @@ def stream_snapshots(options: ReportOptions) -> int:
                 stamp.append((path.name, info.st_ino, info.st_size, info.st_mtime_ns))
         if stamp != threads[0]:
             index = load_thread_index(database)
-            # A database that couldn't be read is tried again at the next look.
+            # A database that couldn't be read is tried again at the next look().
             threads[:] = (stamp if any("cwd" in row for row in index.values()) else None), index
         return threads[1]
 
@@ -1691,11 +1697,11 @@ def stream_snapshots(options: ReportOptions) -> int:
 def main(argv: list[str]) -> int:
     if argv[:1] == ["--jump"]:
         if len(argv) != 2:
-            fail_resume("usage: codex-sessions --jump SESSION_ID")
+            raise UsageError("--jump needs one SESSION_ID")
         return jump_to_session(argv[1])
     if argv[:1] == ["--resume-url"]:
         if len(argv) != 2:
-            fail_resume("usage: codex-sessions --resume-url <codex-resume-url>")
+            raise UsageError("--resume-url needs one URL")
         return launch_resume(argv[1])
     if "--install-resume-handler" in argv:
         allowed = {"--install-resume-handler", "--force"}
@@ -1714,6 +1720,4 @@ if __name__ == "__main__":
     try:
         raise SystemExit(main(sys.argv[1:]))
     except UsageError as error:
-        print(error, file=sys.stderr)
-        build_help_parser().print_usage(file=sys.stderr)
-        raise SystemExit(1)
+        look().usage_error("codex-sessions", error)

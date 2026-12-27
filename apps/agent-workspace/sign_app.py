@@ -97,7 +97,7 @@ def main():
     try:
         sign(args.bundle, args.state_dir)
     except (OSError, RuntimeError, ValueError) as error:
-        raise SystemExit(f"error: Agent Workspace signing failed: {error}") from None
+        raise SystemExit(f"✗  Agent Workspace signing failed: {error}") from None
 
 
 if __name__ == "__main__":
