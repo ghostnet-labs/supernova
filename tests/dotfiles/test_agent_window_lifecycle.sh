@@ -26,8 +26,18 @@ export CLANG_MODULE_CACHE_PATH="${CLANG_MODULE_CACHE_PATH:-$scratch/module-cache
 swiftc -j4 -parse-as-library -swift-version 5 -target "$(uname -m)-apple-macos14.0" \
   "$root/apps/lib/agents/"*.swift "$root/apps/lib/"{BranchRef,GitStatus,GhosttyLaunch,SessionPresentation,TextLine}.swift \
   "$root/apps/lib/octicons/Octicons.swift" "$root/tests/dotfiles/fixtures/agent_window_lifecycle.swift" -o "$scratch/check-agent-window-lifecycle"
-for mode in early-open workspace legacy save-frame restore-frame; do
-  "$scratch/check-agent-window-lifecycle" "$mode" "AgentWorkspace.WindowTests.${scratch##*/}" "$scratch/frame.txt" > "$scratch/$mode.log" 2>&1 || { cat "$scratch/$mode.log"; exit 1; }
-  cat "$scratch/$mode.log"
-  assert_contains "$(cat "$scratch/$mode.log")" "PASS: $mode window lifecycle"
+# Each mode mostly waits for its windows to settle, so they run side by side.
+check_modes() {
+  local mode
+  for mode in "$@"; do
+    "$scratch/check-agent-window-lifecycle" "$mode" "AgentWorkspace.WindowTests.${scratch##*/}.$1" "$scratch/frame.txt" > "$scratch/$mode.log" 2>&1 || { cat "$scratch/$mode.log"; exit 1; }
+    cat "$scratch/$mode.log"
+    assert_contains "$(cat "$scratch/$mode.log")" "PASS: $mode window lifecycle"
+  done
+}
+pids=()
+for modes in early-open workspace legacy 'save-frame restore-frame'; do
+  # shellcheck disable=SC2086 # one word for each mode
+  check_modes $modes & pids+=("$!")
 done
+for pid in "${pids[@]}"; do wait "$pid"; done
