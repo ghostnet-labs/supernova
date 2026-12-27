@@ -31,7 +31,7 @@ expect_usage_error() {
 }
 expect_usage_error "unknown option: --unknown" --unknown
 expect_usage_error "--root needs a directory" --root
-expect_usage_error "clone directory not found:" --root "$TMP_ROOT/missing"
+expect_usage_error "Clone directory not found:" --root "$TMP_ROOT/missing"
 expect_usage_error "unknown option: --org" --org
 expect_usage_error "Usage:" --install --start
 

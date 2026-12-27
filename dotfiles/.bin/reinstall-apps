@@ -10,6 +10,8 @@
 
 set -euo pipefail
 
+source "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../../setup/status_output.sh"
+
 usage() {
   printf '%s\n' 'Usage:
   reinstall-apps [--stale] [--list] [APP...]
@@ -60,13 +62,13 @@ for arg in "$@"; do
     -h | --help) usage; exit 0 ;;
     --list) list=true ;;
     --stale) stale=true ;;
-    -*) printf 'error: unknown option: %s\n' "$arg" >&2; usage >&2; exit 2 ;;
+    -*) setup_status_usage_error reinstall-apps "unknown option: $arg" || exit ;;
     *) apps+=("$arg") ;;
   esac
 done
 
 if [[ "$list" != true && "$(uname -s)" != Darwin ]]; then
-  printf 'error: reinstall-apps requires macOS\n' >&2
+  setup_status_fail 'reinstall-apps requires macOS' >&2
   exit 1
 fi
 
@@ -128,7 +130,7 @@ for i in "${!app_dirs[@]}"; do
     command="${bin_dirs[i]}/$name-app"
     [[ -x "$command" ]] || command="${bin_dirs[i]}/$name"
     if [[ ! -x "$command" ]]; then
-      printf 'error: no installer in %s for %s\n' "${bin_dirs[i]}" "${plist%/Info.plist}" >&2
+      setup_status_fail "No installer in ${bin_dirs[i]} for ${plist%/Info.plist}" >&2
       exit 1
     fi
     names+=("$name")
@@ -141,13 +143,13 @@ for i in "${!app_dirs[@]}"; do
 done
 for name in ${apps[@]+"${apps[@]}"}; do
   if [[ " ${names[*]-} " != *" $name "* ]]; then
-    printf 'error: not a managed macOS app: %s\n' "$name" >&2
+    setup_status_fail "Not a managed macOS app: $name" >&2
     exit 2
   fi
 done
 if ((${#names[@]} == 0)); then
-  if [[ -n "${left_out// /}" ]]; then printf 'Every app is left out on this Mac\n'; exit 0; fi
-  printf 'error: no macOS apps found under %s\n' "${app_dirs[*]}" >&2
+  if [[ -n "${left_out// /}" ]]; then setup_status_info "Every app is left out on this Mac"; exit 0; fi
+  setup_status_fail "No macOS apps found under ${app_dirs[*]}" >&2
   exit 1
 fi
 if [[ "$stale" == true ]]; then
@@ -158,7 +160,7 @@ if [[ "$stale" == true ]]; then
     planner="$HOME/Applications/Hardware Planner.app"
     if quit_app "$planner/Contents/MacOS/HardwarePlanner"; then
       rm -rf -- "$planner" "$builds/hardware-planner"
-      printf '✓ Removed Hardware Planner\n'
+      setup_status_pass "Removed Hardware Planner"
     fi
   fi
   total=${#names[@]}
@@ -177,7 +179,7 @@ if [[ "$stale" == true ]]; then
   sources=(${stale_sources[@]+"${stale_sources[@]}"})
   dirs=(${stale_dirs[@]+"${stale_dirs[@]}"})
   if ((${#names[@]} == 0)); then
-    [[ "$list" == true ]] || printf 'All %d apps match their source\n' "$total"
+    [[ "$list" == true ]] || setup_status_pass "All $total apps match their source"
     exit 0
   fi
 fi
@@ -186,11 +188,6 @@ if [[ "$list" == true ]]; then
     printf '%s\t%s\n' "${names[i]}" "${commands[i]}"
   done
   exit 0
-fi
-
-ok='✓' bad='✗'
-if [[ -t 1 && -z "${NO_COLOR:-}" && "${TERM:-dumb}" != dumb ]]; then
-  ok=$'\e[32m✓\e[0m' bad=$'\e[31m✗\e[0m'
 fi
 
 # record NAME SOURCE notes the source a successful install was built from; an
@@ -208,7 +205,7 @@ done
 
 logs="$(mktemp -d "${TMPDIR:-/tmp}/reinstall-apps.XXXXXX")"
 trap 'rm -rf -- "$logs"' EXIT
-printf '→ Rebuilding %d apps in parallel\n' "${#names[@]}"
+setup_status_action "Rebuilding ${#names[@]} app(s) in parallel"
 started=$SECONDS
 pids=()
 skipped=0
@@ -219,12 +216,12 @@ for i in "${!names[@]}"; do
     "${commands[i]}" --install </dev/null >"$logs/${names[i]}" 2>&1 || status=$?
     if ((status == 0)); then
       record "${names[i]}" "${sources[i]}"
-      printf '%s %s (%ds)\n' "$ok" "${names[i]}" "$((SECONDS - started))"
+      setup_status_pass "${names[i]} ($((SECONDS - started))s)"
     elif ((status == 3)) && [[ "$stale" == true ]]; then
-      printf '– %s skipped: %s\n' "${names[i]}" "$(tail -n 1 "$logs/${names[i]}" | sed 's/^error: //')"
+      setup_status_info "${names[i]} skipped: $(tail -n 1 "$logs/${names[i]}" | sed -E 's/^(✗  |error: )//')"
       exit 3
     else
-      printf '%s %s (%ds)\n' "$bad" "${names[i]}" "$((SECONDS - started))"
+      setup_status_fail "${names[i]} ($((SECONDS - started))s)"
       exit 1
     fi
   ) &
@@ -240,10 +237,12 @@ done
 
 if ((${#failed[@]})); then
   for name in "${failed[@]}"; do
-    printf '\n── %s\n' "$name"
+    setup_status_section "$name"
     cat -- "$logs/$name"
   done
-  printf '\n%s %d of %d apps failed: %s\n' "$bad" "${#failed[@]}" "${#names[@]}" "${failed[*]}"
+  printf '\n'
+  setup_status_fail "${#failed[@]} of ${#names[@]} apps failed: ${failed[*]}"
   exit 1
 fi
-printf '\n%s Reinstalled %d apps in %ds\n' "$ok" "$((${#names[@]} - skipped))" "$((SECONDS - started))"
+printf '\n'
+setup_status_pass "Reinstalled $((${#names[@]} - skipped)) app(s) in $((SECONDS - started))s"

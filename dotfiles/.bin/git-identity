@@ -25,6 +25,7 @@ usage() {
 }
 
 repo_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
+source "$repo_dir/setup/status_output.sh"
 env_file="${SETUP_LOCAL_ENV_FILE:-$repo_dir/.local/.env.zsh}"
 gh="$repo_dir/dotfiles/.bin/gh"
 url="$(git -C "$repo_dir" config remote.origin.url)" || url=""
@@ -94,15 +95,15 @@ refresh() {
 # Ask $1, suggesting $2, into $answer. $3 is a part the answer must have.
 ask() {
   while :; do
-    printf '%s%s: ' "$1" "${2:+ [$2]}"
+    setup_status_line "→" "$SETUP_STATUS_PINK" "$1${2:+ [$2]}: "
     IFS= read -r answer || { answer=""; return 0; }
     answer="${answer:-$2}"
     [[ -n "$answer" && "$answer" != *"${3:-}"* ]] || return 0
-    printf '•  That is not an email address\n'
+    setup_status_warning "That is not an email address"
   done
 }
 
-skipped() { printf '•  Skipped. To set it later, run: git identity\n'; }
+skipped() { setup_status_info "Skipped. To set it later, run: git identity"; }
 
 ask_identity() {
   local answer name email personal="" account="" suggested
@@ -117,7 +118,8 @@ ask_identity() {
   email="$(setting user.email)"
   suggested="$(setting user.name)"
 
-  printf '\n•  Commits show a name and an email to everyone who can read the repository.\n'
+  setup_status_title "Your name for Git"
+  setup_status_info "Commits show a name and an email to everyone who can read the repository."
   ask 'Name for your commits' "${suggested:-${name:-}}"
   name="$answer"
   [[ -n "$name" ]] || { skipped; return 0; }
@@ -144,8 +146,7 @@ set_identity() {
   is_work_machine && [[ -n "$personal" ]] || return 0
   git config --file "$personal_file" user.email "$personal"
   refresh
-  printf '✓  Commits use %s, and %s in repositories of: %s\n' "$email" "$personal" \
-    "$(sed -n 's/^# \([^ ]*\)$/\1/p' "$owners_file" | paste -sd ' ' -)"
+  setup_status_pass "Commits use $email, and $personal in repositories of: $(sed -n 's/^# \([^ ]*\)$/\1/p' "$owners_file" | paste -sd ' ' -)"
 }
 
 case "$#:${1:-}" in

@@ -690,14 +690,14 @@ print_test_summary() {
 
   if (( ${#FAILED_CHECK_LABELS[@]} == 0 )); then
     if [[ "$CLI_WORK_ENV" == false ]]; then
-      setup_status_summary "All personal-scope repository tests passed."
+      setup_status_summary "All personal-scope repository tests passed." pass
     else
-      setup_status_summary "All repository tests passed."
+      setup_status_summary "All repository tests passed." pass
     fi
     return 0
   fi
 
-  setup_status_summary "${#FAILED_CHECK_LABELS[@]} repository test(s) failed"
+  setup_status_summary "${#FAILED_CHECK_LABELS[@]} repository test(s) failed" fail
   for index in "${!FAILED_CHECK_LABELS[@]}"; do
     printf '  - %s\n' "${FAILED_CHECK_LABELS[$index]}" >&2
     while IFS= read -r detail; do
@@ -715,6 +715,7 @@ run_test_mode() {
   # The tests expect every app and tool, also on a computer that does without some.
   export SETUP_SKIP=""
   cd "$REPO_DIR" || return 1
+  ! setup_status_is_interactive || setup_status_title "Testing this checkout"
   # Share Swift compiles, and the Clang module cache they build, between runs.
   if [[ "${OSTYPE:-}" == darwin* ]]; then
     SETUP_SWIFTC_CACHE="${SETUP_SWIFTC_CACHE-$HOME/Library/Caches/setup-swiftc-cache}"
@@ -739,6 +740,7 @@ run_health_check() {
 
   [[ "$CLI_WORK_ENV" == true ]] && require_work=true
   RENDERED_CHECK_AREAS=""
+  ! setup_status_is_interactive || setup_status_title "Checking this computer"
   SETUP_STATE_ON_CHECK=show_check_progress
   SETUP_STATE_ON_AREA_DONE=render_check_area
   setup_state_scan "" "" "$require_work" || scan_status=$?
@@ -747,8 +749,15 @@ run_health_check() {
   for area in "${SETUP_STATE_AREAS[@]}"; do
     case $'\n'"$RENDERED_CHECK_AREAS" in *$'\n'"$area"$'\n'*) ;; *) render_check_area "$area" ;; esac
   done
-  setup_status_summary "$FAILURES failure(s), $WARNINGS warning(s), $MANUAL_FOLLOWUPS manual follow-up(s)"
+  setup_status_summary "$FAILURES failure(s), $WARNINGS warning(s), $MANUAL_FOLLOWUPS manual follow-up(s)" "$(check_result)" \
+    "$( ((FAILURES + WARNINGS + MANUAL_FOLLOWUPS > 0)) || printf 'Everything works here')"
   return "$scan_status"
+}
+
+# The marker that sums up a scan.
+check_result() {
+  if ((FAILURES > 0)); then printf fail; elif ((WARNINGS > 0)); then printf warning
+  elif ((MANUAL_FOLLOWUPS > 0)); then printf info; else printf pass; fi
 }
 
 finding_is_issue() {
@@ -1069,6 +1078,7 @@ run_fix_mode() {
   resolve_fix_scope || return $?
   # A shell from before the last repair doesn't know the programs that installed.
   refresh_runtime_environment
+  ! setup_status_is_interactive || setup_status_title "Repairing this computer" "$([[ "$DRY_RUN" != true ]] || printf 'preview, nothing changes')"
   SETUP_STATE_ON_CHECK=show_check_progress
   setup_state_scan "$FIX_WORK_ENV" "$FIX_JOB" "$FIX_WORK_ENV" "$FIX_WORK_ROOT" || initial_status=$?
   render_fix_health
@@ -1077,20 +1087,23 @@ run_fix_mode() {
   if (( ${#SETUP_PLAN_ACTION_IDS[@]} == 0 )); then
     if (( initial_status == 0 )); then
       if (( MANUAL_FOLLOWUPS > 0 )); then
-        setup_status_summary "Setup-managed state is healthy; $MANUAL_FOLLOWUPS manual follow-up(s) remain."
+        setup_status_summary "Setup-managed state is healthy; $MANUAL_FOLLOWUPS manual follow-up(s) remain." info \
+          "Nothing to repair, $MANUAL_FOLLOWUPS manual follow-up(s)"
       else
-        setup_status_summary "Setup is healthy; no repairs are needed."
+        setup_status_summary "Setup is healthy; no repairs are needed." pass "Nothing to repair"
       fi
       offer_accounts
       return
     fi
-    setup_status_summary "No managed repairs are available; manual action is required."
+    setup_status_summary "No managed repairs are available; manual action is required." fail \
+      "supernova can't repair this by itself"
     return 1
   fi
 
   render_repair_plan
   if [[ "$DRY_RUN" == true ]]; then
-    setup_status_summary "Repair preview complete; ${#SETUP_PLAN_ACTION_IDS[@]} action(s), no changes made."
+    setup_status_summary "Repair preview complete; ${#SETUP_PLAN_ACTION_IDS[@]} action(s), no changes made." info \
+      "${#SETUP_PLAN_ACTION_IDS[@]} repair(s) to make. To make them: supernova fix"
     return 0
   fi
 
@@ -1134,7 +1147,12 @@ run_fix_mode() {
       esac
     done
   fi
-  setup_status_summary "$resolved_count resolved, $remaining_count remaining, $new_count new."
+  if ((remaining_count == 0)); then
+    setup_status_summary "$resolved_count resolved, $remaining_count remaining, $new_count new." pass "Everything is repaired"
+  else
+    setup_status_summary "$resolved_count resolved, $remaining_count remaining, $new_count new." warning \
+      "$resolved_count repaired, $remaining_count still to do"
+  fi
   offer_accounts || repair_status=1
 
   if [[ $repair_status -ne 0 ]]; then

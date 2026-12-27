@@ -37,11 +37,11 @@ while (($#)); do
     --base) base="${2-}"; shift 2 || { usage >&2; exit 2; } ;;
     --draft) draft=true; shift ;;
     --check) check_only=true; shift ;;
-    *) printf 'error: unknown argument: %s\n' "$1" >&2; usage >&2; exit 2 ;;
+    *) printf '✗  pr-create.sh: unknown argument: %s\n' "$1" >&2; usage >&2; exit 2 ;;
   esac
 done
 if [[ -z "$title" || -z "$body_file" || -z "$base" ]]; then
-  printf 'error: --title and --body-file are required\n' >&2
+  printf '✗  --title and --body-file are required\n' >&2
   usage >&2
   exit 2
 fi
@@ -50,14 +50,14 @@ if [[ "$body_file" == - ]]; then
 elif [[ -f "$body_file" ]]; then
   body="$(cat -- "$body_file")"
 else
-  printf 'error: no such description file: %s\n' "$body_file" >&2
+  printf '✗  No such description file: %s\n' "$body_file" >&2
   exit 2
 fi
 
 check="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/check_pr.sh"
 branch="$(git branch --show-current)"
 if [[ -z "$branch" || "$branch" == "$base" ]]; then
-  printf 'error: switch to a feature branch first; pull requests merge it into %s\n' "$base" >&2
+  printf '✗  Switch to a feature branch first; pull requests merge it into %s\n' "$base" >&2
   exit 2
 fi
 

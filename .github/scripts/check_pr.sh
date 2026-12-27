@@ -69,7 +69,7 @@ problem() {
     text="${text//$'\r'/%0D}"
     printf '::error title=%s::%s\n' "$1" "${text//$'\n'/%0A}"
   else
-    printf '✗ %s: %s\n' "$1" "$2"
+    printf '✗  %s: %s\n' "$1" "$2"
   fi
 }
 
@@ -212,4 +212,4 @@ if ((problems)); then
   ((problems == pr_problems)) || fix_commits_hint
   exit 1
 fi
-echo '✓ PR title, description, and commits look good.'
+echo '✓  PR title, description, and commits look good.'

@@ -214,13 +214,13 @@ sign_in_main() {
   if ((status != 0)); then
     mkdir -p "${declined%/*}"
     printf '%s\n' "$accounts" >"$declined"
-    printf '•  Not signed in to GitHub. To do it later, run: supernova setup\n'
+    setup_status_info "Not signed in to GitHub. To do it later, run: supernova setup"
     [[ "${1:-}" == --if-missing ]]
     return
   fi
   use_accounts_for_git || return 1
   accounts="$(github_accounts)"
-  printf '✓  Signed in to GitHub as %s\n' "${accounts//$'\n'/ and }"
+  setup_status_pass "Signed in to GitHub as ${accounts//$'\n'/ and }"
 }
 
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then

@@ -7,6 +7,9 @@
 # Build, install, and manage the Setup Doctor macOS app.
 set -euo pipefail
 
+readonly source_dir="$(cd -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../../apps/setup-doctor" && pwd)"
+source "$source_dir/../lib/quit-app.sh"
+
 readonly app_name="Setup Doctor"
 readonly executable="SetupDoctor"
 
@@ -44,12 +47,11 @@ if (($# == 1)); then
   case "$1" in
     -h|--help) usage; exit 0 ;;
     --install|--open|--status|--uninstall) action="$1" ;;
-    *) printf 'error: unknown option: %s\n' "$1" >&2; usage >&2; exit 2 ;;
+    *) setup_status_usage_error setup-doctor "unknown option: $1" || exit ;;
   esac
 fi
-[[ "$(uname -s)" == Darwin ]] || { echo 'error: setup-doctor requires macOS' >&2; exit 1; }
+[[ "$(uname -s)" == Darwin ]] || { setup_status_fail 'setup-doctor requires macOS' >&2; exit 1; }
 
-readonly source_dir="$(cd -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../../apps/setup-doctor" && pwd)"
 readonly app_dir="${SETUP_DOCTOR_APP_DIR:-$HOME/Applications}"
 readonly app_path="$app_dir/$app_name.app"
 
@@ -62,11 +64,9 @@ build_app() {
   codesign --force --sign - "$bundle" >/dev/null 2>&1
 }
 
-source "$source_dir/../lib/quit-app.sh"
-
 case "$action" in
   --install)
-    command -v swiftc >/dev/null || { echo 'error: swiftc not found' >&2; exit 1; }
+    command -v swiftc >/dev/null || { setup_status_fail 'swiftc not found' >&2; exit 1; }
     tmp="$(mktemp -d "${TMPDIR:-/tmp}/setup-doctor.XXXXXX")"
     trap 'rm -rf -- "$tmp"' EXIT
     build_app "$tmp/$app_name.app"
@@ -77,9 +77,9 @@ case "$action" in
     mv "$tmp/$app_name.app" "$app_path"
     # Its window would come up over the guided setup.
     [[ "$is_new" == true && -n "${SETUP_PROGRESS_FILE:-}" ]] || reopen_app "$app_path"
-    printf '✓ Installed %s\n' "$app_path"
+    setup_status_pass "Installed $app_path"
     ;;
-  --open) [[ -d "$app_path" ]] || { echo 'error: not installed' >&2; exit 1; }; open "$app_path" ;;
-  --status) [[ -d "$app_path" ]] && echo 'app: installed' || echo 'app: not installed' ;;
-  --uninstall) quit_app "$app_path/Contents/MacOS/$executable"; rm -rf -- "$app_path"; printf '✓ Uninstalled %s\n' "$app_name" ;;
+  --open) [[ -d "$app_path" ]] || { setup_status_fail 'Not installed. To install it: setup-doctor --install' >&2; exit 1; }; open "$app_path" ;;
+  --status) show_app "$app_path" setup-doctor ;;
+  --uninstall) quit_app "$app_path/Contents/MacOS/$executable"; rm -rf -- "$app_path"; setup_status_pass "Uninstalled $app_name" ;;
 esac

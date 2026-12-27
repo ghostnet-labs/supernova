@@ -13,7 +13,8 @@ trap 'rm -rf -- "$tmp"' EXIT
 export HOME="$tmp/home" GH_CONFIG_DIR="$tmp/gh" GIT_CONFIG_NOSYSTEM=1
 unset GH_TOKEN GITHUB_TOKEN GH_HOST GH_REPO XDG_CONFIG_HOME GIT_CONFIG_GLOBAL SETUP_LOCAL_ENV_FILE
 checkout="$tmp/supernova"
-mkdir -p "$HOME" "$tmp/bin" "$GH_CONFIG_DIR" "$checkout/dotfiles/.bin" "$checkout/.local"
+mkdir -p "$HOME" "$tmp/bin" "$GH_CONFIG_DIR" "$checkout/dotfiles/.bin" "$checkout/.local" "$checkout/setup"
+cp "$root/setup/status_output.sh" "$checkout/setup"
 cp "$root/dotfiles/.bin/gh" "$root/dotfiles/.bin/git-identity" "$checkout/dotfiles/.bin"
 git init -q "$checkout"
 git -C "$checkout" config remote.origin.url git@github-personal:Org/dots.git

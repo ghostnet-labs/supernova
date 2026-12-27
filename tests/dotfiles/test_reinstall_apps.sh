@@ -32,6 +32,7 @@ fi
 tmp="$(mktemp -d)"
 trap 'rm -rf -- "$tmp"' EXIT
 mkdir -p "$tmp/dotfiles/.bin" "$tmp/apps/alpha" "$tmp/apps/beta" "$tmp/apps/gamma" "$tmp/apps/plugin"
+mkdir -p "$tmp/setup" && cp "$root/setup/status_output.sh" "$tmp/setup"
 cp "$cmd" "$tmp/dotfiles/.bin/reinstall-apps"
 touch "$tmp/apps/alpha/Info.plist" "$tmp/apps/beta/Info.plist" "$tmp/apps/gamma/Info.plist" "$tmp/apps/plugin/Cargo.toml"
 export CALLS="$tmp/calls"
@@ -45,18 +46,18 @@ run="$tmp/dotfiles/.bin/reinstall-apps"
 status=0
 output="$("$run")" || status=$?
 assert_equals "$status" 1
-assert_contains "$output" "→ Rebuilding 3 apps in parallel"
-assert_contains "$output" "✓ alpha ("
-assert_contains "$output" "✓ beta ("
-assert_contains "$output" "✗ gamma ("
+assert_contains "$output" "→  Rebuilding 3 app(s) in parallel"
+assert_contains "$output" "✓  alpha ("
+assert_contains "$output" "✓  beta ("
+assert_contains "$output" "✗  gamma ("
 assert_contains "$output" "error: gamma build broke"
-assert_contains "$output" "✗ 1 of 3 apps failed: gamma"
+assert_contains "$output" "✗  1 of 3 apps failed: gamma"
 assert_not_contains "$output" $'\e['
 assert_equals "$(sort "$CALLS")" $'alpha --install\nbeta-app --install'
 
 : >"$CALLS"
 output="$("$run" beta alpha)"
-assert_contains "$output" "✓ Reinstalled 2 apps in"
+assert_contains "$output" "✓  Reinstalled 2 app(s) in"
 assert_equals "$(sort "$CALLS")" $'alpha --install\nbeta-app --install'
 
 status=0
@@ -74,12 +75,12 @@ git -C "$tmp" add -A
 git -C "$tmp" -c user.name=test -c user.email=test@example.com commit -qm "test: fixture"
 : >"$CALLS"
 output="$("$run" --stale alpha beta)"
-assert_contains "$output" "✓ Reinstalled 2 apps in"
+assert_contains "$output" "✓  Reinstalled 2 app(s) in"
 assert_equals "$(sort "$CALLS")" $'alpha --install\nbeta-app --install'
 [[ -s "$tmp/.local/app-builds/alpha" && -s "$tmp/.local/app-builds/beta" ]] || fail_test "installs were not recorded"
 
 : >"$CALLS"
-assert_equals "$("$run" --stale alpha beta)" "All 2 apps match their source"
+assert_equals "$("$run" --stale alpha beta)" "✓  All 2 apps match their source"
 assert_equals "$("$run" --stale --list alpha beta)" ""
 assert_equals "$(cat "$CALLS")" ""
 
@@ -135,7 +136,7 @@ printf '#!/usr/bin/env bash\necho "error: codex not found" >&2\nexit 3\n' >"$tmp
 chmod +x "$tmp/dotfiles/.bin/alpha"
 output="$("$run" --stale alpha beta)" || fail_test "an app waiting for a tool failed --stale"
 assert_contains "$output" '– alpha skipped: codex not found'
-assert_contains "$output" '✓ Reinstalled 1 apps in'
+assert_contains "$output" '✓  Reinstalled 1 app(s) in'
 [[ ! -e "$tmp/.local/app-builds/alpha" ]] || fail_test "a skipped app was recorded"
 status=0
 "$run" alpha >/dev/null || status=$?
@@ -164,7 +165,7 @@ unset SETUP_SKIP
 git -C "$tmp" config supernova.skip "alpha other"
 assert_equals "$("$run" --list | cut -f1)" $'beta\ngamma'
 [[ -e "$tmp/.local/app-builds/alpha" ]] || fail_test "--list dropped the record of an app"
-assert_equals "$("$run" --stale)" "All 2 apps match their source"
+assert_equals "$("$run" --stale)" "✓  All 2 apps match their source"
 assert_equals "$("$run" --list alpha | cut -f1)" alpha
 git -C "$tmp" config supernova.skip "alpha beta gamma"
 assert_equals "$("$run")" "Every app is left out on this Mac"
@@ -185,7 +186,7 @@ mkdir -p "$planner/Contents/MacOS" "$data"
 echo old >"$tmp/.local/app-builds/hardware-planner"
 "$run" --stale --list >/dev/null
 [[ -e "$planner" ]] || fail_test "--list removed an app"
-assert_contains "$("$run" --stale)" '✓ Removed Hardware Planner'
+assert_contains "$("$run" --stale)" '✓  Removed Hardware Planner'
 [[ ! -e "$planner" && ! -e "$tmp/.local/app-builds/hardware-planner" ]] || fail_test "a dropped app was not removed"
 [[ -d "$data" ]] || fail_test "removing a dropped app removed its data"
 assert_not_contains "$("$run" --stale)" 'Removed'

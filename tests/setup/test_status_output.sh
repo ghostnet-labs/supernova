@@ -61,8 +61,8 @@ TERM=xterm-256color SETUP_STATUS_FORCE_TTY=true SETUP_STATUS_INTERVAL=0.01 /bin/
 ' _ "$STATUS_OUTPUT" >"$tty_output"
 
 tty_text="$(<"$tty_output")"
-[[ "$tty_text" == *$'\033[36m⠋\033[0m  Animated check'* ]] || fail_test "colored spinner frame was not rendered"
-[[ "$tty_text" == *$'\033[32m✓\033[0m  Animated check'* ]] || fail_test "spinner row did not finish as a colored pass"
+[[ "$tty_text" == *$'\033[38;5;204m⠋\033[0m  Animated check'* ]] || fail_test "colored spinner frame was not rendered"
+[[ "$tty_text" == *$'\033[38;5;35m✓\033[0m  Animated check'* ]] || fail_test "spinner row did not finish as a colored pass"
 [[ "$(wc -l <"$tty_output" | tr -d ' ')" -eq 1 ]] || fail_test "spinner emitted more than one terminal row"
 [[ "$tty_text" != *'[CHECK]'* && "$tty_text" != *'[PASS]'* ]] || fail_test "legacy status labels remain"
 
@@ -76,12 +76,31 @@ color_output="$(TERM=xterm-256color SETUP_STATUS_FORCE_TTY=true /bin/bash -c '
   setup_status_section "Section"
   setup_status_summary "Summary"
 ' _ "$STATUS_OUTPUT")"
-[[ "$color_output" == *$'\033[36m•\033[0m  Information'* ]] || fail_test "information marker is not cyan"
-[[ "$color_output" == *$'\033[33m!\033[0m  Warning'* ]] || fail_test "warning marker is not yellow"
-[[ "$color_output" == *$'\033[31m✗\033[0m  Failure'* ]] || fail_test "failure marker is not red"
-[[ "$color_output" == *$'\033[36m→\033[0m  Action'* ]] || fail_test "action marker is not cyan"
-[[ "$color_output" == *$'\033[34m──\033[0m Section'* ]] || fail_test "section marker is not blue"
-[[ "$color_output" == *$'\033[1m[SUMMARY]\033[0m Summary'* ]] || fail_test "summary label is not bold"
+[[ "$color_output" == *$'\033[2m•\033[0m  Information'* ]] || fail_test "information marker is not dim"
+[[ "$color_output" == *$'\033[38;5;172m!\033[0m  Warning'* ]] || fail_test "warning marker is not gold"
+[[ "$color_output" == *$'\033[38;5;167m✗\033[0m  Failure'* ]] || fail_test "failure marker is not red"
+[[ "$color_output" == *$'\033[38;5;204m→\033[0m  Action'* ]] || fail_test "action marker is not pink"
+[[ "$color_output" == *$'\033[38;5;204m──\033[0m \033[1mSection\033[0m'* ]] || fail_test "section is not pink and bold"
+[[ "$color_output" == *$'\n\n\033[38;5;35m✓\033[0m  \033[1mSummary\033[0m' ]] || fail_test "summary is not a bold result"
+
+# A person gets counts in words and a title; a program gets what it always read, from
+# zsh too, which the terminal functions run in.
+for shell in /bin/bash zsh; do
+  for terminal in true false; do
+    counts="$(TERM=xterm-256color NO_COLOR=1 SETUP_STATUS_FORCE_TTY=$terminal COLUMNS=90 "$shell" -c '
+      source "$1"
+      setup_status_title "Checking" "now"
+      setup_status_fail "Tools — 1 failure(s), 0 warning(s), 12 manual follow-up(s)"
+      setup_status_warning "10 warning(s), 0 manual follow-up(s)"
+      setup_status_summary "0 failure(s), 0 warning(s)" pass "All good"
+    ' _ "$STATUS_OUTPUT")"
+    if [[ $terminal == true ]]; then
+      [[ "$counts" == $'\n✦  Checking  now\n\n✗  Tools — 1 failure, 12 manual follow-ups\n!  10 warnings\n\n✓  All good' ]]
+    else
+      [[ "$counts" == $'\n✦  Checking  now\n\n✗  Tools — 1 failure(s), 0 warning(s), 12 manual follow-up(s)\n!  10 warning(s), 0 manual follow-up(s)\n\n[SUMMARY] 0 failure(s), 0 warning(s)' ]]
+    fi || fail_test "$shell printed counts in another way (terminal: $terminal): $counts"
+  done
+done
 
 color_prompt_output="$(TERM=xterm-256color SETUP_STATUS_FORCE_TTY=true /bin/bash -c '
   unset NO_COLOR
@@ -89,7 +108,7 @@ color_prompt_output="$(TERM=xterm-256color SETUP_STATUS_FORCE_TTY=true /bin/bash
   setup_status_prompt "Continue? "
   printf "yes\n"
 ' _ "$STATUS_OUTPUT")"
-[[ "$color_prompt_output" == *$'\033[36m→\033[0m  Continue? yes'* ]] || fail_test "prompt marker is not cyan"
+[[ "$color_prompt_output" == *$'\033[38;5;204m→\033[0m  Continue? yes'* ]] || fail_test "prompt marker is not pink"
 
 no_color_output="$(TERM=xterm-256color NO_COLOR=1 SETUP_STATUS_FORCE_TTY=true /bin/bash -c '
   source "$1"

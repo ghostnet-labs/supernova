@@ -21,7 +21,7 @@ for tool in open pkill pgrep; do
   printf '#!/bin/sh\necho "%s" >>"$AWAKE_TEST_CALLS"\nexit 1\n' "$tool" >"$tmp/bin/$tool"
 done
 chmod +x "$tmp/bin/"*
-assert_contains "$(PATH="$tmp/bin:$PATH" "$cmd" --status)" 'app: installed'
+assert_contains "$(PATH="$tmp/bin:$PATH" "$cmd" --status)" '✓  Installed: '
 status=0
 PATH="$tmp/bin:$PATH" "$cmd" --install >/dev/null 2>&1 || status=$?
 assert_equals "$status" 42
