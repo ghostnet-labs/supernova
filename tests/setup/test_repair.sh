@@ -406,6 +406,37 @@ brew: --cache --cask ghostty missing
 marked: 00c1;6a960fd3;Homebrew;ID /cache/ghostty.dmg
 brew: install --cask ghostty missing'
 
+# The apps that aren't there download while the commands install, without updating
+# Homebrew next to them. Installing them waits for that, and an early end stops it.
+mkdir "$TMP_ROOT/early"
+printf '%s\n' '#!/bin/sh' 'case "$1" in' 'list) echo rectangle ;;' 'install) echo "$*" >>"$CALLS" ;;' \
+  'fetch) echo "$*, no update: ${HOMEBREW_NO_AUTO_UPDATE:-0}" >>"$CALLS"' \
+  '  [ -z "$HOMEBREW_NO_AUTO_UPDATE" ] || { echo $$ >"$CALLS.pid"; sleep "$DOWNLOADING"; }; echo downloaded >>"$CALLS" ;;' \
+  'esac' >"$TMP_ROOT/early/brew"
+chmod +x "$TMP_ROOT/early/brew"
+early_downloads() {
+  : >"$TMP_ROOT/early/calls"
+  # A stand-in that is a file, or activate_brew looks for the real one.
+  CALLS="$TMP_ROOT/early/calls" DOWNLOADING="$1" BREW="$TMP_ROOT/early/brew" SETUP_SKIP=obsidian \
+    SETUP_INSTALL_LOCK_DIR="$TMP_ROOT/early/lock" HOME="$TMP_ROOT" /bin/bash -c '
+    source "$1"
+    PLATFORM=macos DRY_RUN=false WORK_ENV=true BREW_BIN="$BREW" SETUP_BREW_BIN="$BREW"
+    SETUP_MACOS_APPS=(ghostty obsidian rectangle)
+    trap cleanup EXIT
+    start_app_downloads
+    [[ "$BREW_BIN" == "$BREW" ]] || exit 1
+    if ((DOWNLOADING > 9)); then sleep 1; else run_spinner "Installing" install_approved_apps ghostty; fi
+  ' _ "$REPAIR" >/dev/null
+  cat "$TMP_ROOT/early/calls"
+}
+assert_equals "$(early_downloads 1)" 'fetch --cask ghostty, no update: 1
+downloaded
+fetch --cask ghostty, no update: 0
+downloaded
+install --cask ghostty'
+assert_equals "$(early_downloads 20)" 'fetch --cask ghostty, no update: 1'
+! kill -0 "$(<"$TMP_ROOT/early/calls.pid")" 2>/dev/null || fail_test "a download outlived setup"
+
 # An app that Apple hasn't checked loses the approval again, but not one whose
 # answer from Apple comes late.
 mkdir -p "$TMP_ROOT"/brew/Caskroom/{ghostty,obsidian}/1.0

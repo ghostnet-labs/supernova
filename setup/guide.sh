@@ -622,7 +622,7 @@ get_work_tools() {
 }
 
 do_setup() {
-  local scope=(--personal)
+  local scope=(--personal) building status=0
   if is_work; then
     scope=(--work --job "$a_job" --work-root "$(work_root)")
     git -C "$destination" config --local supernova.claude "$([[ "$a_claude" == yes ]] && printf true || printf false)"
@@ -630,7 +630,15 @@ do_setup() {
     git -C "$destination" config --local --unset supernova.claude || true
   fi
   git -C "$destination" config --local supernova.skip "$a_skip"
-  SETUP_OFFERS=false "$destination/setup.sh" --fix --unattended "${scope[@]}" && return 0
+  # The settings are in place when setup begins with the apps, which are mostly
+  # downloads. That leaves this computer time to build supernova's own.
+  (until grep -q '^begin.apps' "$progress"; do sleep 0.3; done; build_apps) &
+  building=$!
+  SETUP_OFFERS=false "$destination/setup.sh" --fix --unattended "${scope[@]}" || status=$?
+  grep -q '^begin.apps' "$progress" || kill "$building"
+  # do_apps builds what failed here once more, and says so if it fails again.
+  wait "$building" || true
+  ((status != 0)) || return 0
   # When every repair worked and only its last check found something, the final
   # check here says so.
   grep -q '^begin.settings' "$progress" && ! grep -q '^fail' "$progress"
@@ -642,13 +650,18 @@ add_homebrew_to_path() {
   PATH="$destination/dotfiles/.bin:$HOME/.local/bin:$PATH"
 }
 
+build_apps() {
+  is_mac || return 0
+  add_homebrew_to_path
+  if is_work; then export JOB="$a_job" WORK_ROOT; WORK_ROOT="$(work_root)"; fi
+  "$destination/dotfiles/.bin/reinstall-apps" --stale
+}
+
 do_apps() {
   is_mac || return 0
   setup_progress begin own
   setup_progress now "Building them on this Mac, all at the same time"
-  add_homebrew_to_path
-  if is_work; then export JOB="$a_job" WORK_ROOT; WORK_ROOT="$(work_root)"; fi
-  "$destination/dotfiles/.bin/reinstall-apps" --stale || failed "supernova's apps"
+  build_apps || failed "supernova's apps"
 }
 
 do_finish() {
@@ -691,7 +704,7 @@ stage_seconds() {
   case "$1" in
     tools) if is_mac; then echo 300; else echo 10; fi ;;
     apps) if is_mac; then echo 180; else echo 10; fi ;;
-    homebrew | commands) echo 120 ;; own) echo 60 ;; *) echo 30 ;;
+    homebrew | commands) echo 120 ;; own) echo 5 ;; *) echo 30 ;;
   esac
 }
 

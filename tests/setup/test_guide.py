@@ -85,7 +85,9 @@ CHECKOUT = {
         mkdir -p .local "$(dirname "$0")/.local"
         printf 'WORK_ENV=%s\\n' "$([ "$4" = --work ] && echo true || echo false)" >"$(dirname "$0")/.local/.env.zsh"
         [ "$4" != --work ] || printf 'JOB=%s\\nWORK_ROOT=%s\\n' "$6" "$8" >>"$(dirname "$0")/.local/.env.zsh"
-        say begin apps; sleep 0.2""",
+        say begin apps
+        for _ in $(seq 100); do ! grep -q reinstall-apps "$FAKE/calls" || break; sleep 0.05; done
+        echo "setup.sh ended" >>"$FAKE/calls" """,
     "setup/mac-settings.sh": 'echo mac-settings >>"$FAKE/calls"',
     "dotfiles/.bin/reinstall-apps": 'echo "reinstall-apps $* job:$JOB" >>"$FAKE/calls"',
     "dotfiles/.bin/git-identity": 'echo "git-identity $*" >>"$FAKE/calls"',
@@ -260,6 +262,7 @@ class GuideTest(unittest.TestCase):
         self.assertEqual(status, 0, left)
         self.assertRegex(left, r"\d+ commands, \d+ apps, \d+ supernova apps")
         calls = self.calls()
+        self.assertLess(calls.index("reinstall-apps --stale"), calls.index("setup.sh ended"), "supernova's apps waited for the downloads")
         for text in ("setup-git", "setup.sh --fix --unattended --personal", "reinstall-apps --stale", "mac-settings",
                      "git-identity --set Alex Rivera 1234+alexrivera@users.noreply.github.com", "supernova-update --install",
                      "open /Applications/ChatGPT.app", "open -a Ghostty", "notification"):
