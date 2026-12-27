@@ -102,7 +102,9 @@ skipped() { printf '•  Skipped. To set it later, run: git identity\n'; }
 
 ask_identity() {
   local answer name email personal="" account="" suggested
-  if is_work_machine; then account="$(personal_account)" || account=""; else account="$("$gh" --active-account)" || account=""; fi
+  # What GitHub suggests is only for what isn't set yet.
+  if is_ready; then account=""
+  elif is_work_machine; then account="$(personal_account)" || account=""; else account="$("$gh" --active-account)" || account=""; fi
   # When this fails, gh prints GitHub's error where the answer would be.
   if [[ -n "$account" ]] && suggested="$(GH_TOKEN="$("$gh" auth token --hostname github.com --user "$account" 2>/dev/null)" \
     "$gh" api user --jq '.name // .login, "\(.id)+\(.login)@users.noreply.github.com"' 2>/dev/null)"; then
