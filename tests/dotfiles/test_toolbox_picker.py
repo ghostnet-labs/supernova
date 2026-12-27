@@ -17,6 +17,7 @@ import signal
 import sqlite3
 import struct
 import subprocess
+import sys
 import tempfile
 import termios
 import time
@@ -193,8 +194,9 @@ class PickerTests(unittest.TestCase):
             f"source {shlex.quote(str(helpers / 'fixture.zsh'))}; "
             "bindkey -e; _toolbox_init; _toolbox_init; "
             "_capture() { print -r -- \"CAPTURE:${BUFFER}:CURSOR:${CURSOR}:END\"; zle redisplay; }; "
-            "zle -N _capture; bindkey '^X^B' _capture; PROMPT='READY> '; print INITIALIZED\n")
-        self.read_until(b"INITIALIZED\r\n")
+            "zle -N _capture; bindkey '^X^B' _capture; PROMPT='READY''> '\n")
+        # The prompt, not the echo of that line: earlier keys don't reach the line editor.
+        self.read_until(b"READY> ")
         self.drain()
 
     def tearDown(self):
@@ -324,4 +326,6 @@ class PickerTests(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    sys.path.insert(0, str(ROOT / "tests/lib"))
+    import side_by_side
+    side_by_side.main()
