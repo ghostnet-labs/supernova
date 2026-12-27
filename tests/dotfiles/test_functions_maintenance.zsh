@@ -18,6 +18,34 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
+# Real pulls, side by side, with every result under its own repository.
+(
+  HOME="$tmp_root/real"
+  export GIT_CONFIG_GLOBAL="$tmp_root/gitconfig" GIT_CONFIG_NOSYSTEM=1
+  mkdir -p "$HOME/dev"
+  command git config --global user.name "Setup Test"
+  command git config --global user.email "setup-test@example.invalid"
+  command git init -q --bare -b main "$tmp_root/origin.git"
+  command git clone -q "$tmp_root/origin.git" "$HOME/dev/current" 2>/dev/null
+  command git -C "$HOME/dev/current" commit -q --allow-empty -m one
+  command git -C "$HOME/dev/current" push -q origin main
+  for name in behind diverged changed; do command git clone -q "$tmp_root/origin.git" "$HOME/dev/$name"; done
+  command git -C "$HOME/dev/diverged" commit -q --allow-empty -m mine
+  print -r -- one >"$HOME/dev/changed/file"
+  command git -C "$HOME/dev/changed" add file
+  command git -C "$HOME/dev/current" commit -q --allow-empty -m two
+  command git -C "$HOME/dev/current" push -q origin main
+  pull_status=0
+  pull_output="$(pull_repos)" || pull_status=$?
+  [[ "$pull_status" == 1 ]] || fail_test "a pull that failed returned $pull_status"
+  assert_contains "$pull_output" $'[RUNNING] dev/current\n[SKIP] dev/current — Already up to date.'
+  assert_contains "$pull_output" $'[RUNNING] dev/behind\n[COMPLETE] dev/behind'
+  assert_contains "$pull_output" $'[RUNNING] dev/diverged\n[FAIL] dev/diverged — fatal: Not possible to fast-forward, aborting.'
+  assert_contains "$pull_output" "[SKIP] dev/changed — tracked local changes"
+  assert_contains "$pull_output" "[INFO] Repositories: 1 updated, 1 up to date, 1 skipped, 1 failed."
+  assert_equals "$(command git -C "$HOME/dev/behind" log -1 --format=%s)" two
+) || exit 1
+
 mkdir -p "$tmp_root/dev/good/.git" "$tmp_root/dev/dirty/.git"
 HOME="$tmp_root"
 export XDG_CONFIG_HOME="$tmp_root/config" XDG_DATA_HOME="$tmp_root/data"
