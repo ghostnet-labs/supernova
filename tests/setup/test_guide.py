@@ -45,7 +45,7 @@ STANDINS = {
         hosts="$HOME/.config/gh/hosts.yml"
         case "$1 $2" in
           "auth login")
-            command -v git >/dev/null && git --version >/dev/null && [ ! -e "$FAKE/apple-tools" ] && echo "git was used" >>"$FAKE/mistakes"
+            command -v git >/dev/null && git --version >/dev/null && [ ! -e "$FAKE/apple-tools" ] && echo "Git was used before Apple's tools were there" >>"$FAKE/mistakes"
             printf '! One-time code (4F7K-29QD) copied to clipboard\\n'
             until [ -e "$FAKE/approved" ]; do sleep 0.05; done
             login="$(cat "$FAKE/approved")"; rm "$FAKE/approved"; mkdir -p "$HOME/.config/gh"
@@ -61,6 +61,8 @@ STANDINS = {
     "open": 'echo "open $*" >>"$FAKE/calls"',
     "osascript": 'echo "notification" >>"$FAKE/calls"',
     "caffeinate": "",
+    # Nothing here may change the settings of the Mac that runs this test.
+    **dict.fromkeys(("defaults", "hidutil", "killall", "launchctl"), 'echo "${0##*/} $*" >>"$FAKE/mistakes"; exit 1'),
 }
 
 # What the guide clones as supernova.
@@ -93,6 +95,7 @@ CHECKOUT = {
 
 def script(path: Path, body: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
+    path.unlink(missing_ok=True)
     path.write_text("#!/bin/sh\n" + body.strip() + "\n")
     path.chmod(0o755)
 
@@ -167,9 +170,10 @@ class GuideTest(unittest.TestCase):
             directory.mkdir()
         for name, body in STANDINS.items():
             script(bin_dir / name, body)
-        # The downloaded copy, which has no .git.
+        # The downloaded copy, which has no .git, and never the real mac-settings.sh.
         self.download = self.tmp / "download"
-        shutil.copytree(ROOT / "setup", self.download / "setup")
+        shutil.copytree(ROOT / "setup", self.download / "setup", ignore=shutil.ignore_patterns("mac-settings.sh"))
+        script(self.download / "setup/mac-settings.sh", CHECKOUT["setup/mac-settings.sh"])
         shutil.copytree(ROOT / "apps", self.download / "apps", ignore=lambda _, names: [n for n in names if n.endswith((".swift", ".png", ".rs"))])
         (self.download / "dotfiles/.bin").mkdir(parents=True)
         shutil.copy(ROOT / "dotfiles/.bin/gh", self.download / "dotfiles/.bin/gh")
@@ -193,7 +197,15 @@ class GuideTest(unittest.TestCase):
         git("tag", "v1.0.0", cwd=path)
         git("commit", "-q", "--allow-empty", "-m", "feat: not released", cwd=path)
 
+    def tearDown(self) -> None:
+        mistakes = self.fake / "mistakes"
+        self.assertEqual(mistakes.read_text() if mistakes.exists() else "", "")
+
     def start(self, name: str, **env: str) -> Terminal:
+        # The real one changes the Mac that runs this test, so nothing starts next to it.
+        for copy in self.tmp.rglob("mac-settings.sh"):
+            self.assertFalse(copy.is_symlink(), f"{copy} is a link")
+            self.assertEqual(copy.read_text(), "#!/bin/sh\n" + CHECKOUT["setup/mac-settings.sh"] + "\n", f"{copy} is the real one")
         guide = self.home / "dev/supernova/setup/guide.sh"
         guide = guide if guide.exists() else self.download / "setup/guide.sh"
         return Terminal(["/bin/bash", str(guide)], {**self.env, **env}, name)
@@ -252,7 +264,6 @@ class GuideTest(unittest.TestCase):
                      "git-identity --set Alex Rivera 1234+alexrivera@users.noreply.github.com", "supernova-update --install",
                      "open /Applications/ChatGPT.app", "open -a Ghostty", "notification"):
             self.assertIn(text, calls)
-        self.assertFalse((self.fake / "mistakes").exists(), "Git was used before Apple's tools were there")
         state = self.home / ".local/state/supernova"
         self.assertTrue((state / "tour").exists())
         self.assertFalse((state / "answers").exists())
