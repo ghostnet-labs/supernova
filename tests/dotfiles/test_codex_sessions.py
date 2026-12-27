@@ -230,6 +230,32 @@ class TranscriptDiscoveryTests(unittest.TestCase):
         self.assertLess(abs(process.started - time.time()), 60)
         self.assertIsNone(sys.modules["mac_processes"].process(pid))
 
+    @unittest.skipUnless(sys.platform == "darwin", "reads macOS processes")
+    def test_a_program_started_in_an_old_process_is_still_found(self) -> None:
+        import mac_processes
+
+        # Arguments are read for a process's first minute only, unless it runs another program: `exec codex` in a shell.
+        name = f"codex-{os.getpid()}"
+        child = subprocess.Popen(["shell", "-c", f"read line; exec -a {name} /bin/sleep 60"], executable="/bin/bash", stdin=subprocess.PIPE)
+        try:
+            clock = mock.Mock(monotonic=mock.Mock(return_value=1000.0))
+            with mock.patch.object(mac_processes, "time", clock), mock.patch.object(mac_processes, "others", {}):
+                self.assertEqual(mac_processes.named(name), [])
+                clock.monotonic.return_value += 61
+                with mock.patch.object(mac_processes, "command", wraps=mac_processes.command) as command:
+                    self.assertEqual(mac_processes.named(name), [])
+                self.assertNotIn(mock.call(child.pid), command.call_args_list)
+                child.stdin.write(b"\n")
+                child.stdin.flush()
+                deadline = time.monotonic() + 10
+                while not (found := mac_processes.named(name)) and time.monotonic() < deadline:
+                    time.sleep(0.05)
+            self.assertEqual([process.pid for process in found], [child.pid])
+        finally:
+            child.kill()
+            child.wait()
+            child.stdin.close()
+
     def test_daemon_held_rollouts_are_credited_to_the_tui_showing_them(self) -> None:
         started = int(datetime.fromisoformat("2026-09-02T12:00:03+00:00").timestamp())
         with tempfile.TemporaryDirectory() as temporary:

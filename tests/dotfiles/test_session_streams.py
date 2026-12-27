@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import runpy
 import select
+import sqlite3
 import subprocess
 import tempfile
 import unittest
@@ -308,6 +309,35 @@ class SnapshotTests(unittest.TestCase):
             self.codex_snapshot(
                 home, exercise, {agent.resolve(): CODEX["LiveRollout"](pid=1)}
             )
+
+    def test_codex_opens_its_database_only_after_a_change(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            home = Path(temporary)
+            rollout(home / "sessions/rollout-root.jsonl")
+            threads = sqlite3.connect(home / "state_5.sqlite")
+            threads.execute("pragma journal_mode=wal")
+            threads.execute("create table threads (id text, cwd text, name text)")
+            threads.execute("insert into threads values ('root', '/tmp', 'First')")
+            threads.commit()
+
+            def exercise(collect):
+                with mock.patch.object(sqlite3, "connect", wraps=sqlite3.connect) as connect:
+                    self.assertEqual([collect()["sessions"][0]["title"] for _ in range(3)], ["First"] * 3)
+                    self.assertEqual(connect.call_count, 1)
+                    # Codex keeps the database open, so this reaches only its log.
+                    threads.execute("update threads set name = 'Second'")
+                    threads.commit()
+                    self.assertEqual([collect()["sessions"][0]["title"] for _ in range(2)], ["Second"] * 2)
+                    self.assertEqual(connect.call_count, 2)
+                    # One that can't be read isn't taken for an empty one.
+                    threads.execute("update threads set name = 'Third'")
+                    threads.commit()
+                    with mock.patch.object(sqlite3, "connect", side_effect=sqlite3.OperationalError("busy")):
+                        collect()
+                    self.assertEqual(collect()["sessions"][0]["title"], "Third")
+
+            self.codex_snapshot(home, exercise)
+            threads.close()
 
     def test_rollouts_from_before_thread_source_stream_as_roots(self):
         with tempfile.TemporaryDirectory() as temporary:

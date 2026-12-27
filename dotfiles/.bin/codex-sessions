@@ -2558,6 +2558,24 @@ def stream_snapshots(options: ReportOptions) -> int:
     transcripts = JsonlCache.persistent("codex", home)
     queue = CodexQueue(home)
     metadata_cache = {}
+    database = home / "state_5.sqlite"
+    threads: list = [None, {}]
+
+    def thread_index():
+        """The threads and their names, read again only after a change: just opening the database writes 32 KB."""
+        stamp = []
+        for path in (database, database.with_name("state_5.sqlite-wal"), database.with_name("session_index.jsonl")):
+            try:
+                info = path.stat()
+            except OSError:
+                continue
+            if info.st_size:  # Opening the database makes an empty log.
+                stamp.append((path.name, info.st_ino, info.st_size, info.st_mtime_ns))
+        if stamp != threads[0]:
+            index = load_thread_index(database)
+            # A database that couldn't be read is tried again at the next look.
+            threads[:] = (stamp if any("cwd" in row for row in index.values()) else None), index
+        return threads[1]
 
     def snapshot():
         if not home.is_dir():
@@ -2576,7 +2594,7 @@ def stream_snapshots(options: ReportOptions) -> int:
                 metadata_cache[path] = (stamp, metadata)
                 if metadata:
                     files.append({"path": path, "stat": stat, "metadata": metadata, "archived": archived})
-        index = load_thread_index(home / "state_5.sqlite")
+        index = thread_index()
         live = live_rollouts(home / "sessions", strict=True)
         counts = Counter(str(info["metadata"].get("session_id")) for info in files if info["metadata"].get("thread_source") == "subagent")
         roots, agents = {}, {}

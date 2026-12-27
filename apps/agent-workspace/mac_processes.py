@@ -5,6 +5,7 @@ from __future__ import annotations
 import ctypes
 import os
 import struct
+import time
 from typing import NamedTuple, Optional
 
 # From <sys/proc_info.h> and <sys/sysctl.h>.
@@ -21,6 +22,7 @@ libc = ctypes.CDLL(None)
 libc.proc_pidinfo.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_uint64, ctypes.c_void_p, ctypes.c_int]
 libc.proc_pidfdinfo.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_void_p, ctypes.c_int]
 buffer = ctypes.create_string_buffer(1024 * 1024)  # The most that a process's arguments and environment can take.
+others: dict[tuple, float] = {}  # When `named` first saw each process that isn't the one it looks for.
 
 
 class Process(NamedTuple):
@@ -61,8 +63,23 @@ def process(pid: int) -> Optional[Process]:
 
 
 def named(name: str) -> list[Process]:
-    """This user's processes whose command is `name`, by itself or with a path."""
-    matches = [pid for pid in pids() if (found := command(pid)) and found[0] and os.path.basename(found[0][0]) == name]
+    """This user's processes whose command is `name`, by itself or with a path.
+
+    Reading the arguments of every process takes most of a look, so those of another one are read for its first minute
+    only: long enough for Node, which starts under its own name. Running another program changes the name in the key.
+    """
+    global others
+    now, seen, matches = time.monotonic(), {}, []
+    for pid in pids():
+        if libc.proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, buffer, 136) != 136:
+            continue
+        key = (name, pid, *struct.unpack_from("48x48s24x16s", buffer))  # Its names and when it started.
+        since = others.get(key, now)
+        if now - since < 60 and (found := command(pid)) and found[0] and os.path.basename(found[0][0]) == name:
+            matches.append(pid)
+        else:
+            seen[key] = since
+    others = seen
     return [match for pid in matches if (match := process(pid))]
 
 
