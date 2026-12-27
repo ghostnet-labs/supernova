@@ -91,6 +91,64 @@ extension Data {
     }
 }
 
+/// GitHub'"'"'s answers about the PRs of one repository. It lists them by `place`, a time that some comments leave behind.
+final class PullServer: @unchecked Sendable {
+    struct Pull { var title = "Fixture", draft = false, updated = 0, place = 0 }
+    private(set) var pulls: [Int: Pull] = [:]
+    private var clock = 0
+    var avatar = "old", isDown = false
+
+    func change(_ numbers: some Sequence<Int>, moves: Bool = true, _ edit: (inout Pull) -> Void = { _ in }) {
+        for number in numbers {
+            clock += 1
+            var pull = pulls[number] ?? Pull()
+            pull.updated = clock
+            if moves { pull.place = clock }
+            edit(&pull)
+            pulls[number] = pull
+        }
+    }
+    func editWithinSameSecond(_ number: Int, title: String) { pulls[number]!.title = title }
+    func close(_ numbers: some Sequence<Int>) { numbers.forEach { pulls[$0] = nil } }
+
+    private var listed: [Int] { pulls.keys.sorted { pulls[$0]!.place > pulls[$1]!.place } }
+    private func time(_ pull: Pull) -> String { Date(timeIntervalSince1970: 1_790_000_000 + Double(pull.updated)).ISO8601Format() }
+    /// What the app must show.
+    var rows: [String] {
+        listed.prefix(1_000).sorted { pulls[$0]!.updated > pulls[$1]!.updated }.map {
+            "\($0) \(pulls[$0]!.title) \(pulls[$0]!.draft) \(time(pulls[$0]!)) \(avatar)"
+        }
+    }
+    static func rows(_ pulls: [OpenPullRequest]) -> [String] {
+        pulls.map(\.event).map {
+            "\($0.pullNumber!) \($0.title!) \($0.pullState == .draft) \($0.createdAt.ISO8601Format()) \($0.avatarURL!.lastPathComponent)"
+        }
+    }
+
+    private func node(_ number: Int, brief: Bool = false) -> Any {
+        guard let pull = pulls[number] else { return NSNull() }
+        if brief { return ["number": number, "updated_at": time(pull)] }
+        return ["state": "OPEN", "number": number, "title": pull.title, "draft": pull.draft, "updated_at": time(pull),
+                "html_url": "https://github.com/acme/rocket/pull/\(number)",
+                "user": ["login": "alice", "avatar_url": "https://avatars.example.com/\(avatar)"]]
+    }
+    func answer(_ request: URLRequest) -> EventPages.Reply {
+        guard request.url!.path == "/graphql" else { return (200, [:], Data("[]".utf8)) }
+        if isDown { return (502, [:], Data("{}".utf8)) }
+        let sent = try! JSONSerialization.jsonObject(with: Data(reading: request.httpBodyStream!)) as! [String: Any]
+        let query = sent["query"] as! String
+        var repository: [String: Any] = [:]
+        for match in query.matches(of: #/(\w+): pullRequest\(number: (\d+)\)/#) { repository[String(match.1)] = node(Int(match.2)!) }
+        for match in query.matches(of: #/(?:(\w+): )?pullRequests\(states: OPEN, first: 100(?:, after: "(\d+)")?,/#) {
+            let rest = listed.filter { pulls[$0]!.place < match.2.flatMap { Int($0) } ?? .max }, page = rest.prefix(100)
+            repository[match.1.map(String.init) ?? "pullRequests"] = ["totalCount": pulls.count, "nodes": page.map { node($0, brief: match.1 != nil) },
+                "pageInfo": ["hasNextPage": rest.count > 100, "startCursor": page.first.map { "\(pulls[$0]!.place)" } as Any,
+                             "endCursor": page.last.map { "\(pulls[$0]!.place)" } as Any]]
+        }
+        return (200, [:], try! JSONSerialization.data(withJSONObject: ["data": ["repository": repository]]))
+    }
+}
+
 @main
 struct Check {
     static func main() async throws {
@@ -98,6 +156,7 @@ struct Check {
         defer { URLProtocol.unregisterClass(EventPages.self) }
         try await checkRepositories()
         try await checkFeeds()
+        try await checkPullChanges()
         try await checkPolling()
         let data = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1]))
         let array = try JSONSerialization.jsonObject(with: data) as! [[String: Any]]
@@ -339,29 +398,32 @@ func checkBackgroundPulls(root: String) async throws {
     try await settled(model)
     precondition(model.pulls.map { $0.event.pullNumber } == [5] && EventPages.count == 2, "A closed panel must refresh PRs once an hour")
 
-    // Each list is two pages of one PR: 1 and 9, then 2 and 9.
-    var newest = 1
-    EventPages.stub { request in
-        guard request.url!.path == "/graphql" else { return (200, [:], Data("[]".utf8)) }
-        let sent = try! JSONSerialization.jsonObject(with: Data(reading: request.httpBodyStream!)) as! [String: Any]
-        let first = (sent["variables"] as! [String: String])["after"] == nil, number = first ? newest : 9
-        let list: [String: Any] = ["totalCount": 2, "pageInfo": ["hasNextPage": first, "endCursor": "next"],
-            "nodes": [["number": number, "title": "Fixture", "html_url": "https://github.com/acme/rocket/pull/\(number)",
-                       "updated_at": "2026-10-0\(first ? newest + 1 : 1)T12:00:00Z"]]]
-        return (200, [:], try! JSONSerialization.data(withJSONObject: ["data": ["repository": ["pullRequests": list]]]))
-    }
+    // With a login, so without searches, a closed panel refreshes PRs with each cycle.
+    let server = PullServer()
+    server.change([9, 1])
+    EventPages.stub(server.answer)
     let listing = ActivityModel(repositoryRoot: root, defaults: defaults, client: GitHubClient(token: { _ in "fixture" }), now: { now })
-    listing.pullsAreSelected = true
-    listing.panelIsOpen = true
     try await settled(listing)
     var lists: [[Int?]] = []
     let updates = listing.$pulls.dropFirst().sink { lists.append($0.map { $0.event.pullNumber }) }
-    newest = 2
+    server.change([2])
+    server.close([1])
+    now = now.addingTimeInterval(900)
+    listing.refresh()
+    try await settled(listing)
+    precondition(lists == [[2, 1, 9], [2, 9]], "New PRs must join the last list at once, then the full list replaces it: \(lists)")
+    server.isDown = true
+    server.change([3])
+    now = now.addingTimeInterval(900)
+    listing.refresh()
+    try await settled(listing)
+    precondition(lists.count == 2 && listing.pullsError?.contains("HTTP 502") == true, "A failed refresh must keep the list and say why")
+    server.isDown = false
     now = now.addingTimeInterval(900)
     listing.refresh()
     try await settled(listing)
     updates.cancel()
-    precondition(lists == [[2, 1, 9], [2, 9]], "New PRs must join the last list at once, then the full list replaces it: \(lists)")
+    precondition(PullServer.rows(listing.pulls) == server.rows && listing.pullsError == nil, "The next refresh must catch up")
 
     EventPages.stub { request in
         guard request.url!.path.hasSuffix("/events") else { return (200, [:], Data(#"{"total_count":0,"items":[]}"#.utf8)) }
@@ -495,18 +557,16 @@ func checkFeeds() async throws {
         let sent = try! JSONSerialization.jsonObject(with: Data(reading: request.httpBodyStream!)) as! [String: Any]
         let query = sent["query"] as! String, variables = sent["variables"] as! [String: String]
         precondition(variables["owner"] == "acme" && variables["name"] == "rocket")
-        // GitHub rejects a variable that is declared but not used.
-        precondition(query.components(separatedBy: "$after").count == (variables["after"] == nil ? 1 : 3))
         let bot: [String: Any] = ["__typename": "Bot", "login": "helper", "html_url": "https://github.com/apps/helper"]
         let repository: [String: Any]
         if query.contains("p7: pullRequest(number: 7)") {
             repository = ["p7": ["title": "Retry uploads", "merged_at": "2026-10-04T12:00:00Z", "merged_by": bot]]
         } else {
-            let first = variables["after"] == nil
-            precondition(first || variables["after"] == "page-2")
+            let first = !query.contains("after:")
+            precondition(first || query.contains(#"after: "page-2""#))
             repository = ["pullRequests": ["totalCount": 2,
-                "pageInfo": ["hasNextPage": first, "endCursor": first ? "page-2" : "end"],
-                "nodes": [["number": first ? 1 : 2, "title": "Fixture", "draft": !first, "user": first ? bot : NSNull(),
+                "pageInfo": ["hasNextPage": first, "startCursor": "start", "endCursor": first ? "page-2" : "end"],
+                "nodes": [["state": "OPEN", "number": first ? 1 : 2, "title": "Fixture", "draft": !first, "user": first ? bot : NSNull(),
                            "html_url": "https://github.com/acme/rocket/pull/1", "updated_at": "2026-10-04T12:00:00Z"] as [String: Any]]]]
         }
         return (200, [:], try! JSONSerialization.data(withJSONObject: ["data": ["repository": repository]]))
@@ -566,6 +626,50 @@ func checkFeeds() async throws {
     login = "fixture"
     let loggedIn = try? await late.fetch(repos: ["acme/rocket"])
     precondition(loggedIn != nil, "A login saved once the requests without one are used up must be found")
+}
+
+// Every refresh must give the list that GitHub has, and ask only for what changed when that is enough.
+@MainActor
+func checkPullChanges() async throws {
+    let server = PullServer()
+    var now = Date()
+    let client = GitHubClient(now: { now }, token: { _ in "fixture" })
+    EventPages.stub(server.answer)
+    func check(_ change: String, requests: Int) async throws {
+        let before = EventPages.count
+        let found = try await client.openPulls(repos: ["acme/rocket"])
+        precondition(PullServer.rows(found.pulls) == server.rows && found.total == server.pulls.count
+                     && found.incomplete == (server.pulls.count > 1_000), "\(change): the list must match GitHub")
+        precondition(EventPages.count - before == requests, "\(change): \(EventPages.count - before) requests, not \(requests)")
+    }
+    server.change(1...250)
+    try await check("First load", requests: 3)
+    try await check("Nothing", requests: 1)
+    server.change([20, 251]) { $0.title = "Changed"; $0.draft.toggle() }
+    server.close([30, 250])
+    try await check("An update, a new PR, and two closed ones", requests: 2)
+    server.change([10], moves: false)
+    try await check("A comment that leaves the PR in its place", requests: 2)
+    server.editWithinSameSecond(10, title: "Changed again")
+    try await check("A second change in the same second", requests: 1)
+    server.change(1...120)
+    try await check("More changes than a page has", requests: 1 + 3)
+    server.avatar = "new"
+    now = now.addingTimeInterval(86_400)
+    try await check("A day, for new avatars", requests: 3)
+
+    server.change(300...1_299)
+    try await check("More PRs than the app shows", requests: 1 + 10)
+    server.change([5])
+    try await check("One from below the limit", requests: 2)
+    server.close([1_000, 1_001])
+    try await check("One below the limit moves up", requests: 1 + 10)
+    server.change(6...120)
+    try await check("More from below the limit than a page has", requests: 1 + 10)
+    server.close(Array(server.pulls.keys))
+    try await check("No open PRs", requests: 1 + 1)
+    server.change([1])
+    try await check("The first PR", requests: 2)
 }
 
 @MainActor
