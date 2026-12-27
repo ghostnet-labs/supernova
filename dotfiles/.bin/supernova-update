@@ -7,7 +7,7 @@
 set -euo pipefail
 
 usage() {
-  printf '%s\n' 'Usage:
+  setup_status_help 'Usage:
   supernova-update [ACTION]
 
 Description:
@@ -16,44 +16,44 @@ Description:
   checkout there, runs ./setup.sh --fix, and compares ./setup.sh --check with
   the result from before. If more checks fail, it goes back to the previous
   version; otherwise it rebuilds the macOS apps whose source changed and
-  installs those this Mac does not have yet. A work overlay is updated the same
-  way.
+  installs those this Mac does not have yet. A work overlay is updated the
+  same way.
 
   Then it brings the Homebrew tools and apps that supernova manages, and the
   plugins of Neovim, to the versions that the release was tested with. An app
   that is open, and tmux or Herdr with a session, waits until it is closed.
   Leave one alone on this machine with: brew pin NAME
 
-  It never moves a checkout backwards, and leaves one alone that has uncommitted
-  changes, is on another branch, or has commits of its own. That counts as a
-  failure once a newer version has waited three days. Codex and Claude
-  settings changed on this machine stay, unless the release changes those files.
-  A file that an app rewrites by itself (btop.conf) is put back, after a copy to
-  ~/.dotfiles-backup.
+  It never moves a checkout backwards, and leaves one alone that has
+  uncommitted changes, is on another branch, or has commits of its own. That
+  counts as a failure once a newer version has waited three days. Codex and
+  Claude settings changed on this machine stay, unless the release changes
+  those files. A file that an app rewrites by itself (btop.conf) is put back,
+  after a copy to ~/.dotfiles-backup.
 
 Options:
   --status      Show this machine'\''s last update, or every machine'\''s with a
                 report repository (default).
-  --now         Update now. In a terminal, setup asks before it repairs and can
-                ask for your password; otherwise it runs unattended, and a
+  --now         Update now. In a terminal, setup asks before it repairs and
+                can ask for your password; otherwise it runs unattended, and a
                 release that needs your password is not kept.
   --undo        Go back to the release before this one. Updates by itself then
                 stay there until there is a newer release than the undone one.
   --asked       Do what another computer asked of this one in the report
                 repository, if anything: update, or go back one release.
-  --install     Update every day at 5:00 and 17:00, or once the machine is awake
-                again.
-                Results also go to a private GitHub repository named machines
-                with the same owner as supernova, if this machine can write to
-                it. It then runs --asked every five minutes too. A work machine
-                keeps its results to itself, and takes no requests.
+  --install     Update every day at 5:00 and 17:00, or once the machine is
+                awake again. Results also go to a private GitHub repository
+                named machines with the same owner as supernova, if this
+                machine can write to it. It then runs --asked every five
+                minutes too. A work machine keeps its results to itself, and
+                takes no requests.
   --report URL  With --install, record results in this Git repository instead,
                 as a machines/NAME branch. Use a private one: results name the
                 machine, what is installed on it, and what failed.
   --uninstall   Stop updating by itself.
-  --tools off   Leave Homebrew'\''s tools and apps on this machine alone; --tools on
-                updates them again.
-  -h, --help    Show this help message and exit.
+  --tools off   Leave Homebrew'\''s tools and apps on this machine alone; --tools
+                on updates them again.
+  -h, --help    Show this help.
 
 Examples:
   supernova-update
@@ -643,8 +643,7 @@ main() {
     set_tools false
     return
   elif (($# > 1)); then
-    usage >&2
-    return 2
+    setup_status_usage_error supernova-update "wrong number of arguments" || return
   fi
   case "$action" in
     -h | --help) usage ;;

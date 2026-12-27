@@ -13,7 +13,7 @@ readonly app_name="Awake"
 readonly executable="Awake"
 
 usage() {
-  printf '%s\n' 'Usage:
+  setup_status_help 'Usage:
   awake [ACTION]
 
 Description:
@@ -21,13 +21,13 @@ Description:
   One toggle keeps the Mac and displays awake; Mouse Jiggle is independent.
 
 Options:
-  --install     Build with the macOS 15 SDK, quit the running copy, and install
-                in ~/Applications. Opens the app if it was open or is new.
-  --open        Open the installed app.
-  --status      Show whether the app is installed (default).
-  --uninstall   Quit and remove the installed app. Disable Launch at Login
-                in the app before uninstalling.
-  -h, --help    Show this help message and exit.
+  --install    Build with the macOS 15 SDK, quit the running copy, and install
+               in ~/Applications. Opens the app if it was open or is new.
+  --open       Open the installed app.
+  --status     Show whether the app is installed (default).
+  --uninstall  Quit and remove the installed app. Disable Launch at Login in
+               the app before uninstalling.
+  -h, --help   Show this help.
 
 Examples:
   awake --install
@@ -36,11 +36,11 @@ Examples:
   reinstall-apps awake
 
 Environment:
-  AWAKE_APP_DIR   Install directory (default: ~/Applications).'
+  AWAKE_APP_DIR  Install directory (default: ~/Applications).'
 }
 
 action="--status"
-if (($# > 1)); then usage >&2; exit 2; fi
+(($# <= 1)) || setup_status_usage_error awake "wrong number of arguments" || exit
 if (($# == 1)); then
   case "$1" in
     -h|--help) usage; exit 0 ;;

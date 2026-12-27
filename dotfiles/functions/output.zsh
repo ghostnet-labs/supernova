@@ -11,6 +11,7 @@ _say_library="${${(%):-%x}:A:h:h:h}/setup/status_output.sh"
 #   _say usage NAME TEXT      NAME was called wrongly; returns 2
 #   _say head FORMAT TEXT...  the first row of a table, like printf
 #   _say table TEXT           a table whose first row has the names of the columns
+#   _say help [TEXT]          a help screen, from TEXT or stdin
 #   _say start TEXT [FILE]    a spinner, until the next result or "_say clear"
 _say() {
   # The library must not get the user's aliases, and its spinner is no job of theirs.

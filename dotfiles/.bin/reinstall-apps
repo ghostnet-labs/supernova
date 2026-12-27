@@ -13,34 +13,34 @@ set -euo pipefail
 source "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../../setup/status_output.sh"
 
 usage() {
-  printf '%s\n' 'Usage:
+  setup_status_help 'Usage:
   reinstall-apps [--stale] [--list] [APP...]
 
 Description:
   Rebuild every macOS app under apps/ (each directory with an Info.plist) and
   restart it on the new build by running each app'\''s own --install, all in
-  parallel. An app that was left out in supernova setup is only built when it is
-  named. An install quits the running copy only after its build succeeds,
-  so a failed build leaves the old copy running and its log is printed.
-  Exits 1 if any app fails. With a work overlay (WORK_ROOT and
-  JOB exported by .zshrc), apps under WORK_ROOT/apps are included too; their
-  installers live in WORK_ROOT/JOB/bin-JOB.
+  parallel. An app that was left out in supernova setup is only built when it
+  is named. An install quits the running copy only after its build succeeds,
+  so a failed build leaves the old copy running and its log is printed. Exits
+  1 if any app fails. With a work overlay (WORK_ROOT and JOB exported by
+  .zshrc), apps under WORK_ROOT/apps are included too; their installers live
+  in WORK_ROOT/JOB/bin-JOB.
 
   Each successful install records the committed source it was built from (its
   apps/ directory, its installer, and what that uses of apps/lib) in
-  .local/app-builds/. --stale
-  rebuilds only apps whose committed source has changed since, or that have no
-  record yet, and skips one whose installer exits 3 because a tool it needs
-  isn'\''t installed. A build from uncommitted edits is not recorded, so the app stays
-  stale until it is rebuilt from a clean tree.
+  .local/app-builds/. --stale rebuilds only apps whose committed source has
+  changed since, or that have no record yet, and skips one whose installer
+  exits 3 because a tool it needs isn'\''t installed. A build from uncommitted
+  edits is not recorded, so the app stays stale until it is rebuilt from a
+  clean tree.
 
 Options:
-  APP           Reinstall only this app, named by its apps/ directory
-                (default: every app that isn'\''t left out).
-  --stale       Rebuild only apps whose source changed since their last install,
-                and remove Hardware Planner, which was dropped. Its data stays.
-  --list        Print each app and its installer instead of reinstalling.
-  -h, --help    Show this help message and exit.
+  APP         Reinstall only this app, named by its apps/ directory
+              (default: every app that isn'\''t left out).
+  --stale     Rebuild only apps whose source changed since their last install,
+              and remove Hardware Planner, which was dropped. Its data stays.
+  --list      Print each app and its installer instead of reinstalling.
+  -h, --help  Show this help.
 
 Examples:
   reinstall-apps

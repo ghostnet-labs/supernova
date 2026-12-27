@@ -24,16 +24,16 @@ k8s_switch() {
 }
 
 _kget_notready_help() {
-  cat <<'EOF'
+  _say help <<'EOF'
 Usage:
-  kget_notready [options]
+  kget_notready [OPTIONS]
 
 Description:
   List Kubernetes nodes whose Ready status is not exactly Ready.
 
 Options:
-  -h, --help    Show this help menu.
-  -w, --watch   Refresh every two seconds.
+  -w, --watch  Refresh every two seconds.
+  -h, --help   Show this help.
 
 Examples:
   kget_notready
@@ -43,17 +43,17 @@ EOF
 }
 
 _kget_labels_help() {
-  cat <<'EOF'
+  _say help <<'EOF'
 Usage:
-  kget_labels [options] <node-name> [kubectl-args...]
+  kget_labels [OPTIONS] <node-name> [kubectl-args...]
 
 Description:
   Print one Kubernetes node's labels as key=value pairs. Extra arguments are
   passed to kubectl get node before this helper requests JSON output.
 
 Options:
-  -h, --help    Show this help menu.
-  -w, --watch   Refresh every two seconds.
+  -w, --watch  Refresh every two seconds.
+  -h, --help   Show this help.
 
 Examples:
   kget_labels rack1-node1
@@ -63,17 +63,17 @@ EOF
 }
 
 _kget_taints_help() {
-  cat <<'EOF'
+  _say help <<'EOF'
 Usage:
-  kget_taints [options] <node-name> [kubectl-args...]
+  kget_taints [OPTIONS] <node-name> [kubectl-args...]
 
 Description:
   Print one Kubernetes node's taints as key=value:effect entries. Extra
   arguments are passed to kubectl get node before this helper requests JSON.
 
 Options:
-  -h, --help    Show this help menu.
-  -w, --watch   Refresh every two seconds.
+  -w, --watch  Refresh every two seconds.
+  -h, --help   Show this help.
 
 Examples:
   kget_taints rack1-node1
@@ -83,16 +83,16 @@ EOF
 }
 
 _knodes_help() {
-  cat <<'EOF'
+  _say help <<'EOF'
 Usage:
-  knodes [options] <rack-name> [rack-name ...]
+  knodes [OPTIONS] <rack-name> [rack-name ...]
 
 Description:
   List Kubernetes nodes belonging to one or more racks.
 
 Options:
-  -h, --help    Show this help menu.
-  -w, --watch   Refresh every two seconds.
+  -w, --watch  Refresh every two seconds.
+  -h, --help   Show this help.
 
 Examples:
   knodes rack1
@@ -102,16 +102,16 @@ EOF
 }
 
 _kpods_help() {
-  cat <<'EOF'
+  _say help <<'EOF'
 Usage:
-  kpods [options] <node-name>
+  kpods [OPTIONS] <node-name>
 
 Description:
   List Pods across all namespaces scheduled on one Kubernetes node.
 
 Options:
-  -h, --help    Show this help menu.
-  -w, --watch   Refresh every two seconds.
+  -w, --watch  Refresh every two seconds.
+  -h, --help   Show this help.
 
 Examples:
   kpods rack1-node1

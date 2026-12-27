@@ -180,10 +180,9 @@ else
 fi
 
 _why_help() {
-  cat <<'EOF'
+  _say help <<'EOF'
 Usage:
   why [--body] COMMAND
-  why -h | --help
 
 Description:
   Explain how Zsh resolves COMMAND. Aliases are always printed in full;
@@ -191,8 +190,8 @@ Description:
   Same-named executables found later on PATH are also listed.
 
 Options:
-  --body        Print a shell function's complete definition.
-  -h, --help    Show this help menu.
+  --body      Print a shell function's complete definition.
+  -h, --help  Show this help.
 
 Examples:
   why ll
@@ -330,26 +329,26 @@ why() {
 }
 
 _paths_help() {
-  cat <<'EOF'
+  _say help <<'EOF'
 Usage:
   paths
-  paths -h | --help
 
 Description:
   Audit PATH entries in command-resolution order. STATUS identifies missing
-  paths, non-directories, directories that cannot be searched, and empty entries
-  that resolve to the current directory. DUP points to the first equivalent
-  entry, including directories reached through different symlink paths.
+  paths, non-directories, directories that cannot be searched, and empty
+  entries that resolve to the current directory. DUP points to the first
+  equivalent entry, including directories reached through different symlink
+  paths.
 
 Options:
-  -h, --help    Show this help menu.
+  -h, --help  Show this help.
 
 Examples:
   paths
   PATH="$HOME/.local/bin:/usr/bin:/usr/bin" paths
 
 Environment:
-  PATH          Ordered list of directories to inspect.
+  PATH  Ordered list of directories to inspect.
 EOF
 }
 
@@ -427,10 +426,9 @@ paths() {
 }
 
 _topcmds_help() {
-  cat <<'EOF'
+  _say help <<'EOF'
 Usage:
   topcmds [LIMIT]
-  topcmds -h | --help
 
 Description:
   Summarize the most frequently recorded commands in Zsh history. Commands run
@@ -438,15 +436,15 @@ Description:
   without flushing or modifying the current shell's history.
 
 Options:
-  LIMIT         Number of commands to show (default: 15).
-  -h, --help    Show this help menu.
+  LIMIT       Number of commands to show (default: 15).
+  -h, --help  Show this help.
 
 Examples:
   topcmds
   topcmds 25
 
 Environment:
-  HISTFILE      History file to inspect (default: $HOME/.zsh_history).
+  HISTFILE  History file to inspect (default: $HOME/.zsh_history).
 EOF
 }
 
@@ -567,7 +565,7 @@ topcmds() {
 }
 
 _toolbox_help() {
-  cat <<'EOF'
+  _say help <<'EOF'
 Usage:
   toolbox [--history] [--catalog] [FILTER]
   toolbox [--history] [--catalog] --pick [FILTER]
@@ -577,38 +575,50 @@ Usage:
   toolbox --pending [--json] [--scope S]
   toolbox --review [--scope S]
   toolbox --save COMMAND --description TEXT [--tag TAG] [--scope S]
-  toolbox --accept ID --description TEXT [--command TEXT] [--tag TAG] [--scope S]
+  toolbox --accept ID --description TEXT [--command TEXT] [--tag TAG]
+          [--scope S]
   toolbox --reject ID [--scope S]
-  toolbox -h | --help
 
 Description:
-  List everything these dotfiles and the work overlay add to this shell: functions,
-  commands on PATH, aliases, and Git aliases. Nothing has to be registered.
-  With no arguments at an interactive prompt, open the picker: one row per
-  command, with its examples in the preview, where ←/→ choose the one Enter
-  inserts. --catalog adds reviewed catalogs and --history adds every distinct
-  command in scoped local Atuin history; helpers appear first, then catalogs
-  and history. Work requires the active Work environment. History is read live;
-  no collection or review is needed to search. FILTER matches names, sources,
-  descriptions, categories, and full command text. Metadata is read from
-  comments; discovery never executes a helper. Shadowed alternatives are
-  flagged in the table and detailed by --describe and --json.
+  List everything these dotfiles and the work overlay add to this shell:
+  functions, commands on PATH, aliases, and Git aliases. Nothing has to be
+  registered. With no arguments at an interactive prompt, open the picker: one
+  row per command, with its examples in the preview, where ←/→ choose the one
+  Enter inserts. --catalog adds reviewed catalogs and --history adds every
+  distinct command in scoped local Atuin history; helpers appear first, then
+  catalogs and history. Work requires the active Work environment. History is
+  read live; no collection or review is needed to search. FILTER matches
+  names, sources, descriptions, categories, and full command text. Metadata is
+  read from comments; discovery never executes a helper. Shadowed alternatives
+  are flagged in the table and detailed by --describe and --json.
+
+  Ctrl+X Ctrl+T opens the picker too, when that key is unbound, and Escape
+  keeps what you typed. --pick needs an interactive shell and fzf; it puts the
+  selection on the next prompt. Catalog writes require gitleaks and secret
+  screening, and are never committed for you.
 
 Options:
-  FILTER              Show only matching commands.
-  --catalog           Include reviewed command catalogs (excluded by default).
-  --history           Include local Atuin history (excluded by default).
-  --pick [FILTER]     Pick an example with fzf and insert it for editing, never run it.
-  --describe NAME     Show source, argument hints, examples, and shadowed alternatives.
-  --json [FILTER]     Emit schema_version 1 with a commands array (empty on no match).
-  --collect-history  Collect catalog candidates; not needed for history search.
+  FILTER             Show only matching commands.
+  --catalog          Include reviewed command catalogs (excluded by default).
+  --history          Include local Atuin history (excluded by default).
+  --pick [FILTER]    Pick an example with fzf and insert it for editing, never
+                     run it.
+  --describe NAME    Show source, argument hints, examples, and shadowed
+                     alternatives.
+  --json [FILTER]    Emit schema_version 1 with a commands array (empty on no
+                     match).
+  --collect-history  Collect catalog candidates; not needed for history
+                     search.
   --pending          Show pending candidates; --json emits structured output.
-  --review           Review local candidates interactively; requires a terminal.
-  --save COMMAND     Scan and save literal command text with --description TEXT.
+  --review           Review local candidates interactively; requires a
+                     terminal.
+  --save COMMAND     Scan and save literal command text with --description
+                     TEXT.
   --accept ID        Scan and accept a candidate with --description TEXT.
   --reject ID        Dismiss a candidate without adding it to a catalog.
-  --scope S          Catalog operations: personal or the active work-JOB scope.
-  -h, --help          Show this help menu.
+  --scope S          Catalog operations: personal or the active work-JOB
+                     scope.
+  -h, --help         Show this help.
 
 Examples:
   toolbox
@@ -620,19 +630,17 @@ Examples:
   toolbox --json home
   toolbox --collect-history --limit 200
   toolbox --review
-  toolbox --save 'git log -5 --oneline' --description 'Review recent commits' --tag git
+  toolbox --save 'git log -5 --oneline' --description 'Review recent commits'
 
 Environment:
   WORK_ENV         Include work commands only when set to true.
   JOB              Active job; selects $WORK_DIR/bin-$JOB.
   WORK_DIR         Work overlay directory ($WORK_ROOT/$JOB) set by .zshrc.
-  SETUP_DIR        Repository root (defaults to the one holding dotfiles/functions/).
+  SETUP_DIR        Repository root
+                   (defaults to the one holding dotfiles/functions/).
   XDG_CONFIG_HOME  Catalog location overrides in toolbox/config.json.
-  XDG_DATA_HOME    Atuin history under atuin/scopes/SCOPE/; catalogs under toolbox/.
-  Catalog writes require gitleaks and secret screening; no automatic commits.
-  Ctrl+X Ctrl+T opens the picker in ZLE when that key is unbound. Escape keeps the
-  original buffer. --pick needs an interactive shell; it pushes a selection onto
-  the next editable prompt. Python 3 renders metadata; fzf is required for picking.
+  XDG_DATA_HOME    Atuin history under atuin/scopes/SCOPE/; catalogs under
+                   toolbox/.
 EOF
 }
 
@@ -838,7 +846,7 @@ toolbox() {
     --save)
       shift
       if [[ "${1:-}" == -h || "${1:-}" == --help ]]; then
-        _toolbox_catalog save --help; return $?
+        _toolbox_help; return 0
       fi
       (( $# )) || { _say usage toolbox '--save requires COMMAND and --description TEXT'; return 2; }
       _toolbox_catalog save "--command=$1" "${@:2}"; return $? ;;
@@ -870,10 +878,9 @@ toolbox() {
 }
 
 _when_help() {
-  cat <<'EOF'
+  _say help <<'EOF'
 Usage:
   when TIME
-  when -h | --help
 
 Description:
   Convert epoch seconds, epoch milliseconds, ISO-8601 timestamps, and common
@@ -881,7 +888,7 @@ Description:
   epoch seconds. Times without a timezone are interpreted as Mountain time.
 
 Options:
-  -h, --help    Show this help menu.
+  -h, --help  Show this help.
 
 Examples:
   when 1788460200

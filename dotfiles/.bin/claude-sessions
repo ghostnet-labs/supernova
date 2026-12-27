@@ -72,6 +72,7 @@ class LiveSession:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="claude-sessions",
+        usage="claude-sessions [OPTIONS]",
         description="List local Claude Code sessions and focus or resume one. Rows use the codex-sessions JSON contract.",
         epilog=(
             "Examples:\n"
@@ -80,11 +81,11 @@ def build_parser() -> argparse.ArgumentParser:
             "  claude-sessions --json --live --all\n"
             "  claude-sessions --jump SESSION_ID\n\n"
             "Environment:\n"
-            "  CLAUDE_CONFIG_DIR   Override Claude Code home (default: ~/.claude)\n"
-            "  CLAUDE_DESKTOP_HOME Override the Claude desktop app's support directory, read for\n"
-            "                      Cowork session archive status (default: ~/Library/Application Support/Claude)"
+            "  CLAUDE_CONFIG_DIR    Claude Code's home (default: ~/.claude).\n"
+            "  CLAUDE_DESKTOP_HOME  Support directory of the Claude desktop app, read for the\n"
+            "                       archive status of Cowork sessions\n"
+            "                       (default: ~/Library/Application Support/Claude)."
         ),
-        formatter_class=lambda prog: argparse.RawDescriptionHelpFormatter(prog, max_help_position=32),
     )
     parser.add_argument("-l", "--limit", metavar="COUNT", type=positive_integer, default=10, help="Number of sessions to show (default: 10).")
     parser.add_argument("--all", action="store_true", help="Include active subagents of live sessions.")
@@ -604,6 +605,7 @@ def jump_to_session(session_id: str) -> int:
 
 def main(argv: list[str]) -> int:
     parser = build_parser()
+    parser.print_help = lambda file=None: look().show_help(parser, file)
     parser.error = lambda message: look().usage_error("claude-sessions", message)
     options = parser.parse_args(argv)
     if options.jump:

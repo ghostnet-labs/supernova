@@ -11,7 +11,7 @@ set -euo pipefail
 source "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../../setup/status_output.sh"
 
 usage() {
-  printf '%s\n' 'Usage:
+  setup_status_help 'Usage:
   ghostty-focus --pid PID [--cwd DIR]
   ghostty-focus --tty TTY [--cwd DIR]
   ghostty-focus --pid PID --dry-run
@@ -24,11 +24,11 @@ Description:
   Exits 1 without side effects when the process is not shown in Ghostty.
 
 Options:
-  --pid PID       Process to show, such as a Codex or Claude Code agent.
-  --tty TTY       Terminal device to show directly, such as /dev/ttys003.
-  --cwd DIR       Directory to restore if Ghostty had none (default: none).
-  --dry-run       Print the TTY that would be focused and change nothing.
-  -h, --help      Show this help message and exit.
+  --pid PID   Process to show, such as a Codex or Claude Code agent.
+  --tty TTY   Terminal device to show directly, such as /dev/ttys003.
+  --cwd DIR   Directory to restore if Ghostty had none (default: none).
+  --dry-run   Print the TTY that would be focused and change nothing.
+  -h, --help  Show this help.
 
 Examples:
   ghostty-focus --pid 48213

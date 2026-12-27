@@ -16,7 +16,7 @@ readonly executable="CodexBalBar"
 readonly agent_label="local.codex-bal-bar"
 
 usage() {
-  printf '%s\n' 'Usage:
+  setup_status_help 'Usage:
   codex-bal-bar [ACTION]
 
 Description:
@@ -28,12 +28,14 @@ Description:
   session logs. With no ACTION, show the current status.
 
 Options:
-  --install       Build and install the app, then start it now and at every login.
-  --start         Start the installed app after quitting it from the menu.
-  --stop          Stop the app until the next login or --start.
-  --status        Show install, login agent, running state, and credit price (default).
-  --uninstall     Stop the app and remove it and its saved Claude token history.
-  -h, --help      Show this help message and exit.
+  --install    Build and install the app, then start it now and at every
+               login.
+  --start      Start the installed app after quitting it from the menu.
+  --stop       Stop the app until the next login or --start.
+  --status     Show install, login agent, running state, and credit price
+               (default).
+  --uninstall  Stop the app and remove it and its saved Claude token history.
+  -h, --help   Show this help.
 
 Examples:
   codex-bal-bar --install
@@ -43,20 +45,20 @@ Examples:
   codex-bal-bar --uninstall
 
 Environment:
-  CODEX_BIN                  Codex executable for the app (default: codex in PATH).
-  CODEX_BAL_BAR_INTERVAL     Codex refresh interval in seconds, minimum 60 (default: 300).
-  CODEX_BAL_BAR_CREDIT_USD   US dollars per Codex credit, to show Codex credits as dollars.
-                             --install keeps the last value when unset; empty removes it.
-                             To set it on every machine, export it from a work overlay'\''s
-                             zshrc.zsh, so each install records it.
-  CODEX_BAL_BAR_APP_DIR      Install directory (default: ~/Applications).'
+  CODEX_BIN                 Codex executable for the app
+                            (default: codex in PATH).
+  CODEX_BAL_BAR_INTERVAL    Codex refresh interval in seconds, minimum 60
+                            (default: 300).
+  CODEX_BAL_BAR_CREDIT_USD  US dollars per Codex credit, to show Codex credits
+                            as dollars. --install keeps the last value when
+                            unset; empty removes it. To set it on every
+                            machine, export it from a work overlay'\''s
+                            zshrc.zsh, so each install records it.
+  CODEX_BAL_BAR_APP_DIR     Install directory (default: ~/Applications).'
 }
 
 action="--status"
-if (($# > 1)); then
-  usage >&2
-  exit 2
-fi
+(($# <= 1)) || setup_status_usage_error codex-bal-bar "wrong number of arguments" || exit
 if (($# == 1)); then
   case "$1" in
     -h | --help)

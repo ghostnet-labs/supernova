@@ -3,10 +3,9 @@
 # .zshrc sources every file in dotfiles/functions/.
 
 _ports_help() {
-  cat <<'EOF'
+  _say help <<'EOF'
 Usage:
   ports [PORT]
-  ports -h | --help
 
 Description:
   List listening TCP and UDP sockets on this Linux system. PORT limits the
@@ -14,7 +13,7 @@ Description:
   user are shown as dashes; this command never invokes sudo automatically.
 
 Options:
-  -h, --help    Show this help menu.
+  -h, --help  Show this help.
 
 Examples:
   ports
@@ -127,20 +126,19 @@ ports() {
 }
 
 _killport_help() {
-  cat <<'EOF'
+  _say help <<'EOF'
 Usage:
   killport [--force] PORT
-  killport -h | --help
 
 Description:
-  Show the processes listening on PORT, ask for confirmation, and send SIGTERM.
-  With --force, send SIGKILL instead. After signaling, briefly wait and report
-  whether the port was released. Process ownership must be visible to the
-  current user; this command never invokes sudo automatically.
+  Show the processes listening on PORT, ask for confirmation, and send
+  SIGTERM. With --force, send SIGKILL instead. After signaling, briefly wait
+  and report whether the port was released. Process ownership must be visible
+  to the current user; this command never invokes sudo automatically.
 
 Options:
-  -f, --force    Send SIGKILL instead of SIGTERM.
-  -h, --help     Show this help menu.
+  -f, --force  Send SIGKILL instead of SIGTERM.
+  -h, --help   Show this help.
 
 Examples:
   killport 8080
@@ -289,11 +287,10 @@ killport() {
 }
 
 _psg_help() {
-  cat <<'EOF'
+  _say help <<'EOF'
 Usage:
   psg QUERY...
   psg -- QUERY...
-  psg -h | --help
 
 Description:
   Search running processes case-insensitively by full command line. Results
@@ -301,8 +298,8 @@ Description:
   omitted. This command is read-only.
 
 Options:
-  --            Treat all remaining arguments as search text.
-  -h, --help    Show this help menu.
+  --          Treat all remaining arguments as search text.
+  -h, --help  Show this help.
 
 Examples:
   psg codex
@@ -393,19 +390,18 @@ psg() {
 }
 
 _hot_help() {
-  cat <<'EOF'
+  _say help <<'EOF'
 Usage:
   hot [cpu | mem]
-  hot -h | --help
 
 Description:
   Show a read-only snapshot of the 15 processes using the most CPU or memory.
   The default sort is memory. CPU and memory values are percentages.
 
 Options:
-  cpu           Sort by CPU usage, highest first.
-  mem           Sort by memory usage, highest first (default).
-  -h, --help    Show this help menu.
+  cpu         Sort by CPU usage, highest first.
+  mem         Sort by memory usage, highest first (default).
+  -h, --help  Show this help.
 
 Examples:
   hot
@@ -501,10 +497,9 @@ hot() {
 }
 
 _pinfo_help() {
-  cat <<'EOF'
+  _say help <<'EOF'
 Usage:
   pinfo PID
-  pinfo -h | --help
 
 Description:
   Show detailed, read-only information about one Linux process: identity,
@@ -513,7 +508,7 @@ Description:
   are marked unavailable; this command never invokes sudo automatically.
 
 Options:
-  -h, --help    Show this help menu.
+  -h, --help  Show this help.
 
 Examples:
   pinfo 12345
@@ -634,10 +629,9 @@ pinfo() {
 }
 
 _vitals_help() {
-  cat <<'EOF'
+  _say help <<'EOF'
 Usage:
   vitals
-  vitals -h | --help
 
 Description:
   Show a fast, read-only health snapshot for this Linux system: uptime, load
@@ -645,7 +639,7 @@ Description:
   process counts.
 
 Options:
-  -h, --help    Show this help menu.
+  -h, --help  Show this help.
 
 Examples:
   vitals

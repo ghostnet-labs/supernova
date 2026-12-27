@@ -111,6 +111,7 @@ class UsageError(Exception):
 def build_help_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="codex-sessions",
+        usage="codex-sessions [OPTIONS]",
         description="List, inspect, and resume local Codex sessions in their recorded working directories.",
         epilog=(
             "Examples:\n"
@@ -119,10 +120,9 @@ def build_help_parser() -> argparse.ArgumentParser:
             "  codex-sessions --json --live --all\n"
             "  codex-sessions --jump SESSION_ID\n\n"
             "Environment:\n"
-            "  CODEX_HOME             Override Codex home (default: ~/.codex)\n"
-            "  CODEX_SESSIONS_LINKS=0 Disable resume links"
+            "  CODEX_HOME            Codex's home (default: ~/.codex).\n"
+            "  CODEX_SESSIONS_LINKS  Set to 0 for plain IDs instead of resume links."
         ),
-        formatter_class=lambda prog: argparse.RawDescriptionHelpFormatter(prog, max_help_position=32),
     )
     parser.add_argument("-l", "--limit", metavar="COUNT", help="Number of sessions to show (default: 10).")
     parser.add_argument("--all", action="store_true", help="Include subagent rollouts.")
@@ -140,7 +140,7 @@ def build_help_parser() -> argparse.ArgumentParser:
 
 
 def print_usage(stream: TextIO = sys.stdout) -> None:
-    build_help_parser().print_help(file=stream)
+    look().show_help(build_help_parser(), stream)
 
 
 def positive_integer(option: str, value: Optional[str]) -> int:

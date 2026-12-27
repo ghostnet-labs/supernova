@@ -4,8 +4,9 @@
 set -euo pipefail
 
 usage() {
-  printf '%s\n' 'Usage:
-  .github/scripts/pr-create.sh --title TITLE --body-file FILE [--base BRANCH] [--draft] [--check]
+  source "$(dirname -- "${BASH_SOURCE[0]}")/../../setup/status_output.sh"
+  setup_status_help 'Usage:
+  .github/scripts/pr-create.sh --title TITLE --body-file FILE [OPTIONS]
 
 Description:
   Check the pull request title, description, and every commit on the current
@@ -16,16 +17,16 @@ Description:
   fails.
 
 Options:
-  --title TITLE      Pull request title, "type: summary".
-  --body-file FILE   File holding the description; - reads standard input.
-  --base BRANCH      Branch to merge into (default: main).
-  --draft            Open the pull request as a draft.
-  --check            Only run the check; push and open nothing.
-  -h, --help         Show this help message and exit.
+  --title TITLE     Pull request title, "type: summary".
+  --body-file FILE  File holding the description; - reads standard input.
+  --base BRANCH     Branch to merge into (default: main).
+  --draft           Open the pull request as a draft.
+  --check           Only run the check; push and open nothing.
+  -h, --help        Show this help.
 
 Examples:
-  .github/scripts/pr-create.sh --title "fix: keep SSH sockets short" --body-file pr.md
-  .github/scripts/pr-create.sh --check --title "feat: add a picker" --body-file pr.md'
+  .github/scripts/pr-create.sh --title "fix: a bug" --body-file pr.md
+  .github/scripts/pr-create.sh --check --title "fix: a bug" --body-file pr.md'
 }
 
 title='' body_file='' base=main draft=false check_only=false

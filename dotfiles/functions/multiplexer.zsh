@@ -3,15 +3,16 @@
 # .zshrc sources every file in dotfiles/functions/.
 
 _tmux_all_panes_help() {
-  cat <<'EOF'
+  _say help <<'EOF'
 Usage:
-  tmux_all_panes <command>
+  tmux_all_panes COMMAND
 
 Description:
-  Send one command followed by Enter to every pane in the current tmux session.
+  Send one command followed by Enter to every pane in the current tmux
+  session.
 
 Options:
-  -h, --help    Show this help menu.
+  -h, --help  Show this help.
 
 Examples:
   tmux_all_panes 'git status -sb'
@@ -43,24 +44,25 @@ tmux_all_panes() {
 }
 
 _tw_help() {
-  cat <<'EOF'
+  _say help <<'EOF'
 Usage:
-  tw [options] [name]
-  tw [options] (-p | --projects | projects)
-  tw [options] -ls
+  tw [OPTIONS] [NAME]
+  tw [OPTIONS] (-p | --projects | projects)
+  tw [OPTIONS] -ls
 
 Description:
   Open Herdr, or one of its workspaces by name, browse local Git projects, or
   do the same with tmux sessions. Inside a multiplexer, tw uses that one.
 
-  To switch between them, detach with Ctrl-a d and run tw with the other option.
+  To switch between them, detach with Ctrl-a d and run tw with the other
+  option.
 
 Options:
-  -h, --help       Show this help menu.
-  -p, --projects   Pick a project and open it.
-  -ls              List Herdr workspaces or tmux sessions.
-  -H, --herdr      Use Herdr for this invocation.
-  -t, --tmux       Use tmux for this invocation.
+  -p, --projects  Pick a project and open it.
+  -ls             List Herdr workspaces or tmux sessions.
+  -H, --herdr     Use Herdr for this invocation.
+  -t, --tmux      Use tmux for this invocation.
+  -h, --help      Show this help.
 
 Examples:
   tw
@@ -250,7 +252,7 @@ tw () {
 }
 
 _tkill_help() {
-  cat <<'EOF'
+  _say help <<'EOF'
 Usage:
   tkill [--all]
 
@@ -259,8 +261,8 @@ Description:
   confirmation before killing every tmux session.
 
 Options:
-  -h, --help    Show this help menu.
-  --all         Prompt to kill every tmux session.
+  --all       Prompt to kill every tmux session.
+  -h, --help  Show this help.
 
 Examples:
   tkill

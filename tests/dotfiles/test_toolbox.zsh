@@ -25,6 +25,7 @@ mkdir -p "$SETUP_DIR/dotfiles/functions" "$WORK_DIR/bin-example-job" "$WORK_DIR/
 # can end up newer than its source, and zsh would then run the stale code.
 cp "$repo_dir"/dotfiles/functions/*.zsh "$SETUP_DIR/dotfiles/functions/"
 cp -R "$repo_dir/dotfiles/lib" "$SETUP_DIR/dotfiles/lib"
+mkdir "$SETUP_DIR/setup" && cp "$repo_dir/setup/status_output.sh" "$SETUP_DIR/setup/"
 home_file="$SETUP_DIR/dotfiles/functions/zz-test.zsh"
 work_file="$WORK_DIR/bin-example-job/functions-example-job.sh"
 overlay_file="$WORK_DIR/functions/widgets.zsh"

@@ -107,10 +107,9 @@ groot() {
 }
 
 _changes_help() {
-  cat <<'EOF'
+  _say help <<'EOF'
 Usage:
   changes [--stat]
-  changes -h | --help
 
 Description:
   Show a fast, read-only preflight for the current Git worktree. The report
@@ -119,8 +118,8 @@ Description:
   is fetched and no repository state is changed.
 
 Options:
-  --stat        Add staged and unstaged diff statistics.
-  -h, --help    Show this help menu.
+  --stat      Add staged and unstaged diff statistics.
+  -h, --help  Show this help.
 
 Examples:
   changes
@@ -283,25 +282,24 @@ changes() {
 }
 
 _branches_help() {
-  cat <<'EOF'
+  _say help <<'EOF'
 Usage:
   branches [--cached]
-  branches -h | --help
 
 Description:
   Audit every local branch in the current Git repository. STATE identifies the
   current branch, branches checked out in another worktree, and other local
-  branches. MAIN shows whether each branch is merged into the repository's main
-  branch. ORIGIN reports exact ahead/behind counts, missing remote branches, and
-  deleted configured upstreams.
+  branches. MAIN shows whether each branch is merged into the repository's
+  main branch. ORIGIN reports exact ahead/behind counts, missing remote
+  branches, and deleted configured upstreams.
 
-  By default, origin is fetched with pruning so the report reflects its current
-  state. Fetching and pruning update only remote-tracking metadata; local
-  branches, commits, staged changes, and working files are not changed.
+  By default, origin is fetched with pruning so the report reflects its
+  current state. Fetching and pruning update only remote-tracking metadata;
+  local branches, commits, staged changes, and working files are not changed.
 
 Options:
-  --cached      Skip fetching and use locally cached origin refs.
-  -h, --help    Show this help menu.
+  --cached    Skip fetching and use locally cached origin refs.
+  -h, --help  Show this help.
 
 Examples:
   branches
@@ -478,24 +476,24 @@ branches() {
 }
 
 _worktrees_help() {
-  cat <<'EOF'
+  _say help <<'EOF'
 Usage:
   worktrees [--cached] [--prune]
-  worktrees -h | --help
 
 Description:
   Report the state of every worktree registered to the current Git repository.
   CHANGES uses compact counts: M for changed tracked paths, S for the staged
   subset, U for untracked paths, and C for the conflicted subset. Stashes are
-  shared by the repository and reported once. By default, origin is fetched once
-  so ORIGIN and MAIN reflect its current state. Fetching updates Git metadata,
-  but does not change local branches, staged changes, or working files. --prune
-  previews and confirms removal of stale registrations, not branches or commits.
+  shared by the repository and reported once. By default, origin is fetched
+  once so ORIGIN and MAIN reflect its current state. Fetching updates Git
+  metadata, but does not change local branches, staged changes, or working
+  files. --prune previews and confirms removal of stale registrations, not
+  branches or commits.
 
 Options:
-  --cached      Skip fetching and compare against locally cached origin refs.
-  --prune       Preview and confirm pruning missing worktree registrations.
-  -h, --help    Show this help menu.
+  --cached    Skip fetching and compare against locally cached origin refs.
+  --prune     Preview and confirm pruning missing worktree registrations.
+  -h, --help  Show this help.
 
 Examples:
   worktrees
@@ -680,10 +678,9 @@ worktrees() {
 }
 
 _repos_help() {
-  cat <<'EOF'
+  _say help <<'EOF'
 Usage:
   repos [--cached] [ROOT]
-  repos -h | --help
 
 Description:
   Report the state of Git checkouts at ROOT or within two directory levels and
@@ -691,14 +688,14 @@ Description:
   ROOT. ROOT defaults to $HOME/dev. CHANGES uses compact counts: M for changed
   tracked paths, S for the staged subset, U for untracked paths, and C for the
   conflicted subset. By default, each repository fetches origin once so ORIGIN
-  can report an exact current ahead/behind count. Fetching updates Git metadata,
-  but does not change local branches, staged changes, or working files. Several
-  repositories fetch at the same time, so none asks for a password or a key; one
-  that needs it is reported instead.
+  can report an exact current ahead/behind count. Fetching updates Git
+  metadata, but does not change local branches, staged changes, or working
+  files. Several repositories fetch at the same time, so none asks for a
+  password or a key; one that needs it is reported instead.
 
 Options:
-  --cached     Skip fetching and compare against locally cached origin refs.
-  -h, --help    Show this help menu.
+  --cached    Skip fetching and compare against locally cached origin refs.
+  -h, --help  Show this help.
 
 Examples:
   repos
@@ -707,7 +704,7 @@ Examples:
   repos /tmp/projects
 
 Environment:
-  HOME          Supplies the default repository root, $HOME/dev.
+  HOME  Supplies the default repository root, $HOME/dev.
 EOF
 }
 
@@ -928,10 +925,9 @@ repos() {
 }
 
 _stashes_help() {
-  cat <<'EOF'
+  _say help <<'EOF'
 Usage:
   stashes
-  stashes -h | --help
 
 Description:
   List Git stashes across repositories beneath $HOME/dev. Linked worktrees are
@@ -939,13 +935,13 @@ Description:
   Results are sorted newest first and no repository state is changed.
 
 Options:
-  -h, --help    Show this help menu.
+  -h, --help  Show this help.
 
 Examples:
   stashes
 
 Environment:
-  HOME          Supplies the repository root, $HOME/dev.
+  HOME  Supplies the repository root, $HOME/dev.
 EOF
 }
 

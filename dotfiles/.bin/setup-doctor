@@ -14,21 +14,22 @@ readonly app_name="Setup Doctor"
 readonly executable="SetupDoctor"
 
 usage() {
-  printf '%s\n' 'Usage:
+  setup_status_help 'Usage:
   setup-doctor [ACTION]
 
 Description:
   Build, install, open, or remove the Setup Doctor macOS app. The app presents
-  ./setup.sh --check results, drift from the previous scan, and repair previews.
+  ./setup.sh --check results, drift from the previous scan, and repair
+  previews.
 
 Options:
-  --install     Build the app, quit the running copy, and install in
-                ~/Applications. Opens the app if it was open or is new,
-                but not a new one during the guided setup.
-  --open        Open the installed app.
-  --status      Show whether the app is installed (default).
-  --uninstall   Remove the installed app.
-  -h, --help    Show this help message and exit.
+  --install    Build the app, quit the running copy, and install in
+               ~/Applications. Opens the app if it was open or is new, but not
+               a new one during the guided setup.
+  --open       Open the installed app.
+  --status     Show whether the app is installed (default).
+  --uninstall  Remove the installed app.
+  -h, --help   Show this help.
 
 Examples:
   setup-doctor --install
@@ -42,7 +43,7 @@ Environment:
 }
 
 action="--status"
-if (($# > 1)); then usage >&2; exit 2; fi
+(($# <= 1)) || setup_status_usage_error setup-doctor "wrong number of arguments" || exit
 if (($# == 1)); then
   case "$1" in
     -h|--help) usage; exit 0 ;;

@@ -8,20 +8,30 @@
 set -euo pipefail
 
 usage() {
-  printf '%s\n' \
-    'Usage: git identity [--is-ready | --refresh | --set NAME EMAIL [PERSONAL]]' \
-    '' \
-    'Asks for the name and email of your commits. On a work machine it asks for a' \
-    'work email and a personal one. The personal one is for the repositories of' \
-    "supernova's owner, of your personal GitHub account, and of every owner whose" \
-    'repositories go to that account; all other repositories get the work one.' \
-    '' \
-    '  --is-ready  succeed when there is nothing left to ask' \
-    '  --refresh   find the personal owners again, without asking' \
-    '  --set       use this name and email, and on a work machine PERSONAL for your' \
-    '              own repositories, without asking' \
-    '' \
-    'The work email is in ~/.gitconfig, the personal one in ~/.gitconfig-personal.'
+  setup_status_help 'Usage:
+  git identity [--is-ready | --refresh | --set NAME EMAIL [PERSONAL]]
+
+Description:
+  Asks for the name and email of your commits. On a work machine it asks for a
+  work email and a personal one. The personal one is for the repositories of
+  supernova'\''s owner, of your personal GitHub account, and of every owner
+  whose repositories go to that account; all other repositories get the work
+  one.
+
+  The work email is in ~/.gitconfig, the personal one in
+  ~/.gitconfig-personal.
+
+Options:
+  --is-ready  Succeed when there is nothing left to ask.
+  --refresh   Find the personal owners again, without asking.
+  --set       Use this name and email, and on a work machine PERSONAL for your
+              own repositories, without asking.
+  -h, --help  Show this help.
+
+Examples:
+  git identity
+  git identity --refresh
+  git identity --set "Sam Lee" sam@example.com'
 }
 
 repo_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -156,5 +166,5 @@ case "$#:${1:-}" in
   1:--refresh) refresh ;;
   3:--set | 4:--set) set_identity "$2" "$3" "${4:-}" ;;
   1:-h | 1:--help) usage ;;
-  *) usage >&2; exit 2 ;;
+  *) setup_status_usage_error "git identity" "wrong arguments" || exit ;;
 esac

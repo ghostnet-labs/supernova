@@ -8,22 +8,23 @@ usage() {
   bash ~/Downloads/supernova.sh
 
 Description:
-  Set up this Mac, or this Ubuntu, Rocky or RHEL computer. It asks a few questions,
-  shows what it will install, and then installs it by itself. On a computer that is
-  already set up, it offers to update it, change an answer or repair it.
+  Set up this Mac, or this Ubuntu, Rocky or RHEL computer. It asks a few
+  questions, shows what it will install, and then installs it by itself. On a
+  computer that is already set up, it offers to update it, change an answer or
+  repair it.
 
 Options:
-  -h, --help  Show this help message and exit.
+  -h, --help  Show this help.
 
 Examples:
   bash ~/Downloads/supernova.sh
   BOOTSTRAP_REF=my-branch bash ~/Downloads/supernova.sh
 
 Environment:
-  BOOTSTRAP_REF          Set up this branch or tag, to try it (default: the
-                         newest release).
-  BOOTSTRAP_OWNER        GitHub owner to download from, for a fork (default:
-                         ghostnet-labs).
+  BOOTSTRAP_REF          Set up this branch or tag, to try it
+                         (default: the newest release).
+  BOOTSTRAP_OWNER        GitHub owner to download from, for a fork
+                         (default: ghostnet-labs).
   BOOTSTRAP_REPOSITORY   Name of the repository (default: supernova).
   BOOTSTRAP_DESTINATION  Where it goes (default: ~/dev/REPOSITORY).'
 }
