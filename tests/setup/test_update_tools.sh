@@ -82,6 +82,19 @@ tested 'formula fzf 2.0' 'formula tmux 2.0'
 update_tools
 assert_equals "$output$(calls)" ''
 
+# Homebrew itself isn't updated for an app that updated itself, nor for one that it
+# didn't install.
+printf '%s\n' 'formula fzf 2.0' 'cask self 1.0' >"$HOME/installed"
+tested 'formula fzf 2.0' 'cask self 2.0,1' 'cask absent 2.0'
+echo 2.0 >"$HOME/self.version"
+update_tools
+assert_equals "$output$(calls)" ''
+echo 1.5 >"$HOME/self.version"
+update_tools
+assert_equals "$(calls)" 'brew update --quiet'
+rm "$HOME/self.version"
+printf '%s\n' 'formula fzf 2.0' 'formula bat 1.0' 'formula tmux 2.0' 'formula own 1.0' 'cask app 2.0' >"$HOME/installed"
+
 # One that Homebrew was told to leave alone, and one that didn't work.
 printf '%s\n' 'formula fzf 3.0' 'formula bat 3.0' >"$HOME/newest"
 tested 'formula fzf 3.0' 'formula bat 3.0'
