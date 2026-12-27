@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+#!/bin/bash
 # setup-help: none (the real gh prints its own help)
 # toolbox: git github account | GitHub from the terminal, signed in to the right account for the repository.
 # toolbox-example: gh pr view --web
@@ -11,16 +11,21 @@
 set -u -o pipefail
 
 # This runs before every gh command, so it starts as few other programs as it can.
+# The Bash that comes with macOS starts in half the time that Homebrew's takes.
 self="${BASH_SOURCE[0]}"
 [[ "$self" == */* ]] || self="./$self"
-self="$(cd -- "${self%/*}/" && pwd)/gh"
 hosts="${GH_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/gh}/hosts.yml"
 
+# Set gh to the real one. PATH can have this file from several checkouts, and its
+# second line tells them apart from the real one.
 real_gh() {
-  local dir IFS=:
+  local dir start IFS=:
   for dir in $PATH ${GH_SEARCH_PATH-/opt/homebrew/bin:/usr/local/bin:/home/linuxbrew/.linuxbrew/bin}; do
-    [[ -x "$dir/gh" && ! "$dir/gh" -ef "$self" ]] || continue
-    printf '%s\n' "$dir/gh"
+    [[ -x "$dir/gh" ]] || continue
+    start=""
+    read -r -d '' -n 90 start 2>/dev/null <"$dir/gh"
+    [[ "$start" != *'(the real gh prints its own help)'* ]] || continue
+    gh="$dir/gh"
     return 0
   done
   return 1
@@ -82,14 +87,21 @@ repository_at_hand() {
   repository "$(git config remote.origin.url 2>/dev/null)"
 }
 
+# The accounts chosen for owners. Git prints them for account_for on descriptor 3,
+# so that it can do that while it looks for the repository.
+chosen() { git config --global --get-regexp '^gh-account\..*\.login$'; }
+
 # The account to use for repository $1. An owner that isn't an account itself goes
 # to the only one that can write there, or else the only one that can read it.
 account_for() {
-  local owner="${1%%/*}" login access writers=() readers=()
-  git config --global "gh-account.$owner.login" && return 0
+  local owner="${1%%/*}" key login access choice=() writers=() readers=()
+  while read -r key login; do [[ "$key" != "gh-account.$owner.login" ]] || choice=("$login"); done <&3
+  ((${#choice[@]} == 0)) || { printf '%s\n' "${choice[0]}"; return 0; }
+  shopt -s nocasematch
   for login in $logins; do
-    [[ "$(lower "$login")" != "$owner" ]] || { printf '%s\n' "$login"; return 0; }
+    [[ "$login" != "$owner" ]] || { printf '%s\n' "$login"; return 0; }
   done
+  shopt -u nocasematch
   for login in $logins; do
     access="$(GH_TOKEN="$(token_of "$login")" "$gh" api "repos/$1" --jq .permissions.push 2>/dev/null)" || continue
     readers+=("$login")
@@ -108,7 +120,7 @@ print_active() { [[ -z "$active" ]] || printf '%s\n' "$active"; }
 # The account for repository or address $1, else the active one.
 account_or_active() {
   local name
-  if ((login_count >= 2)) && name="$(repository "$1")" && account_for "$name"; then return 0; fi
+  if ((login_count >= 2)) && name="$(repository "$1")" && account_for "$name" 3< <(chosen); then return 0; fi
   print_active
 }
 
@@ -133,13 +145,15 @@ credential() {
   printf 'protocol=https\nhost=%s\nusername=%s\npassword=%s\n' "$host" "$username" "$token"
 }
 
+set_git_helper() { printf -v git_helper '!%q auth git-credential' "$(cd -- "${self%/*}/" && pwd)/gh"; }
 git_helper_for() { git config --global --get-all "credential.https://$1.helper" | tail -n 1; }
 
 # Whether Git gets the account for each repository. It doesn't when it asks the
 # real gh, or when there are two accounts and it asks no gh. A helper that isn't
 # gh was chosen by hand and stays.
 git_is_ready() {
-  local host
+  local host git_helper
+  set_git_helper
   for host in github.com gist.github.com; do
     case "$(git_helper_for "$host")" in
       "$git_helper") ;;
@@ -152,7 +166,8 @@ git_is_ready() {
 # Where Git asks the real gh, which knows only the active account, make it ask
 # this one, and say which repository it is for.
 use_for_git() {
-  local host key
+  local host key git_helper
+  set_git_helper
   for host in github.com gist.github.com; do
     key="credential.https://$host"
     [[ "$(git_helper_for "$host")" == '!'*'gh auth git-credential' ]] || continue
@@ -162,8 +177,6 @@ use_for_git() {
   done
 }
 
-printf -v git_helper '!%q auth git-credential' "$self"
-
 # For setup.sh, setup/guide.sh, setup/github-sign-in.sh and git-identity.
 case "${1:-}" in
   --accounts) printf '%s' "$logins"; exit ;;
@@ -171,10 +184,10 @@ case "${1:-}" in
   --git-is-ready) git_is_ready; exit ;;
 esac
 
-gh="$(real_gh)" || { printf 'gh is not installed; run ./setup.sh --fix in the supernova checkout\n' >&2; exit 127; }
+real_gh || { printf 'gh is not installed; run ./setup.sh --fix in the supernova checkout\n' >&2; exit 127; }
 case "${1:-} ${2:-}" in
   # The account that owns or can write to repository or address $2.
-  '--account-for '*) name="$(repository "$2")" && account_for "$name"; exit ;;
+  '--account-for '*) name="$(repository "$2")" && account_for "$name" 3< <(chosen); exit ;;
   # For Agent Workspace: the token for repository $2.
   '--token-for '*) token_of "$(account_or_active "$2")" || token_of; exit ;;
   'auth login' | 'auth setup-git')
@@ -189,7 +202,7 @@ case "${1:-} ${2:-}" in
   'auth '*) ;;
   *)
     if [[ -z "${GH_TOKEN:-}${GITHUB_TOKEN:-}" && "${GH_HOST:-github.com}" == github.com && login_count -ge 2 ]] &&
-      name="$(repository_at_hand "$@")" && account="$(account_for "$name")" &&
+      { name="$(repository_at_hand "$@")" && account="$(account_for "$name")"; } 3< <(chosen) &&
       [[ "$account" != "$active" ]] && token="$(token_of "$account")"; then
       export GH_TOKEN="$token"
     fi
