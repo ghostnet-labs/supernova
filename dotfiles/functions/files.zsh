@@ -51,9 +51,10 @@ _space_summary() {
   zmodload -F zsh/stat b:zstat 2>/dev/null
   device="$(zstat -L +device -- "$target")" || return $?
   children=("$target"/*(DNe:'[[ "$(zstat -L +device -- "$REPLY" 2>/dev/null)" == "$device" ]]':))
-  {
-    command du -shx -- "$target" 2>/dev/null
+  # Both read every file, so let them run at the same time.
+  command du -shx -- "$target" 2>/dev/null | {
     (( $#children )) && command du -shx -- "${children[@]}" 2>/dev/null
+    command cat
   } | command sort -hr
 }
 
