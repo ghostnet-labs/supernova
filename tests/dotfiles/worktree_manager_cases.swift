@@ -682,6 +682,18 @@ struct WorktreeManagerCases {
         try await waitUntil("a changed origin went unnoticed") { !kept("two") }
         try check(origin("two")?.hasSuffix("/new.git") == true, "a changed origin must be read again")
 
+        // macOS reports a change up to a second late, also when a scan changes the watched folders in that second.
+        _ = try await scan("changed origin")
+        let elsewhere = root + "/elsewhere"
+        _ = try GitTool.run(["init", "-q", elsewhere])
+        try git("two", "branch", "just-before")
+        try await Task.sleep(nanoseconds: 300_000_000)
+        _ = await WorktreeScanner.scan(projectRoot: dev, additionalPaths: [elsewhere], sessions: [], running: [], cache: cache)
+        try await waitUntil("a change was lost when the watched folders changed") {
+            cache.repository(dev + "/two/.git")?.branches.contains { $0.name == "just-before" } != false
+        }
+        _ = try await scan("the change from before")
+
         try makeRepository("plain")
         try await waitUntil("a folder that became a repository went unnoticed") { cache.commonDir(dev + "/plain") == nil }
         try check(try await scan("new repository").count == 4, "the new repository must show")
