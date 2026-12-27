@@ -531,7 +531,7 @@ install_package_manager() {
   fi
   if ! run_spinner "Installing Homebrew" bash -c \
     '(while kill -0 $$; do sudo -n -v; sleep 50; done) >/dev/null 2>&1 &
-    NONINTERACTIVE=1 /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"'; then
+    NONINTERACTIVE=1 /bin/bash -c "$(curl -fsSL --retry 3 https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"'; then
     fail "Homebrew installation failed"
     return 1
   fi
@@ -1185,7 +1185,7 @@ install_fonts_linux() {
   for font in "${missing_fonts[@]}"; do
     encoded_font="${font// /%20}"
     if ! run_spinner "Downloading $font" \
-      curl -fsSL -o "$font_dir/$font" "$base_url/$encoded_font"; then
+      curl -fsSL --retry 3 -o "$font_dir/$font" "$base_url/$encoded_font"; then
       fail "Failed to download $font"
     fi
   done
