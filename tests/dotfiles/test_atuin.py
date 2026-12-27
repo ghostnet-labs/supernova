@@ -215,11 +215,15 @@ class AtuinSavedRowsTests(ShellFixture, unittest.TestCase):
         super().setUp()
         slow = self.directory / "bin/atuin"
         slow.parent.mkdir()
-        # Its search picks the last command, and prints it where the real one does.
-        slow.write_text(f'#!/bin/sh\n[ "$1 $2" != "history start" ] || sleep ${{SLOW:-{DELAY}}}\n'
-                        f'[ "$5" != "print fail" ] || exit 1\n'
-                        f'[ "$1" != search ] || exec {shlex.quote(ATUIN)} search --limit 1 --cmd-only >&2\n'
-                        f'exec {shlex.quote(ATUIN)} "$@"\n')
+        # Its search picks the last command, and prints it where the real one does. Perl
+        # leaves PWD as it is, while Ubuntu's sh empties it when the folder is gone.
+        slow.write_text(f"""#!/usr/bin/perl
+my @atuin = ('{ATUIN}', @ARGV);
+select(undef, undef, undef, $ENV{{SLOW}} || {DELAY}) if "@ARGV[0, 1]" eq "history start";
+exit 1 if ($ARGV[4] // "") eq "print fail";
+if ($ARGV[0] eq "search") {{ @atuin = ('{ATUIN}', qw(search --limit 1 --cmd-only)); open STDOUT, ">&", STDERR }}
+exec @atuin;
+""")
         slow.chmod(0o755)
         (self.directory / "work").mkdir()
         self.environment.update(ZDOTDIR=str(self.directory), TERM="dumb",
