@@ -64,6 +64,7 @@ class JsonlCache:
     def __init__(self, directory=None, version=2):
         self.entries = {}
         self.rows = {}  # Finished rows, kept by their provider.
+        self.saved = {}  # When each transcript's state was last written to disk.
         self.bytes_read = 0
         self.records_read = 0
         self.directory = directory
@@ -133,13 +134,15 @@ class JsonlCache:
                 mode="w", dir=self.directory, delete=False
             ) as stream:
                 temporary = stream.name
-                json.dump(
-                    payload,
-                    stream,
-                    default=lambda value: (
-                        sorted(value) if isinstance(value, set) else None
-                    ),
-                    separators=(",", ":"),
+                # json.dump would use the slow encoder that is written in Python.
+                stream.write(
+                    json.dumps(
+                        payload,
+                        default=lambda value: (
+                            sorted(value) if isinstance(value, set) else None
+                        ),
+                        separators=(",", ":"),
+                    )
                 )
             os.replace(temporary, disk)
         except OSError:
@@ -179,7 +182,11 @@ class JsonlCache:
                     self.records_read += 1
             anchor = self.anchor(stream, offset)
         self.entries[path] = (stamp, offset, state, anchor)
-        self.persist(path, stamp, offset, state, anchor)
+        # The state is saved with its offset, so after a restart an older one only reads the newest records again.
+        now = time.monotonic()
+        if now - self.saved.get(path, -60) >= 60:
+            self.saved[path] = now
+            self.persist(path, stamp, offset, state, anchor)
         return state
 
     @staticmethod
@@ -194,6 +201,7 @@ class JsonlCache:
             path: entry for path, entry in self.entries.items() if path in paths
         }
         self.rows = {path: row for path, row in self.rows.items() if path in paths}
+        self.saved = {path: when for path, when in self.saved.items() if path in paths}
 
 
 def read_transcript(command, sessions):
