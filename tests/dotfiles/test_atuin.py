@@ -236,6 +236,10 @@ class AtuinSavedRowsTests(ShellFixture, unittest.TestCase):
             f"source {functions}/cached_init.zsh; source {functions}/atuin.zsh\n"
             f"PS1='<%?> ' PS2=''; setopt interactive_comments\n{setup}\n_setup_atuin_init\n")
         data = tempfile.mkdtemp(dir=self.directory)
+        # Atuin fails when two of its processes make the databases at the same time.
+        subprocess.run([ATUIN, "history", "last"], check=True, capture_output=True,
+                       env={**self.environment, "ATUIN_CONFIG_DIR": str(ROOT / "dotfiles/atuin"),
+                            "ATUIN_DATA_DIR": f"{data}/atuin/scopes/personal"})
         shown, seen, waits = b"", 0, []
 
         def wait_for(pattern):
