@@ -22,7 +22,7 @@ printf '%s\n' '#!/bin/bash' \
   '  "auth token") while (($#)); do [[ "$1" != --user ]] || user="$2"; shift; done; echo "token-$user" ;;' \
   '  "auth switch") sed -i.old "s/^    user: .*/    user: ${!#}/" "$GH_CONFIG_DIR/hosts.yml" ;;' \
   '  "auth login") cp "$HOME/next-hosts" "$GH_CONFIG_DIR/hosts.yml" ;;' \
-  '  "api user") [[ ! -e "$HOME/offline" ]] || { echo "{ \"message\": \"Bad credentials\" }"; exit 1; }' \
+  '  "api user") touch "$HOME/asked-github"; [[ ! -e "$HOME/offline" ]] || { echo "{ \"message\": \"Bad credentials\" }"; exit 1; }' \
   '    printf "Name of %s\n1+%s@users.noreply.github.com\n" "$GH_TOKEN" "$GH_TOKEN" ;;' \
   '  "api repos/"*) case "$GH_TOKEN $2" in' \
   '    "token-Me repos/org/"* | "token-Me repos/club/"* | "token-me_work repos/corp/"*) echo true ;;' \
@@ -57,6 +57,10 @@ assert_contains "$output" 'Name for your commits [Name of token-Me]: '
 assert_contains "$output" 'Email for your commits [1+token-Me@users.noreply.github.com]: '
 assert_equals "$(email_for https://github.com/corp/app.git)" '1+token-Me@users.noreply.github.com'
 git identity --is-ready || fail_test "not ready with a name and an email"
+# With both set, there is nothing to ask GitHub.
+rm "$HOME/asked-github"
+assert_contains "$(git identity <<<$'\n')" 'Email for your commits [1+token-Me@users.noreply.github.com]: '
+[[ ! -e "$HOME/asked-github" ]] || fail_test "asked GitHub for what was already set"
 git identity --refresh
 [[ ! -e "$HOME/.gitconfig-personal-owners" ]] || fail_test "a personal machine got a second email"
 
