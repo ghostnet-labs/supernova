@@ -63,6 +63,7 @@ class JsonlCache:
 
     def __init__(self, directory=None, version=2):
         self.entries = {}
+        self.rows = {}  # Finished rows, kept by their provider.
         self.bytes_read = 0
         self.records_read = 0
         self.directory = directory
@@ -192,6 +193,7 @@ class JsonlCache:
         self.entries = {
             path: entry for path, entry in self.entries.items() if path in paths
         }
+        self.rows = {path: row for path, row in self.rows.items() if path in paths}
 
 
 def read_transcript(command, sessions):

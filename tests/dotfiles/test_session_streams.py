@@ -260,6 +260,50 @@ class SnapshotTests(unittest.TestCase):
             queued()
             self.assertEqual(cache.records_read, records, "unchanged polls do not reread the transcript")
 
+    def test_claude_rows_kept_from_the_last_look_match_new_ones(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            home = Path(temporary) / "home"
+            root = home / "projects/one/root.jsonl"
+            child = root.with_suffix("") / "subagents/agent-child.jsonl"
+            meta = child.with_suffix(".meta.json")
+            child.parent.mkdir(parents=True)
+
+            def append(path, kind, **values):
+                with path.open("ab") as stream:
+                    stream.write(line({"type": kind, "message": {"content": "text", "stop_reason": "end_turn"}, **values}))
+
+            append(root, "user", cwd="/one", gitBranch="first")
+            append(child, "assistant", isSidechain=True)
+            running, archived = {}, {}
+            builds = mock.Mock(wraps=CLAUDE["session_row"])
+
+            def look(cache):
+                rows = CLAUDE["collect_rows"](home, False, True, None, cache, strict=True, include_finished=True)
+                return [{key: value for key, value in row.items() if not key.startswith("state_elapsed")} for row in rows]
+
+            def start():
+                running["root"] = CLAUDE["LiveSession"](1, "root", "/one", "idle", 5, 5, "cli", "", herdr_pane="%1")
+
+            kept = Cache()
+            changes = [
+                ("first look", lambda: None),
+                ("the parent moved to another branch", lambda: append(root, "user", cwd="/two", gitBranch="second")),
+                ("the child went on", lambda: append(child, "assistant", isSidechain=True)),
+                ("its description came later", lambda: meta.write_text(json.dumps({"description": "Look", "agentType": "scout"}))),
+                ("archived", lambda: archived.update(root=True)),
+                ("the parent runs again", start),
+                ("and ended without writing", running.clear),
+            ]
+            with mock.patch.dict(CLAUDE, {"live_sessions": lambda *a, **k: running, "session_row": builds,
+                                          "desktop_archive_flags": lambda *a: archived}):
+                for name, change in changes:
+                    with self.subTest(name):
+                        change()
+                        self.assertEqual(look(kept), look(Cache()))
+                builds.reset_mock()
+                look(kept)
+                builds.assert_not_called()
+
     def test_all_history_archives_titles_names_refresh_and_active_subagents(self):
         with tempfile.TemporaryDirectory() as temporary:
             home = Path(temporary)
