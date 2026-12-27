@@ -422,6 +422,7 @@ early_downloads() {
     source "$1"
     PLATFORM=macos DRY_RUN=false WORK_ENV=true BREW_BIN="$BREW" SETUP_BREW_BIN="$BREW"
     SETUP_MACOS_APPS=(ghostty obsidian rectangle)
+    unset HOMEBREW_NO_AUTO_UPDATE # GitHub sets it.
     trap cleanup EXIT
     start_app_downloads
     [[ "$BREW_BIN" == "$BREW" ]] || exit 1
