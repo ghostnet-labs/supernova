@@ -201,6 +201,8 @@ load_base_env() {
     # Load each Homebrew plugin independently from the active prefix.
     local brew_share="${HOMEBREW_PREFIX:+$HOMEBREW_PREFIX/share}"
     if [[ -n "$brew_share" ]]; then
+        # Look for new widgets once, before the first prompt, not before each one.
+        ZSH_AUTOSUGGEST_MANUAL_REBIND=1
         [[ -r "$brew_share/zsh-autosuggestions/zsh-autosuggestions.zsh" ]] &&
             source "$brew_share/zsh-autosuggestions/zsh-autosuggestions.zsh"
     fi

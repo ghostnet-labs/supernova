@@ -204,7 +204,7 @@ TYPED = (
     b"mkdir sub && cd sub", b"cd .. && rmdir sub", b"false", b"(exit 42)", b"", b"no-such-command",
     b" print excluded", b"# only a comment", b"sleep 0.2 &", b"wait", b"sleep 0.2",
 )
-NOT_SAVED = (b"", b" print excluded")
+NOT_SAVED = (b"", b" print excluded", b"print fail", b"print gone")
 
 
 @unittest.skipUnless(ZSH and ATUIN, "Zsh and Atuin required")
@@ -215,18 +215,21 @@ class AtuinSavedRowsTests(ShellFixture, unittest.TestCase):
         super().setUp()
         slow = self.directory / "bin/atuin"
         slow.parent.mkdir()
-        slow.write_text(f'#!/bin/sh\n[ "$1 $2" != "history start" ] || sleep {DELAY}\n'
+        # Its search picks the last command, and prints it where the real one does.
+        slow.write_text(f'#!/bin/sh\n[ "$1 $2" != "history start" ] || sleep ${{SLOW:-{DELAY}}}\n'
+                        f'[ "$5" != "print fail" ] || exit 1\n'
+                        f'[ "$1" != search ] || exec {shlex.quote(ATUIN)} search --limit 1 --cmd-only >&2\n'
                         f'exec {shlex.quote(ATUIN)} "$@"\n')
         slow.chmod(0o755)
         (self.directory / "work").mkdir()
         self.environment.update(ZDOTDIR=str(self.directory), TERM="dumb",
                                 PATH=f"{slow.parent}:{os.environ['PATH']}")
 
-    def type(self, *commands, setup=""):
-        """Type commands, of which the last ends the shell, into a new shell.
+    def type(self, *commands, setup="", ends=True):
+        """Type commands, of which the last ends the shell if it ends, into a new shell.
 
-        Returns the saved rows, the exit codes that the prompts showed, and how
-        long each GO took to appear.
+        Then close the terminal. Returns the saved rows, the exit codes that the
+        prompts showed, and how long each GO took to appear, with the next prompt.
         """
         functions = shlex.quote(str(ROOT / "dotfiles/functions"))
         (self.directory / ".zshrc").write_text(
@@ -261,10 +264,12 @@ class AtuinSavedRowsTests(ShellFixture, unittest.TestCase):
                     os.write(primary, command + b"\r")
                     if b"G''O" in command:
                         wait_for(rb"GO\r?\n")
-                        waits.append(time.monotonic() - sent)
                     if command == INTERRUPTED:
                         os.write(primary, b"\x03")
                     wait_for(rb"<\d+> ")
+                    if b"G''O" in command:
+                        waits.append(time.monotonic() - sent)
+                        time.sleep(DELAY)  # The next command would wait for this one.
             finally:
                 os.close(primary)
 
@@ -274,7 +279,7 @@ class AtuinSavedRowsTests(ShellFixture, unittest.TestCase):
             with closing(sqlite3.connect(f"{data}/atuin/scopes/personal/history.db")) as database:
                 database.row_factory = sqlite3.Row
                 rows = [dict(row) for row in database.execute("SELECT * FROM history ORDER BY timestamp")]
-            if len(rows) == expected and all(row["duration"] >= 0 for row in rows[:-1]):
+            if len(rows) == expected and all(row["duration"] >= 0 for row in rows[:-1 if ends else None]):
                 break
             time.sleep(0.05)
         return rows, re.findall(rb"<(\d+)> ", shown), waits
@@ -303,6 +308,22 @@ class AtuinSavedRowsTests(ShellFixture, unittest.TestCase):
         for last in ("exit", "exec true") * 4:
             rows, _, _ = self.type(b"true", last.encode())
             self.assertEqual([(row["command"], row["exit"]) for row in rows], [("true", 0), (last, -1)])
+
+    def test_command_is_saved_when_the_terminal_closes_at_the_next_prompt(self):
+        for _ in range(4):
+            rows, _, _ = self.type(b"true", b"(exit 42)", ends=False)
+            self.assertEqual([(row["command"], row["exit"]) for row in rows], [("true", 0), ("(exit 42)", 42)])
+
+    def test_search_finds_the_command_before_it(self):
+        # Without waiting, the search would be done long before the command is saved.
+        rows, _, _ = self.type(b"print one", b"print two", b"\x12 G''O", b"exit", setup="export SLOW=0.6")
+        self.assertEqual([row["command"] for row in rows], ["print one", "print two", "print two G''O", "exit"])
+
+    def test_commands_run_when_atuin_fails_or_is_gone(self):
+        rows, codes, _ = self.type(b"print kept", b"print fail", b"print after", b"path=()", b"print gone")
+        self.assertEqual([(row["command"], row["exit"]) for row in rows],
+                         [("print kept", 0), ("print after", 0), ("path=()", -1)])
+        self.assertEqual(set(codes), {b"0"})
 
     def test_atuins_own_hooks_stay_when_they_changed_or_print_marks(self):
         show = "_setup_atuin_init; print -r -- $functions[_atuin_preexec]; print HOOKS:$precmd_functions"
