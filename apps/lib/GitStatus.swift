@@ -1,5 +1,15 @@
 import Foundation
 
+extension Process {
+    /// Starts the program and signals once it has exited. `waitUntilExit` often notices only 65 ms later.
+    func runSignalingExit() throws -> DispatchSemaphore {
+        let exited = DispatchSemaphore(value: 0)
+        terminationHandler = { _ in exited.signal() }
+        try run()
+        return exited
+    }
+}
+
 /// The git to run: the first one on PATH. Apple's /usr/bin/git only looks up the git of the chosen developer tools and
 /// starts it, which takes longer than most commands here, so that lookup is done once.
 enum GitProgram {
@@ -12,9 +22,9 @@ enum GitProgram {
         process.arguments = ["--find", "git"]
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice
-        guard (try? process.run()) != nil else { return apple }
+        guard let exited = try? process.runSignalingExit() else { return apple }
         let data = output.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
+        exited.wait()
         return String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
     }()
     private static let apple = "/usr/bin/git"
@@ -68,9 +78,9 @@ struct GitStatus: Equatable {
         let output = Pipe()
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice
-        guard (try? process.run()) != nil else { return nil }
+        guard let exited = try? process.runSignalingExit() else { return nil }
         let data = output.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
+        exited.wait()
         guard process.terminationStatus == 0, let text = String(data: data, encoding: .utf8) else { return nil }
         var status = GitStatus(porcelain: text)
         status.repository = repository

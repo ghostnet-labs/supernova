@@ -323,9 +323,12 @@ enum ClaudeAccountClient {
         let output = Pipe()
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice
+        // waitUntilExit often notices only 65 ms after the exit.
+        let exited = DispatchSemaphore(value: 0)
+        process.terminationHandler = { _ in exited.signal() }
         guard (try? process.run()) != nil else { return nil }
         let data = output.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
+        exited.wait()
         return process.terminationStatus == 0 ? data : nil
     }
 

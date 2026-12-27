@@ -12,6 +12,7 @@ trap 'rm -rf -- "$scratch"' EXIT
 swiftc -j4 -swift-version 5 -o "$scratch/check-timeline" \
   "$repo_root/apps/lib/agents/Models.swift" \
   "$repo_root/apps/lib/TextLine.swift" \
+  "$repo_root/apps/lib/GitStatus.swift" \
   "$repo_root/apps/lib/agents/Projects.swift" \
   "$repo_root/apps/lib/agents/Timeline.swift" \
   "$repo_root/apps/lib/agents/MarkdownBlocks.swift" \

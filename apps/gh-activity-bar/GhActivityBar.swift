@@ -101,11 +101,11 @@ enum LocalRepositories {
         process.standardError = FileHandle.nullDevice
         let pipe = Pipe()
         process.standardOutput = pipe
-        guard (try? process.run()) != nil else { return nil }
+        guard let exited = try? process.runSignalingExit() else { return nil }
         let timeout = DispatchWorkItem { if process.isRunning { process.terminate() } }
         DispatchQueue.global().asyncAfter(deadline: .now() + 5, execute: timeout)
         let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
+        exited.wait()
         timeout.cancel()
         let result = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
         return process.terminationStatus == 0 && !result.isEmpty ? result : nil
@@ -929,24 +929,26 @@ final class GitHubClient {
         return titles
     }
 
-    // The login agent's PATH is minimal, so look where Homebrew installs gh.
     nonisolated static func ghToken(user: String? = nil) async -> String? {
-        await Task.detached {
-            let path = (ProcessInfo.processInfo.environment["PATH"] ?? "").split(separator: ":").map { "\($0)/gh" }
-            guard let gh = (path + ["/opt/homebrew/bin/gh", "/usr/local/bin/gh"])
-                .first(where: FileManager.default.isExecutableFile(atPath:)) else { return nil }
-            let process = Process()
-            process.executableURL = URL(fileURLWithPath: gh)
-            process.arguments = ["auth", "token", "--hostname", "github.com"] + (user.map { ["--user", $0] } ?? [])
-            let output = Pipe()
-            process.standardOutput = output
-            process.standardError = FileHandle.nullDevice
-            guard (try? process.run()) != nil else { return nil }
-            let data = output.fileHandleForReading.readDataToEndOfFile()
-            process.waitUntilExit()
-            let token = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-            return process.terminationStatus == 0 && !token.isEmpty ? token : nil
-        }.value
+        await Task.detached { readToken(user: user) }.value
+    }
+
+    // The login agent's PATH is minimal, so look where Homebrew installs gh.
+    private nonisolated static func readToken(user: String?) -> String? {
+        let path = (ProcessInfo.processInfo.environment["PATH"] ?? "").split(separator: ":").map { "\($0)/gh" }
+        guard let gh = (path + ["/opt/homebrew/bin/gh", "/usr/local/bin/gh"])
+            .first(where: FileManager.default.isExecutableFile(atPath:)) else { return nil }
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: gh)
+        process.arguments = ["auth", "token", "--hostname", "github.com"] + (user.map { ["--user", $0] } ?? [])
+        let output = Pipe()
+        process.standardOutput = output
+        process.standardError = FileHandle.nullDevice
+        guard let exited = try? process.runSignalingExit() else { return nil }
+        let data = output.fileHandleForReading.readDataToEndOfFile()
+        exited.wait()
+        let token = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        return process.terminationStatus == 0 && !token.isEmpty ? token : nil
     }
 }
 
