@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 # toolbox: agents codex sessions | Browse local Codex sessions, inspect live agents, and focus or resume a session.
-# toolbox-args: [--limit COUNT] [--live] [--all] [--json] [--watch] | --jump SESSION_ID
+# toolbox-args: [--limit COUNT] [--live] [--all] [--json] [--watch] | --jump SESSION_ID | --install-resume-handler
 # toolbox-example: codex-sessions --watch --limit 20
 # toolbox-example: codex-sessions --json --live --all
 # toolbox-example: codex-sessions --jump SESSION_ID
+# toolbox-example: codex-sessions --install-resume-handler
 """List local Codex sessions and install their macOS resume-link handler."""
 
 from __future__ import annotations

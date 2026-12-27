@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # toolbox: macos setup apps | Rebuild, reinstall, and restart all managed macOS apps or selected apps.
-# toolbox-args: [APP...]
+# toolbox-args: [APP...] | --stale [--list]
 # toolbox-example: reinstall-apps agent-workspace
 # toolbox-example: reinstall-apps agent-workspace setup-doctor
 # toolbox-example: reinstall-apps
 # toolbox-example: reinstall-apps --stale
+# toolbox-example: reinstall-apps --stale --list
 # Rebuild, reinstall, and restart every macOS app under apps/.
 
 set -euo pipefail

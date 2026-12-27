@@ -583,7 +583,8 @@ Usage:
   toolbox -h | --help
 
 Description:
-  List currently loaded managed functions and usable managed commands on PATH.
+  List everything these dotfiles and the work overlay add to this shell: functions,
+  commands on PATH, aliases, and Git aliases. Nothing has to be registered.
   With no arguments at an interactive prompt, open the picker: one row per
   command, with its examples in the preview, where ←/→ choose the one Enter
   inserts. --catalog adds reviewed catalogs and --history adds every distinct
@@ -640,16 +641,16 @@ _toolbox_snapshot() {
   emulate -L zsh
   local home_dir="${functions_source[toolbox]:A:h}"
   local setup_root="${SETUP_DIR:-${home_dir:h:h}}"
-  local work_file='' work_dir='' candidate command_name source_path source_name kind effective location
-  local -a candidates
+  local local_file="${${SETUP_LOCAL_ENV_FILE:-$setup_root/.local/.env.zsh}:h}/zshrc.zsh"
+  local work_dir='' candidate command_name source_path source_name effective location value newline=$'\n'
+  local -a candidates alias_files
   local -A path_dirs
   for candidate in "${path[@]}"; do
     candidate="${candidate:-.}"
     path_dirs[${candidate:A}]=1
   done
-  if [[ "${WORK_ENV:-false}" == true && -n "${JOB:-}" && -n "${WORK_DIR:-}" ]]; then
+  if [[ "${WORK_ENV:-false}" == true && -n "${JOB:-}" && "${WORK_DIR:t}" == "$JOB" ]]; then
     work_dir="${WORK_DIR:A}"
-    work_file="$work_dir/bin-${JOB}/functions-${JOB}.sh"
   fi
   # Loaded definitions are authoritative. Merely finding a function in a file
   # never admits it to the inventory or sources another environment.
@@ -660,15 +661,17 @@ _toolbox_snapshot() {
     source_path="${functions_source[$command_name]:A}"
     if [[ "$source_path" == "$home_dir"/* ]]; then
       source_name=home
-    elif [[ -n "$work_file" && ( "$source_path" == "$work_file" || "$source_path" == "$work_dir"/functions/*.zsh ) ]]; then
+    elif [[ -n "$work_dir" && "$source_path" == "$work_dir"/* ]]; then
       source_name="$JOB"
+    elif [[ "$source_path" == "${local_file:A}" ]]; then
+      source_name=local
     else
       continue
     fi
     candidates+=("$command_name" "$source_name" function "$source_path")
   done
   local -a directories=("$setup_root/dotfiles/.bin") groups=(home)
-  if [[ -n "$work_file" ]]; then
+  if [[ -n "$work_dir" ]]; then
     directories+=("$work_dir/bin-$JOB") groups+=("$JOB")
   fi
   local -i index
@@ -685,6 +688,35 @@ _toolbox_snapshot() {
       candidates+=("${source_path:t}" "${groups[$index]}" executable "${source_path:A}")
     done
   done
+  # zsh doesn't record where an alias came from, so look for the live ones in the
+  # files .zshrc reads. The last file it reads wins, so that one comes first here.
+  alias_files=("$local_file" local)
+  if [[ -n "$work_dir" ]]; then
+    for source_path in "$work_dir"/{zshrc.zsh,functions/*.zsh(N),bin-$JOB/functions-$JOB.sh,.aliases-$JOB}; do
+      alias_files+=("$source_path" "$JOB")
+    done
+  fi
+  alias_files+=("$home_dir:h/.aliases" home)
+  for source_path source_name in "${alias_files[@]}"; do
+    [[ -r "$source_path" ]] || continue
+    local -aU names=()
+    for value in "${(@f)$(<"$source_path")}"; do
+      [[ "$value" =~ '^[[:space:]]*alias[[:space:]]+(-g[[:space:]]+)?([^=[:space:]]+)=' ]] && names+=("${match[2]}")
+    done
+    for command_name in "${names[@]}"; do
+      (( ${+aliases[$command_name]} || ${+galiases[$command_name]} )) &&
+        candidates+=("$command_name" "$source_name" alias "${source_path:A}")
+    done
+  done
+  # Git's own aliases, such as `git lg`.
+  command git -C / config --show-origin --null --get-regexp '^alias\.' 2>/dev/null |
+    while IFS= read -r -d '' location && IFS= read -r -d '' value; do
+      location="${${location#file:}:A}" source_name=home
+      [[ -n "$work_dir" && "$location" == "$work_dir"/* ]] && source_name="$JOB"
+      command_name="git ${${value%%$newline*}#alias.}" value="${value#*$newline}"
+      [[ "$value" == '!'* ]] && value="${value#!}" || value="git $value"
+      printf '%s\0' "$command_name" "$source_name" alias "$location" alias "$value"
+    done
   for (( index=1; index<=${#candidates}; index+=4 )); do
     command_name="${candidates[$index]}"
     if (( ${+aliases[$command_name]} )); then
@@ -788,10 +820,11 @@ _toolbox_init() {
 }
 
 # toolbox: shell history | Search available commands; --catalog and --history add saved commands and Atuin history.
-# toolbox-args: [--catalog] [--history] [FILTER] | --pick [FILTER] | --describe NAME | --json [FILTER]
+# toolbox-args: [--catalog] [--history] [FILTER] | --pick [FILTER] | --describe NAME | --json [FILTER] | --save COMMAND --description TEXT | --review
 # toolbox-example: toolbox --pick git
 # toolbox-example: toolbox --history --pick 'git diff'
 # toolbox-example: toolbox --describe toolbox
+# toolbox-example: toolbox --save 'git log -5 --oneline' --description 'Review recent commits' --tag git
 toolbox() {
   emulate -L zsh
   setopt localoptions pipefail

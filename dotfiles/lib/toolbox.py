@@ -19,6 +19,7 @@ def clean(text):
 def metadata(filename, executable=False):
     result = {}
     pending = {}
+    comments = []
     try:
         with open(filename, encoding="utf-8", errors="replace") as stream:
             # Headers only for executables; no arbitrary --help invocation.
@@ -39,15 +40,28 @@ def metadata(filename, executable=False):
         elif pending and comment.startswith("# toolbox-args:"):
             pending["argument_hint"] = clean(comment[len("# toolbox-args:"):])
         elif comment.startswith("#"):
+            if not re.match(r"#!|# (shellcheck|setup-\w+:)", comment):
+                comments.append(comment.lstrip("# "))
             continue
         elif executable:
             break
         else:
-            declaration = re.match(r"^\s*(?:function\s+)?([^\s()]+)\s*\(\s*\)", line)
-            if pending and declaration:
-                result[declaration[1]] = pending
-            pending = {}
-    return pending if executable else result
+            declaration = DECLARATION.match(line)
+            if declaration and (pending or comments):
+                # A comment above an alias usually names a group of them.
+                found = pending or ({} if declaration[3] else from_comments(comments))
+                result[declaration[1] or declaration[2] or declaration[3]] = found
+            pending, comments = {}, []
+    return (pending or from_comments(comments)) if executable else result
+
+
+DECLARATION = re.compile(r"\s*(?:function\s+([^\s()]+)|([^\s()]+)\s*\(\s*\)|alias\s+(?:-g\s+)?([^\s=]+)=)")
+
+
+def from_comments(lines):
+    """Without a `# toolbox:` line, the first sentence of the comment above describes a command."""
+    text = clean(re.split(r"(?<=[.:])\s", " ".join(lines))[0])
+    return {"description": text} if text else {}
 
 
 def inventory(data):
@@ -68,7 +82,7 @@ def inventory(data):
         effective_kind, effective_location = first["effective_kind"], first["effective_location"]
         selected = next((candidate for candidate in candidates
                          if candidate["kind"] == effective_kind
-                         and candidate["location"] == effective_location), None)
+                         and (candidate["kind"] == "alias" or candidate["location"] == effective_location)), None)
         primary = selected or first
         key = (primary["location"], primary["kind"])
         if key not in cache:
@@ -77,14 +91,15 @@ def inventory(data):
         source = selected["source"] if selected else effective_kind
         record = {
             "name": name, "source": source, "kind": effective_kind,
-            "location": effective_location,
+            "location": primary["location"] if source != effective_kind else effective_location,
             "description": meta.get("description", (
-                f"Shell helper from {Path(primary['location']).name}."
+                f"Short for: {clean(effective_location)}" if primary["kind"] == "alias"
+                else f"Shell helper from {Path(primary['location']).name}."
                 if primary["kind"] == "function" else "Managed executable.")),
             "categories": meta.get("categories", []),
             "argument_hint": meta.get("argument_hint", ""),
             "examples": meta.get("examples", []),
-            "invocation": shlex.quote(name),
+            "invocation": name if name.startswith("git ") else shlex.quote(name),
             "shadowed": [{key: candidate[key] for key in ("source", "kind", "location")}
                          for candidate in candidates if candidate is not selected],
         }

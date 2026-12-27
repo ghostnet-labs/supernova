@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
 # setup-help: none (the real gh prints its own help)
+# toolbox: git github account | GitHub from the terminal, signed in to the right account for the repository.
+# toolbox-example: gh pr view --web
+# toolbox-example: gh run watch
 # Runs the real gh as the account that owns or can write to the repository at
 # hand, so a machine can be signed in to a personal and a work account without
 # `gh auth switch`. Git asks it too, once `gh auth setup-git` has run. The choice
