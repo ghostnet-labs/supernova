@@ -128,6 +128,13 @@ class LoginShellTests(unittest.TestCase):
         self.assertIn("STATUS:0\n", output)
         self.assertIn("WORK:true\n", output)
 
+    @unittest.skipUnless(sys.platform == "darwin", "Only macOS starts Git through a launcher")
+    def test_git_starts_without_apples_launcher(self):
+        output = self.login("git", "print -r -- NEXT:$path[$path[(i)*/apple-git]+1]; path=($path[(r)*/apple-git] /usr/bin /bin); "
+                            "print -r -- USED:$commands[git]; [[ ${$(git --exec-path):A} == ${$(/usr/bin/git --exec-path):A} ]] && print SAME")
+        for expected in ("NEXT:/usr/bin", f"USED:{ROOT}/dotfiles/lib/apple-git/git", "SAME"):
+            self.assertIn(expected + "\n", output)
+
     def test_old_fzf_gets_one_clear_warning(self):
         # Ubuntu's apt fzf 0.44 has no --zsh. The shell names the fix instead
         # of printing fzf's error and sourcing an empty cache.

@@ -89,6 +89,12 @@ if [[ -n "${SETUP_PYTHON_VENV:-}" && -d "$SETUP_PYTHON_VENV/bin" ]]; then
     path=("$SETUP_PYTHON_VENV/bin" "${path[@]}")
 fi
 path=("$DOTFILE_DIR/.bin" "$HOME/.local/bin" "${path[@]}")
+# Apple's /usr/bin/git looks for the real one each time, which takes longer than
+# most of Git's work. The git in this folder is faster at that. It comes just
+# before /usr/bin, so that any other Git, such as Homebrew's, still comes first.
+if [[ "$OSTYPE" == darwin* ]]; then
+    path[(i)/usr/bin]=("$DOTFILE_DIR/lib/apple-git" /usr/bin)
+fi
 export PATH
 
 fzf_setup() {
