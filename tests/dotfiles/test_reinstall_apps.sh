@@ -135,7 +135,7 @@ rm -f "$tmp/dotfiles/.bin/alpha"
 printf '#!/usr/bin/env bash\necho "error: codex not found" >&2\nexit 3\n' >"$tmp/dotfiles/.bin/alpha"
 chmod +x "$tmp/dotfiles/.bin/alpha"
 output="$("$run" --stale alpha beta)" || fail_test "an app waiting for a tool failed --stale"
-assert_contains "$output" '– alpha skipped: codex not found'
+assert_contains "$output" '•  alpha skipped: codex not found'
 assert_contains "$output" '✓  Reinstalled 1 app(s) in'
 [[ ! -e "$tmp/.local/app-builds/alpha" ]] || fail_test "a skipped app was recorded"
 status=0
@@ -168,7 +168,7 @@ assert_equals "$("$run" --list | cut -f1)" $'beta\ngamma'
 assert_equals "$("$run" --stale)" "✓  All 2 apps match their source"
 assert_equals "$("$run" --list alpha | cut -f1)" alpha
 git -C "$tmp" config supernova.skip "alpha beta gamma"
-assert_equals "$("$run")" "Every app is left out on this Mac"
+assert_equals "$("$run")" "•  Every app is left out on this Mac"
 git -C "$tmp" config --unset supernova.skip
 : >"$CALLS"
 "$run" --stale >/dev/null
