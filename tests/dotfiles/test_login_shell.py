@@ -11,6 +11,7 @@ import shlex
 import shutil
 import struct
 import subprocess
+import sys
 import tempfile
 import termios
 import time
@@ -180,4 +181,6 @@ class LoginShellTests(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    sys.path.insert(0, str(ROOT / "tests/lib"))
+    import side_by_side
+    side_by_side.main()

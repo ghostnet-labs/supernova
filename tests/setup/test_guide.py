@@ -507,4 +507,6 @@ class GuideTest(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main(argv=sys.argv, verbosity=1)
+    sys.path.insert(0, str(ROOT / "tests/lib"))
+    import side_by_side
+    side_by_side.main()
