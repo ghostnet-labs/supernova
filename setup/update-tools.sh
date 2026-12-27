@@ -68,15 +68,24 @@ unpin() {
 }
 
 update_packages() {
-  local tested installed available running kind name version app program before after newest formulas=() casks=() restart=()
+  local tested installed behind="" available running kind name version app program before after newest formulas=() casks=() restart=()
   tested="$(tested_versions)"
   installed="$(installed_versions)"
-  grep -qFvx "$installed" <<<"$tested" || return 0
+  # Updating Homebrew takes most of the time of a run that has nothing else to do. So
+  # leave out what Homebrew didn't install here, and the apps that updated themselves.
+  while read -r kind name version; do
+    grep -qF "$kind $name " <<<"$installed" || continue
+    app=""
+    [[ "$kind" == formula ]] || app="$(app_of "$name")"
+    if [[ -n "$app" ]] && updated_itself "$app" "$version"; then continue; fi
+    behind+="$kind $name $version $app"$'\n'
+  done < <(grep -Fvx "$installed" <<<"$tested")
+  [[ -n "$behind" ]] || return 0
 
   "$SETUP_BREW_BIN" update --quiet || { tell problem "Homebrew could not be updated"; return 0; }
   available="$(available_versions)"
   running="$(setup_running_files)"
-  while read -r kind name version; do
+  while read -r kind name version app; do
     newest="$(awk -v kind="$kind" -v name="$name" '$1 == kind && $2 == name { print $3, $4 }' <<<"$available")"
     [[ -n "$newest" && "$newest" != *" true" ]] || continue
     if [[ "$newest" != "$version false" ]]; then
@@ -93,8 +102,6 @@ update_packages() {
       fi
       continue
     fi
-    app="$(app_of "$name")"
-    if [[ -n "$app" ]] && updated_itself "$app" "$version"; then continue; fi
     if [[ -n "$app" ]]; then program="$app/Contents/MacOS/"; else program="/Caskroom/$name/"; fi
     if ! grep -qF "$program" <<<"$running"; then
       casks+=("$name")
@@ -104,7 +111,7 @@ update_packages() {
     else
       tell open "$name"
     fi
-  done <<<"$tested"
+  done <<<"${behind%$'\n'}"
   ((${#formulas[@]} + ${#casks[@]} > 0)) || return 0
 
   before="$(count_failures "$state_dir/tools-before")"
@@ -166,7 +173,10 @@ managed_formulas() {
 
 # Remove the old versions that nothing uses anymore.
 clean_up() {
-  local running installed name versions version old=()
+  local several running installed name versions version old=()
+  several="$("$SETUP_BREW_BIN" list --formula --versions --multiple |
+    awk 'NR == FNR { managed[$1]; next } $1 in managed' <(managed_formulas) -)"
+  [[ -n "$several" ]] || return 0
   running="$(setup_running_files)"
   installed="$(installed_versions)"
   while read -r name versions; do
@@ -175,8 +185,7 @@ clean_up() {
       ! grep -qF "/Cellar/$name/$version/" <<<"$running" || continue 2
     done
     old+=("$name")
-  done < <("$SETUP_BREW_BIN" list --formula --versions --multiple |
-    awk 'NR == FNR { managed[$1]; next } $1 in managed' <(managed_formulas) -)
+  done <<<"$several"
   ((${#old[@]} == 0)) || "$SETUP_BREW_BIN" cleanup "${old[@]}"
 }
 
