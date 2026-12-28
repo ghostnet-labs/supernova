@@ -12,6 +12,7 @@ import select
 import sqlite3
 import subprocess
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -133,6 +134,15 @@ class SnapshotTests(unittest.TestCase):
             mock.patch.dict(CODEX, {"run_stream": run, **liveness}),
         ):
             return CODEX["stream_snapshots"](5)
+
+    def test_the_cache_forgets_old_conversations(self):
+        with tempfile.TemporaryDirectory() as temporary, mock.patch.dict(os.environ, {"XDG_CACHE_HOME": temporary}):
+            cache = CODEX["JsonlCache"].persistent("codex", temporary).directory
+            for name, days in ("deleted", 31), ("recent", 29):
+                (cache / f"{name}.json").touch()
+                os.utime(cache / f"{name}.json", (time.time() - days * 86400,) * 2)
+            CODEX["JsonlCache"].persistent("codex", temporary)
+            self.assertEqual(os.listdir(cache), ["recent.json"])
 
     def test_codex_queue_changes_without_transcript_growth(self):
         with tempfile.TemporaryDirectory() as temporary:
