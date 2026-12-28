@@ -444,7 +444,7 @@ struct DashboardView: View {
                     VStack(alignment: .leading) {
                         Text("Mission Control")
                             .font(AppFont.largeTitle.bold())
-                        Text("\(store.liveSessions.count) live · \(store.attentionSessions.count) need attention")
+                        Text("\(store.liveSessions.count) live · \(store.attentionSessions.count) need\(store.attentionSessions.count == 1 ? "s" : "") attention")
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
