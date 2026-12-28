@@ -797,7 +797,7 @@ extract() {
 # toolbox-example: fvfind
 fvfind() {
   local file
-  file=$(fzf-tmux --exact -p 80%,60% --preview 'bat --theme="gruvbox-dark" --style=plain --color=always {}' --preview-window=right:50%)
+  file=$(fzf-tmux --exact -p 80%,60% --preview 'bat --theme=ansi --style=plain --color=always {}' --preview-window=right:50%)
   [ -n "$file" ] && vim "$file"
 }
 
@@ -805,6 +805,6 @@ fvfind() {
 # toolbox-example: fbfind
 fbfind() {
   local file
-  file=$(fzf-tmux --exact -p 80%,60% --preview 'bat --theme="gruvbox-dark" --style=plain --color=always {}' --preview-window=right:50%)
-  [ -n "$file" ] && bat --theme="gruvbox-dark" --plain --color=always "$file"
+  file=$(fzf-tmux --exact -p 80%,60% --preview 'bat --theme=ansi --style=plain --color=always {}' --preview-window=right:50%)
+  [ -n "$file" ] && bat --theme=ansi --plain --color=always "$file"
 }

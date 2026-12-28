@@ -12,7 +12,7 @@ else
 fi
 
 # bat command (bat colors only when writing to a terminal)
-alias bat='bat --style=plain --theme="gruvbox-dark"'
+alias bat='bat --style=plain --theme=ansi'
 
 # git aliases
 alias gl='git log --oneline --decorate --stat origin/main..HEAD'

@@ -785,6 +785,8 @@ _toolbox_select() {
     preview_width=$(( columns - list_width - 10 ))
     (( preview_width > columns * 6 / 10 )) && preview_width=$(( columns * 6 / 10 ))
     (( preview_width < 30 )) && preview_width=30
+    # The colors of .zshrc, or none.
+    local -a colors=(${(M)${(z)FZF_DEFAULT_OPTS}:#--color=*})
     # Ignore inherited fzf actions (execute/become/accept bindings). Only the
     # numeric row ID enters the preview shell; source/example text is inert.
     # Rows carry their examples past the screen edge so fzf can search them; left/right
@@ -793,6 +795,7 @@ _toolbox_select() {
     local picker="${(q)python} -I -S ${(q)helper} --directory ${(q)directory}"
     selection="$(FZF_DEFAULT_OPTS='' FZF_DEFAULT_OPTS_FILE=/dev/null command fzf \
       --delimiter=$'\t' --with-nth=2.. --no-hscroll --ellipsis=" " --layout=reverse --height=80% \
+      "${colors[@]}" \
       --prompt='toolbox> ' \
       --header=$'Enter: insert example \u2022 \u2190/\u2192: choose example \u2022 Esc: cancel' \
       --preview="$picker preview {1}" \

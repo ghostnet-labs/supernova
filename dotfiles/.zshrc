@@ -128,17 +128,20 @@ fzf_setup() {
     zstyle ':fzf-tab:complete:(cd|ls|bat):*' fzf-min-height 14
     zstyle ':fzf-tab:complete:cd:*' fzf-preview 'ls -A --color=always $realpath'
     zstyle ':fzf-tab:complete:ls:*' fzf-preview 'ls -alhG --color=always $realpath'
-    zstyle ':fzf-tab:complete:bat:*' fzf-preview 'bat --style=plain --theme="gruvbox-dark" --color=always $realpath'
+    zstyle ':fzf-tab:complete:bat:*' fzf-preview 'bat --style=plain --theme=ansi --color=always $realpath'
     zstyle ':completion:*:*:cd:*' ignored-patterns ''
     zstyle ':completion:*:cd:*' hidden all
 
     setopt globdots             # include dotfiles in filename globs like *
 
+    # The colors are Tokyo Night's, as in dotfiles/.bin/tmux-fzf.
     export FZF_DEFAULT_OPTS="
     --height=40%
     --layout=reverse
     --border=rounded
-    --color=fg:#dcdccc,bg:#1c1c1c,preview-bg:#1c1c1c,border:#5f5faf,header:#af87d7
+    --color=bg:#1a1b26,preview-bg:#1a1b26,bg+:#24283b,fg:#a9b1d6,fg+:#c0caf5
+    --color=hl:#7aa2f7,hl+:#bb9af7,info:#565f89,prompt:#7aa2f7,pointer:#bb9af7
+    --color=marker:#9ece6a,spinner:#e0af68,border:#3b4261,label:#7aa2f7,header:#565f89
     --prompt='❯ '
     --marker='✓ '
     --pointer='>'
@@ -149,7 +152,7 @@ fzf_setup() {
     # insert several, so Tab marks one there.
     export FZF_CTRL_T_OPTS="
     --bind 'tab:toggle+down,shift-tab:toggle+up'
-    --preview 'if [ -d {} ]; then ls -A --color=always {}; else bat --style=plain --theme=gruvbox-dark --color=always --line-range :500 {}; fi'
+    --preview 'if [ -d {} ]; then ls -A --color=always {}; else bat --style=plain --theme=ansi --color=always --line-range :500 {}; fi'
     "
 }
 
