@@ -293,64 +293,34 @@ assert_contains "$linux_shell_output" "sudo: Adding $linuxbrew_prefix/bin/zsh to
 assert_contains "$linux_shell_output" "pass: Shell added to $linux_shells"
 assert_contains "$linux_shell_output" "info: zsh is already the default shell"
 
-yq_upgrade_output="$(HOME="$TMP_ROOT" /bin/bash -c '
-  source "$1"
-  SETUP_CODEX_CONFIG_SOURCE=dotfiles/codex/config.toml
-  SETUP_DIR=/managed/setup
-  BREW_BIN=/managed/brew
-  activate_brew() { :; }
-  setup_reset_dependency_cache() { :; }
-  setup_brew_package_installed() { [[ "$1" == yq ]]; }
-  run_spinner() { shift; printf "command: %s\n" "$*"; }
-  setup_codex_yq_supports_managed_toml() { printf "capability: %s\n" "$1"; }
-  header() { :; }
-  pass() { printf "pass: %s\n" "$1"; }
-  warn() { printf "warning: %s\n" "$1"; }
-  fail() { printf "failure: %s\n" "$1"; return 1; }
-  prepare_codex_yq
-' _ "$REPAIR")"
-assert_contains "$yq_upgrade_output" "command: /managed/brew upgrade yq"
-assert_contains "$yq_upgrade_output" "capability: /managed/setup/dotfiles/codex/config.toml"
-assert_contains "$yq_upgrade_output" "pass: yq is ready for managed Codex TOML"
-assert_not_contains "$yq_upgrade_output" "brew upgrade --"
-
-yq_install_output="$(HOME="$TMP_ROOT" /bin/bash -c '
-  source "$1"
-  SETUP_CODEX_CONFIG_SOURCE=dotfiles/codex/config.toml
-  SETUP_DIR=/managed/setup
-  BREW_BIN=/managed/brew
-  activate_brew() { :; }
-  setup_reset_dependency_cache() { :; }
-  setup_brew_package_installed() { return 1; }
-  run_spinner() { shift; printf "command: %s\n" "$*"; }
-  setup_codex_yq_supports_managed_toml() { :; }
-  header() { :; }
-  pass() { :; }
-  warn() { :; }
-  fail() { return 1; }
-  prepare_codex_yq
-' _ "$REPAIR")"
-assert_contains "$yq_install_output" "command: /managed/brew install yq"
-
-yq_offline_output="$(HOME="$TMP_ROOT" /bin/bash -c '
-  source "$1"
-  SETUP_CODEX_CONFIG_SOURCE=dotfiles/codex/config.toml
-  SETUP_DIR=/managed/setup
-  BREW_BIN=/managed/brew
-  activate_brew() { :; }
-  setup_reset_dependency_cache() { :; }
-  setup_brew_package_installed() { :; }
-  run_spinner() { return 1; }
-  setup_codex_yq_supports_managed_toml() { :; }
-  header() { :; }
-  pass() { :; }
-  warn() { printf "warning: %s\n" "$1"; }
-  fail() { printf "failure: %s\n" "$1"; return 1; }
-  prepare_codex_yq
-' _ "$REPAIR")"
-assert_contains "$yq_offline_output" "Homebrew could not upgrade yq"
-assert_contains "$yq_offline_output" "active yq passed the managed Codex TOML check"
-assert_not_contains "$yq_offline_output" "failure:"
+# Run prepare_codex_yq with a yq that is good before and after Homebrew ran, or not (0 or
+# 1 each), and that Homebrew installed (0) or didn't.
+prepare_yq() {
+  HOME="$TMP_ROOT" /bin/bash -c '
+    source "$1"
+    SETUP_CODEX_CONFIG_SOURCE=dotfiles/codex/config.toml
+    SETUP_DIR=/managed/setup
+    BREW_BIN=/managed/brew
+    before="$2" after="$3" installed="$4"
+    activate_brew() { :; }
+    setup_reset_dependency_cache() { :; }
+    setup_brew_package_installed() { [[ "$1" == yq ]] && return "$installed"; }
+    run_spinner() { shift; printf "command: %s\n" "$*"; before="$after"; }
+    setup_codex_yq_supports_managed_toml() {
+      [[ "$1" == /managed/setup/dotfiles/codex/config.toml ]] || exit 9
+      SETUP_CODEX_CONFIG_ERROR="yq is too old"
+      return "$before"
+    }
+    header() { :; }
+    pass() { printf "pass: %s\n" "$1"; }
+    fail() { printf "failure: %s\n" "$1"; }
+    prepare_codex_yq
+  ' _ "$REPAIR" "$@"
+}
+assert_equals "$(prepare_yq 0 0 0)" ""
+assert_equals "$(prepare_yq 1 0 0)" $'command: /managed/brew upgrade yq\npass: yq is ready for managed Codex TOML'
+assert_equals "$(prepare_yq 1 0 1)" $'command: /managed/brew install yq\npass: yq is ready for managed Codex TOML'
+assert_equals "$(prepare_yq 1 1 0 || true)" $'command: /managed/brew upgrade yq\nfailure: yq is too old'
 
 rectangle_app="$TMP_ROOT/Rectangle.app"
 mkdir -p "$rectangle_app"

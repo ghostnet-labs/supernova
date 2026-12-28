@@ -219,11 +219,11 @@ setup_codex_list_discrepancies() {
         or $actual_index[$key] != $expected_index[$key]
       )
     | ($key | fromjson) as $path
-    | "Codex setting mismatch: \($path | join(".")); expected \(
-        if $expected_index | has($key) then $expected_index[$key] | tojson else "<missing>" end
-      ), actual \(
-        if $actual_index | has($key) then $actual_index[$key] | tojson else "<missing>" end
-      )"
+    | [$expected_index, $actual_index | if has($key) then .[$key] | tojson else "<missing>" end] as [$wanted, $found]
+    | "Codex setting mismatch: \($path | join(".")); " +
+      # Two long texts next to each other help nobody.
+      if ($wanted + $found | length) > 400 then "its text is not the managed one"
+      else "expected \($wanted), actual \($found)" end
   ' || {
     SETUP_CODEX_CONFIG_ERROR="Could not compare active and expected Codex settings"
     return 1
