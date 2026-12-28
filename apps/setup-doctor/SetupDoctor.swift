@@ -18,6 +18,9 @@ enum FindingSeverity: String, CaseIterable {
 }
 
 struct SetupFinding: Identifiable, Hashable {
+    /// Where rows without a heading of their own belong.
+    static let defaultSection = "Setup"
+
     let id: String
     let section: String
     let severity: FindingSeverity
@@ -30,6 +33,12 @@ struct SetupFinding: Identifiable, Hashable {
     }
     var failures: Int { count("failure") ?? (severity == .fail ? 1 : 0) }
     var warnings: Int { count("warning") ?? (severity == .warning ? 1 : 0) }
+    /// The message for a person: "1 failure(s), 0 warning(s), 2 manual follow-up(s)" is
+    /// "1 failure, 2 manual follow-ups", as in the terminal.
+    var title: String {
+        [("(?<!\\d)0 [a-z -]+\\(s\\)(, )?", ""), (", $", ""), ("(?<!\\d)1 ([a-z -]+)\\(s\\)", "1 $1"), ("\\(s\\)", "s")]
+            .reduce(message) { $0.replacingOccurrences(of: $1.0, with: $1.1, options: .regularExpression) }
+    }
     var problemIDs: Set<String> {
         guard severity == .fail || severity == .warning else { return [] }
         let issues = Array(details.prefix { $0 != "Manual follow-up:" })
@@ -37,7 +46,7 @@ struct SetupFinding: Identifiable, Hashable {
     }
 
     static func parse(_ output: String) -> [SetupFinding] {
-        var section = "Setup"
+        var section = defaultSection
         var rows: [SetupFinding] = []
         for raw in output.split(separator: "\n", omittingEmptySubsequences: false) {
             let line = String(raw).trimmingCharacters(in: .whitespaces)
@@ -248,7 +257,7 @@ struct FindingRow: View {
                 .foregroundStyle(finding.severity == .fail ? Color.red : finding.severity == .warning ? Color.orange : Color.gray)
             VStack(alignment: .leading, spacing: 3) {
                 HStack {
-                    Text(finding.message)
+                    Text(finding.title)
                     if isNew {
                         Text("NEW").font(.caption2.bold()).padding(.horizontal, 5).padding(.vertical, 2)
                             .background(.red.opacity(0.15), in: Capsule())
@@ -258,7 +267,9 @@ struct FindingRow: View {
                             .background(.green.opacity(0.15), in: Capsule())
                     }
                 }
-                Text(finding.section).font(.caption).foregroundStyle(.secondary)
+                if finding.section != SetupFinding.defaultSection {
+                    Text(finding.section).font(.caption).foregroundStyle(.secondary)
+                }
                 ForEach(finding.details, id: \.self) { detail in
                     Text(detail).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
                 }
@@ -282,11 +293,12 @@ struct SetupDoctorView: View {
                 }
                 Spacer()
                 if model.running { ProgressView().controlSize(.small) }
-                Button("Check Now") { model.check() }
+                Button("Check Now") { model.check() }.disabled(model.running)
                 Button("Preview Repair") {
                     model.previewRepair()
                     showingPreview = true
                 }
+                .disabled(model.running)
                 Button("Fix in Ghostty") { SetupRunner.openFixInGhostty() }
                     .buttonStyle(.borderedProminent)
             }
@@ -319,8 +331,10 @@ struct SetupDoctorView: View {
                 }
             } else if let error = model.errorMessage {
                 ContentUnavailableView("Health check failed", systemImage: "stethoscope", description: Text(error))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ContentUnavailableView("Checking setup", systemImage: "stethoscope")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
 
             if model.snapshot != nil, let error = model.errorMessage {
