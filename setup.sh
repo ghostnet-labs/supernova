@@ -287,8 +287,9 @@ report_stuck_processes() {
   command -v sample >/dev/null 2>&1 || return 0
   sample_file="$(mktemp "${TMPDIR:-/tmp}/setup-test-hang.XXXXXX")" || return 0
   for pid in $(process_tree "$root"); do
-    # sample itself can hang, and must not take the whole run with it.
-    perl -e 'alarm 10; exec @ARGV' sample "$pid" 1 >>"$sample_file" 2>&1 ||
+    # sample itself can hang, and must not take the whole run with it. Without -file
+    # it leaves a second copy in /tmp.
+    perl -e 'alarm 10; exec @ARGV' sample "$pid" 1 -file /dev/stdout >>"$sample_file" 2>&1 ||
       printf 'No stack sample of process %s\n' "$pid" >>"$sample_file"
   done
   printf 'Stack samples: %s\n' "$sample_file"
@@ -314,7 +315,7 @@ run_with_timeout() {
   shift
   marker="$(mktemp "${TMPDIR:-/tmp}/setup-test-timeout.XXXXXX")" || return 1
   rm -f -- "$marker"
-  "$@" &
+  TMPDIR="${CHECK_TMPDIR:-${TMPDIR:-/tmp}}" "$@" &
   pid=$!
   (
     sleeper=""
@@ -506,6 +507,9 @@ start_background_check() {
   shift 2
   (
     status=0
+    # Whatever a check, a killed one too, or the Swift compiler leaves goes with this run.
+    mkdir "$dir/tmp"
+    CHECK_TMPDIR="$dir/tmp/"
     run_with_timeout "$(check_timeout_seconds "$label")" "$@" >"$dir/output" 2>&1 </dev/null || status=$?
     printf '%s\n' "$status" >"$dir/status.tmp" && mv -f -- "$dir/status.tmp" "$dir/status"
   ) &
@@ -746,6 +750,10 @@ run_health_check() {
 
   [[ "$CLI_WORK_ENV" == true ]] && require_work=true
   RENDERED_CHECK_AREAS=""
+  # Holds copies of the settings, which a check that is cut off would leave behind.
+  TMPDIR="$(mktemp -d "${TMPDIR:-/tmp}/setup-check.XXXXXX")" || return 1
+  export TMPDIR
+  trap 'rm -rf -- "$TMPDIR"' EXIT
   ! setup_status_is_interactive || { setup_status_title "Checking this computer"; printf '\n'; }
   SETUP_STATE_ON_CHECK=show_check_progress
   SETUP_STATE_ON_AREA_DONE=render_check_area
