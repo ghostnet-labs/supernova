@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
-# toolbox: internal setup update | Internal updater behind supernova update and the scheduled updates.
-# Move this checkout to the newest release, apply it, and go back if it breaks. The
-# schedules of all computers have this path, so it can't move. People type supernova update.
+# What supernova update and supernova undo run. Move this checkout to the newest
+# release, apply it, and go back if it breaks.
 set -euo pipefail
 
 usage() {
@@ -63,7 +62,7 @@ Environment:
   SETUP_LOCAL_ENV_FILE  Override the saved local setup configuration.'
 }
 
-repo_dir="$(cd -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../.." && pwd)"
+repo_dir="$(cd -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/.." && pwd)"
 readonly repo_dir
 readonly state_dir="$repo_dir/.local/update"
 readonly pending="$state_dir/pending"
@@ -488,6 +487,7 @@ run() {
   if [[ ! -t 1 ]]; then
     # launchd only ever adds to the log, about 100 lines a run.
     log="$(tail -n 5000 "$state_dir/update.log" 2>/dev/null)" && printf '%s\n' "$log" >"$state_dir/update.log"
+    # mission-control finds the runs in the log by this name.
     setup_status_section "supernova-update $(date '+%Y-%m-%d %H:%M')"
   fi
 
@@ -676,9 +676,10 @@ xml_escape() { sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g' <<<"$1"; 
 
 # The LaunchAgent of job $1: update, or asked.
 agent() {
-  local action=--asked schedule='	<key>StartInterval</key>
+  local asked='
+		<string>--asked</string>' schedule='	<key>StartInterval</key>
 	<integer>300</integer>'
-  [[ "$1" == asked ]] || action=--now schedule='	<key>StartCalendarInterval</key>
+  [[ "$1" == asked ]] || asked="" schedule='	<key>StartCalendarInterval</key>
 	<array>
 		<dict>
 			<key>Hour</key>
@@ -703,8 +704,8 @@ agent() {
 	<string>local.supernova-$1</string>
 	<key>ProgramArguments</key>
 	<array>
-		<string>$(xml_escape "$repo_dir/dotfiles/.bin/supernova-update")</string>
-		<string>$action</string>
+		<string>$(xml_escape "$repo_dir/dotfiles/.bin/supernova")</string>
+		<string>update</string>$asked
 	</array>
 $schedule
 	<key>StandardOutPath</key>
@@ -735,13 +736,16 @@ timer() {
   printf '%s\n' '' '[Install]' 'WantedBy=timers.target'
 }
 
-install_timer() {
-  local action=--now
-  [[ "$1" != asked ]] || action=--asked
-  mkdir -p "$units_dir"
+service() {
+  local asked=""
+  [[ "$1" != asked ]] || asked=" --asked"
   printf '%s\n' '[Unit]' 'Description=Update supernova to its newest release' '' \
-    '[Service]' 'Type=oneshot' "ExecStart=\"$repo_dir/dotfiles/.bin/supernova-update\" $action" \
-    >"$units_dir/supernova-$1.service"
+    '[Service]' 'Type=oneshot' "ExecStart=\"$repo_dir/dotfiles/.bin/supernova\" update$asked"
+}
+
+install_timer() {
+  mkdir -p "$units_dir"
+  service "$1" >"$units_dir/supernova-$1.service"
   timer "$1" >"$units_dir/supernova-$1.timer"
   systemctl --user daemon-reload
   systemctl --user enable --now "supernova-$1.timer"
@@ -753,19 +757,23 @@ install_timer() {
 scheduled() { printf 'update\n'; ! takes_requests || printf 'asked\n'; }
 
 # Take over the schedule of a release that changed it, on a machine that updates by
-# itself. launchd ends a job that it unloads, so that waits until this run is over,
-# in a process group of its own.
+# itself. launchd ends a job that it unloads, so that waits until the running update is
+# over, in a process group of its own. That update can have gone back to a release
+# without this file, which keeps its schedule.
 refresh_schedule() {
-  local job
+  local job run
   updates_by_itself || return 0
+  run="$(cat "$state_dir/lock/pid" 2>/dev/null)" || run=""
   for job in $(scheduled); do
     if is_macos; then
       ! agent "$job" | cmp -s - "$agents_dir/local.supernova-$job.plist" || continue
       set -m
-      { while kill -0 "$$" 2>/dev/null; do sleep 1; done; install_agent "$job"; } </dev/null >/dev/null 2>&1 &
+      { while [[ -n "$run" ]] && kill -0 "$run" 2>/dev/null; do sleep 1; done
+        [[ ! -e "$repo_dir/setup/update.sh" ]] || install_agent "$job"; } </dev/null >/dev/null 2>&1 &
       set +m
     else
-      timer "$job" | cmp -s - "$units_dir/supernova-$job.timer" || install_timer "$job"
+      { service "$job"; timer "$job"; } | cmp -s - <(cat "$units_dir/supernova-$job.service" "$units_dir/supernova-$job.timer") ||
+        install_timer "$job"
     fi
   done
 }
@@ -868,6 +876,8 @@ main() {
     --asked) take_request ;;
     --install) install "$report_url" ;;
     --uninstall) uninstall ;;
+    # For setup.sh --fix, which every update runs from the new release.
+    --refresh) refresh_schedule ;;
     *) setup_status_usage_error "supernova update" "unknown option: $action" ;;
   esac
 }

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Bring Homebrew's tools and apps, and Neovim's plugins, to the versions that this
-# release was tested with. supernova-update runs this after every update.
+# release was tested with. supernova update runs this after every update.
 #
 # The message of a release's tag has a line "formula NAME VERSION" or "cask NAME
 # VERSION" for each of them. Homebrew only offers its newest version, so one that

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Sourced by supernova-update, update-tools.sh and .github/scripts/publish-release.sh,
+# Sourced by update.sh, update-tools.sh and .github/scripts/publish-release.sh,
 # the jobs that launchd or systemd runs.
 
 # Save what setup.sh --check of the checkout in repo_dir prints as file $1, and

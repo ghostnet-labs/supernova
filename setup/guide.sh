@@ -664,7 +664,7 @@ do_apps() {
 }
 
 do_finish() {
-  local updater="$destination/dotfiles/.bin/supernova-update" line
+  local line
   setup_progress begin finish
   setup_progress now "Applying your answers"
   add_homebrew_to_path
@@ -678,9 +678,9 @@ do_finish() {
     "$destination/setup/mac-settings.sh" || { failed "The look of this Mac"; return 1; }
   fi
   if [[ "$a_updates" == yes ]]; then
-    updates_are_on || "$updater" --install || { failed "Nightly updates"; return 1; }
+    updates_are_on || "$destination/dotfiles/.bin/supernova" update --install || { failed "Nightly updates"; return 1; }
   elif updates_are_on; then
-    "$updater" --uninstall || { failed "Nightly updates"; return 1; }
+    "$destination/dotfiles/.bin/supernova" update --uninstall || { failed "Nightly updates"; return 1; }
   fi
   setup_progress now "Checking that everything works"
   while IFS= read -r line; do setup_progress problem "$line"; done < <(
@@ -1136,7 +1136,7 @@ already_set_up() {
     "repair|Repair|check everything and fix what is broken"
   case "$UI_ANSWER" in
     done) return 1 ;;
-    update) ui_close; exec "$destination/dotfiles/.bin/supernova-update" --now ;;
+    update) ui_close; exec "$destination/dotfiles/.bin/supernova" update ;;
     apps) ask_apps ;;
     repair) ui_close; exec "$destination/setup.sh" --fix ;;
   esac

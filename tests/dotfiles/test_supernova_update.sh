@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # setup-test: Update from releases
 # setup-test-order: first
-# supernova-update installs releases, undoes them, and goes back from bad ones.
+# supernova update installs releases, undoes them, and goes back from bad ones.
 set -euo pipefail
 
 root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -9,9 +9,9 @@ source "$root/tests/lib/update_machine.sh"
 
 # The updater reads the failure count and the indented messages --check prints.
 grep -qF 'setup_status_summary "$FAILURES failure(s), ' "$root/setup.sh" ||
-  fail_test "setup.sh --check no longer ends with the count supernova-update reads"
+  fail_test "setup.sh --check no longer ends with the count setup/update.sh reads"
 grep -qF 'LAST_SPINNER_FAILURE_OUTPUT="sudo needs your password' "$root/setup/repair.sh" ||
-  fail_test "a repair no longer says that it needs your password, which supernova-update reads"
+  fail_test "a repair no longer says that it needs your password, which setup/update.sh reads"
 
 assert_contains "$(/bin/bash "$updater" --help)" 'Usage:'
 status=0

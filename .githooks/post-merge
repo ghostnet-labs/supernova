@@ -2,7 +2,7 @@
 # After git pull or git merge, name the macOS apps whose committed source changed
 # since they were last installed, so the running copies don't silently fall behind
 # the checkout. It only reports; reinstall-apps --stale rebuilds them.
-# supernova-update rebuilds them itself.
+# supernova update rebuilds them itself.
 [ "$(uname -s)" = Darwin ] && [ -z "${SUPERNOVA_UPDATING:-}" ] || exit 0
 reinstall="$(dirname "$0")/../dotfiles/.bin/reinstall-apps"
 [ -x "$reinstall" ] || exit 0

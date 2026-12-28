@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# setup-help: none (run by setup/guide.sh, setup.sh --fix and supernova-update)
+# setup-help: none (run by setup/guide.sh, setup.sh --fix and supernova update)
 # Signs in to GitHub on one screen: the code, and a button that opens the page. With
 # --if-missing it asks first, only when there is no account, or a single one on a
 # work machine, and not again after a no. With --now it signs in without asking.

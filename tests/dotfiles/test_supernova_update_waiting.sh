@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # setup-test: Updates wait for work
 # setup-test-order: first
-# supernova-update leaves work in progress alone, rebuilds apps, and updates an overlay.
+# supernova update leaves work in progress alone, rebuilds apps, and updates an overlay.
 set -euo pipefail
 
 root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"

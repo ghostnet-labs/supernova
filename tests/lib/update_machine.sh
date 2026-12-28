@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# For the supernova-update tests, which source this with root set to the checkout:
+# For the supernova update tests, which source this with root set to the checkout:
 # a scratch HOME, a scratch origin whose setup.sh only records its calls and
 # reports the failures listed in the checkout, and a machine cloned from it at
 # v0.1.0. Everything is in $tmp, which is removed at the end.
@@ -32,8 +32,8 @@ release() {
 origin="$tmp/origin/supernova"
 mkdir -p "$origin/dotfiles/.bin" "$origin/dotfiles/codex" "$origin/dotfiles/.claude" "$origin/setup"
 git init -q -b main "$origin"
-cp "$root/dotfiles/.bin/supernova-update" "$root/dotfiles/.bin/supernova" "$origin/dotfiles/.bin/"
-cp "$root/setup/status_output.sh" "$root/setup/nightly_job.sh" "$root/setup/ui.sh" "$origin/setup/"
+cp "$root/dotfiles/.bin/supernova" "$origin/dotfiles/.bin/"
+cp "$root/setup/status_output.sh" "$root/setup/nightly_job.sh" "$root/setup/ui.sh" "$root/setup/update.sh" "$origin/setup/"
 printf '.local/\n' >"$origin/.gitignore"
 : >"$origin/failures"
 echo one >"$origin/dotfiles/codex/config.toml"
@@ -55,7 +55,7 @@ release "$origin" v0.1.0
 
 machine="$tmp/dev/supernova"
 git clone -q "$origin" "$machine"
-updater="$machine/dotfiles/.bin/supernova-update"
+updater="$machine/setup/update.sh"
 
 # run_update EXPECTED_STATUS leaves what it printed in output and its calls in $CALLS.
 run_update() {

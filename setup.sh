@@ -51,7 +51,7 @@ Options:
                     and requires --fix. Saved as WORK_ROOT for later runs.
   --dry-run         Preview --fix repairs without prompting or changing the
                     machine.
-  --unattended      Let --fix repair without asking, for supernova-update. A
+  --unattended      Let --fix repair without asking, for supernova update. A
                     repair that needs your password fails instead of waiting
                     for it.
   -h, --help        Show this help.
@@ -1090,6 +1090,8 @@ run_fix_mode() {
   local -a final_issue_ids=()
 
   resolve_fix_scope || return $?
+  # Also when nothing is repaired: the updates of an older release start a file that is gone.
+  [[ "$DRY_RUN" == true ]] || "$REPO_DIR/setup/update.sh" --refresh || true
   # A shell from before the last repair doesn't know the programs that installed.
   refresh_runtime_environment
   ! setup_status_is_interactive || setup_status_title "Repairing this computer" "$([[ "$DRY_RUN" != true ]] || printf 'preview, nothing changes')"

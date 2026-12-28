@@ -91,7 +91,7 @@ CHECKOUT = {
     "setup/mac-settings.sh": 'echo mac-settings >>"$FAKE/calls"',
     "dotfiles/.bin/reinstall-apps": 'echo "reinstall-apps $* job:$JOB" >>"$FAKE/calls"',
     "dotfiles/.bin/git-identity": 'echo "git-identity $*" >>"$FAKE/calls"',
-    "dotfiles/.bin/supernova-update": 'echo "supernova-update $*" >>"$FAKE/calls"',
+    "dotfiles/.bin/supernova": 'echo "supernova $*" >>"$FAKE/calls"',
 }
 
 
@@ -264,7 +264,7 @@ class GuideTest(unittest.TestCase):
         calls = self.calls()
         self.assertLess(calls.index("reinstall-apps --stale"), calls.index("setup.sh ended"), "supernova's apps waited for the downloads")
         for text in ("setup-git", "setup.sh --fix --unattended --personal", "reinstall-apps --stale", "mac-settings",
-                     "git-identity --set Alex Rivera 1234+alexrivera@users.noreply.github.com", "supernova-update --install",
+                     "git-identity --set Alex Rivera 1234+alexrivera@users.noreply.github.com", "supernova update --install",
                      "open /Applications/ChatGPT.app", "open -a Ghostty", "notification"):
             self.assertIn(text, calls)
         state = self.home / ".local/state/supernova"

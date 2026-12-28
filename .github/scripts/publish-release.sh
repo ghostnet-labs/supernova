@@ -8,7 +8,7 @@ usage() {
 
 Description:
   Publish main as the next vX.Y.Z release, which every machine with
-  supernova-update installs at 5:00 or 17:00. The message of its tag lists the
+  supernova update installs at 5:00 or 17:00. The message of its tag lists the
   versions of the tools and apps that it was tested with, which the machines
   update to. Nothing is published unless:
     - main has a change that reaches a machine, so not only docs, tests or CI,

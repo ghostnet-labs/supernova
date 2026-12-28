@@ -25,7 +25,7 @@ vim.opt.rtp:prepend(root .. "lazy.nvim")
 
 -- LazyVim writes to this file when its news changes. In this folder, which links
 -- to the supernova checkout, that would look like a change of yours, and
--- supernova-update leaves a checkout with changes alone.
+-- supernova update leaves a checkout with changes alone.
 vim.g.lazyvim_json = vim.fn.stdpath("state") .. "/lazyvim.json"
 
 require("lazy").setup({
