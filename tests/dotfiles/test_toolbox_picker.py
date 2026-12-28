@@ -179,6 +179,8 @@ class PickerTests(unittest.TestCase):
             "# toolbox-example: picker_fixture --second\n"
             "# toolbox-example: picker_fixture --third\n"
             f"picker_fixture() {{ print executed >>{shlex.quote(str(self.marker))}; }}\n")
+        self.temporary_files = self.directory / "tmp"
+        self.temporary_files.mkdir()
         self.pid, self.fd = pty.fork()
         if self.pid == 0:
             os.chdir(self.directory)
@@ -186,6 +188,7 @@ class PickerTests(unittest.TestCase):
             os.environ["HOME"] = str(self.directory)
             os.environ["XDG_CONFIG_HOME"] = str(self.directory / "config")
             os.environ["XDG_DATA_HOME"] = str(self.directory / "data")
+            os.environ["TMPDIR"] = str(self.temporary_files)
             # A inherited fzf action must never execute during discovery/selection.
             os.environ["FZF_DEFAULT_OPTS"] = f"--bind=start:execute-silent(touch {shlex.quote(str(self.marker))})"
             os.execv(shutil.which("zsh"), ["zsh", "-dfi"])
@@ -278,6 +281,17 @@ class PickerTests(unittest.TestCase):
         self.send(b"\r")
         self.read_until(b"READY> ")
         return self.capture().replace(b"\r\n", b"\n")
+
+    def test_closing_the_window_leaves_no_files(self):
+        self.send("toolbox --pick picker_fixture\n")
+        self.read_until(b"Examples (1 of 3)")
+        self.assertTrue(os.listdir(self.temporary_files))
+        os.close(self.fd)
+        self.fd = os.open(os.devnull, os.O_RDONLY)
+        deadline = time.monotonic() + 6
+        while os.listdir(self.temporary_files) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        self.assertEqual(os.listdir(self.temporary_files), [])
 
     def test_right_arrow_chooses_the_next_example(self):
         output = self.pick_fixture_with_keys((b"\x1b[C", 2))

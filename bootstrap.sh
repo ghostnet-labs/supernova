@@ -73,6 +73,7 @@ main() {
   BOOTSTRAP_REF="${BOOTSTRAP_REF:-main}"
   download="$(mktemp -d)" || return 1
   trap 'rm -rf -- "$download"' EXIT
+  trap 'trap "" HUP; exit 129' HUP # status_output.sh says why.
   fetch "https://codeload.github.com/$BOOTSTRAP_OWNER/$BOOTSTRAP_REPOSITORY/tar.gz/$BOOTSTRAP_REF" |
     tar -xzf - -C "$download" --strip-components 1 2>/dev/null ||
     { fail "supernova could not be downloaded." "Check the internet connection, then run this again."; return 1; }

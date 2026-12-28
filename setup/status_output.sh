@@ -5,6 +5,10 @@
 # In a terminal it is for a person. Redirected output is plain and has every number,
 # because Setup Doctor, supernova-update and the release scripts read it.
 
+# Closing a window sends SIGHUP twice, and the second one can stop a script before its
+# EXIT trap has removed its temporary files. So the first one ends it as usual.
+[[ -z "${BASH_VERSION:-}" ]] || trap 'trap "" HUP; exit 129' HUP
+
 SETUP_STATUS_ACTIVE=false
 SETUP_STATUS_LABEL=""
 SETUP_STATUS_SPINNER_PID=""

@@ -775,6 +775,8 @@ _toolbox_select() {
   local helper="${functions_source[toolbox]:A:h:h}/lib/toolbox.py"
   local python="${commands[python3]}"
   directory="$(umask 077; command mktemp -d "${TMPDIR:-/tmp}/toolbox.XXXXXXXX")" || return 1
+  # Closing the window ends the shell without the always block.
+  trap "command rm -rf -- ${(q)directory}" EXIT
   {
     _toolbox_render pick "$1" "${@:2}" --directory "$directory" >"$directory/rows" || return $?
     # Give the preview whatever width is left after the widest list row, so

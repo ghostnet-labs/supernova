@@ -1173,7 +1173,7 @@ guide() {
   ui_colors
   trap clean_up EXIT
   trap 'exit 130' INT
-  trap 'exit 143' TERM HUP
+  trap 'exit 143' TERM
   ui_open
   # The first question doesn't need gh yet, so a new computer can download it meanwhile.
   prefetch_gh
