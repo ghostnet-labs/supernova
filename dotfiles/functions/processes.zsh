@@ -330,6 +330,8 @@ Description:
   include resource usage and elapsed time, while the search process itself is
   omitted. This command is read-only.
 
+  In a terminal, rows end at its width; pipe the output to get all of it.
+
 Options:
   --          Treat all remaining arguments as search text.
   -h, --help  Show this help.
@@ -415,13 +417,15 @@ psg() {
   fi
 
   local row_format="%${pid_width}s  %-${user_width}s  %${cpu_width}s  %${mem_width}s  %${elapsed_width}s  %s\n"
-  _say head "$row_format" "PID" "USER" "CPU" "MEM" "ELAPSED" "COMMAND"
-  for (( row_index = 1; row_index <= ${#pids}; row_index++ )); do
-    printf "$row_format" \
-      "${pids[$row_index]}" "${users[$row_index]}" \
-      "${cpus[$row_index]}" "${mems[$row_index]}" \
-      "${elapsed_times[$row_index]}" "${commands_found[$row_index]}"
-  done
+  _say table "$(
+    printf "$row_format" "PID" "USER" "CPU" "MEM" "ELAPSED" "COMMAND"
+    for (( row_index = 1; row_index <= ${#pids}; row_index++ )); do
+      printf "$row_format" \
+        "${pids[$row_index]}" "${users[$row_index]}" \
+        "${cpus[$row_index]}" "${mems[$row_index]}" \
+        "${elapsed_times[$row_index]}" "${commands_found[$row_index]}"
+    done
+  )"
 }
 
 _hot_help() {
@@ -432,6 +436,8 @@ Usage:
 Description:
   Show a read-only snapshot of the 15 processes using the most CPU or memory.
   The default sort is memory. CPU and memory values are percentages.
+
+  In a terminal, rows end at its width; pipe the output to get all of it.
 
 Options:
   cpu         Sort by CPU usage, highest first.
@@ -528,13 +534,15 @@ hot() {
   fi
 
   local row_format="%${pid_width}s  %-${user_width}s  %${cpu_width}s  %${mem_width}s  %${elapsed_width}s  %s\n"
-  _say head "$row_format" "PID" "USER" "CPU" "MEM" "ELAPSED" "COMMAND"
-  for (( row_index = 1; row_index <= ${#pids}; row_index++ )); do
-    printf "$row_format" \
-      "${pids[$row_index]}" "${users[$row_index]}" \
-      "${cpus[$row_index]}" "${mems[$row_index]}" \
-      "${elapsed_times[$row_index]}" "${commands_found[$row_index]}"
-  done
+  _say table "$(
+    printf "$row_format" "PID" "USER" "CPU" "MEM" "ELAPSED" "COMMAND"
+    for (( row_index = 1; row_index <= ${#pids}; row_index++ )); do
+      printf "$row_format" \
+        "${pids[$row_index]}" "${users[$row_index]}" \
+        "${cpus[$row_index]}" "${mems[$row_index]}" \
+        "${elapsed_times[$row_index]}" "${commands_found[$row_index]}"
+    done
+  )"
 }
 
 _pinfo_help() {
