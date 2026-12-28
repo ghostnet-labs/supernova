@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 # setup-test: newdev in a terminal
-"""A password and Ctrl+C during newdev in an interactive shell, with a fake Homebrew."""
+"""What newdev updates, and a password and Ctrl+C, in an interactive shell with a fake Homebrew."""
+import json
 import os
 import pty
 import select
+import shutil
 import signal
 import tempfile
 import time
@@ -31,16 +33,24 @@ with tempfile.TemporaryDirectory() as home:
     brew.write_text("""#!/bin/sh
 trap "exit 130" INT
 echo "$*" >>"$HOME/calls"
-case "$1" in
+case "$*" in
   update) stty -echo; read -r answer; stty echo; echo "$answer" >>"$HOME/calls" ;;
-  *) echo "==> Downloading"; sleep 5 ;;
+  outdated*) cat "$HOME/outdated" ;;
+  *--cask*) echo "==> Downloading"; sleep 5 ;;
 esac
 """)
     brew.chmod(0o755)
+    # supernova updates the first two of each itself. Homebrew has python under another name.
+    names = {"formulae": ["jq", "python@3.15", "python@3.14", "held", "tap/mine"], "casks": ["ghostty", "claude", "held", "mine"]}
+    Path(home, "outdated").write_text(json.dumps({kind: [{"name": n, "pinned": n == "held"} for n in some] for kind, some in names.items()}))
+    Path(home, "Cellar/python@3.15/3.15.3").mkdir(parents=True)
+    Path(home, "opt").mkdir()
+    Path(home, "opt/python").symlink_to("../Cellar/python@3.15/3.15.3")
+    Path(home, "jq").symlink_to(shutil.which("jq"))
     pid, terminal = pty.fork()
     if pid == 0:
         os.environ.pop("NO_COLOR", None)
-        os.environ.update(HOME=home, TMPDIR=home, PATH=f"{home}:/usr/bin:/bin", TERM="xterm-256color")
+        os.environ.update(HOME=home, TMPDIR=home, HOMEBREW_PREFIX=home, PATH=f"{home}:/usr/bin:/bin", TERM="xterm-256color")
         os.execvp("zsh", ["zsh", "-dfi"])
     try:
         functions = " ".join(f"'{ROOT}/dotfiles/functions/{name}.zsh'" for name in ("output", "git", "maintenance"))
@@ -50,7 +60,7 @@ esac
         # The spinner would hide the question.
         read_until("brew update · enter your password".encode())
         os.write(terminal, b"secret\n")
-        read_until("brew upgrade · Downloading".encode())
+        read_until("brew upgrade --cask · Downloading".encode())
         os.write(terminal, b"\x03")
         read_until(b"READY> ")
         stopped = len(output)
@@ -65,6 +75,8 @@ esac
     text = output.decode().partition("Updating all the things")[2]
     assert "✓\x1b[0m  brew update\r\n" in text, text
     assert not any(message in text for message in ("[1]", "terminated", "done")), text
-    assert Path(home, "calls").read_text() == "update\nsecret\nupgrade --formula --no-ask\n", "newdev went on"
+    calls = Path(home, "calls").read_text().splitlines()
+    assert calls == ["update", "secret", "outdated --json=v2", "upgrade --formula --no-ask python@3.14 tap/mine",
+                     "upgrade --cask --no-ask mine"], calls
     assert not list(Path(home).glob("tmp*")), "temporary files are left"
 print("PASS: newdev in a terminal")

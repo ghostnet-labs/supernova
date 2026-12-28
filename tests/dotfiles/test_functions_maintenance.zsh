@@ -70,9 +70,9 @@ git() {
 run_spinner() {
   local label="$1"
 
-  if [[ "$test_mode" == failure && "$label" == "brew upgrade --cask" ]]; then
+  if [[ "$test_mode" == failure && "$label" == "brew cleanup" ]]; then
     run_spinner_status=1
-    run_spinner_output=$'Downloading\nError: simulated cask failure'
+    run_spinner_output=$'Removing\nError: simulated cleanup failure'
   elif [[ "$label" == "dev/good" ]]; then
     run_spinner_status=0
     run_spinner_output="Already up to date."
@@ -85,10 +85,10 @@ run_spinner() {
 failure_status=0
 failure_output="$(newdev --verbose)" || failure_status=$?
 [[ "$failure_status" == 1 ]] || fail_test "failure scenario returned $failure_status"
-assert_contains "$failure_output" "✗  brew upgrade --cask — simulated cask failure"
+assert_contains "$failure_output" "✗  brew cleanup — simulated cleanup failure"
 assert_contains "$failure_output" "•  dev/good — up to date"
 assert_contains "$failure_output" "!  dev/dirty — skipped: tracked local changes"
-assert_equals "${failure_output#*$'\n\n[SUMMARY] '}" $'0 updated, 1 up to date, 1 skipped, 1 failed\n   brew upgrade --cask — simulated cask failure\n     Downloading\n     Error: simulated cask failure'
+assert_equals "${failure_output#*$'\n\n[SUMMARY] '}" $'0 updated, 1 up to date, 1 skipped, 1 failed\n   brew cleanup — simulated cleanup failure\n     Removing\n     Error: simulated cleanup failure'
 
 test_mode="success"
 skip_status=0
