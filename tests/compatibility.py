@@ -87,7 +87,7 @@ ZSH = "/bin/zsh" if MACOS else str(PREFIX / "bin/zsh")
 class Home:
     """A home folder linked to this checkout, with a small Git repository to work in."""
 
-    def __init__(self, path):
+    def __init__(self, path, sockets):
         self.path = path
         self.work = path / "work"
         self.work.mkdir(parents=True)
@@ -104,6 +104,7 @@ class Home:
             "HOME": str(path), "SHELL": ZSH, "LANG": "en_US.UTF-8", "TERM": "xterm-256color", "USER": os.environ.get("USER", ""),
             "PATH": f"{REPO}/dotfiles/.bin:{PREFIX}/bin:{PREFIX}/sbin:/usr/bin:/bin:/usr/sbin:/sbin",
             "HOMEBREW_NO_AUTO_UPDATE": "1", "SETUP_LOCAL_ENV_FILE": "/dev/null", "TMPDIR": str(path),
+            "TMUX_TMPDIR": sockets,
         }
         (self.work / "alpha-one.txt").write_text("the first compatibility file\n")
         (self.work / "alpha-two.txt").write_text("the second compatibility file\n")
@@ -553,11 +554,11 @@ def bundle_id(plist):
 
 
 # =====[ Running them ]=========================================================
-def attempt(entry, scratch):
+def attempt(entry, scratch, sockets):
     label, _, _, function = entry
     began = time.time()
     try:
-        function(Home(scratch / function.__name__.strip("<>").replace("lambda", re.sub(r"\W", "", label))))
+        function(Home(scratch / function.__name__.strip("<>").replace("lambda", re.sub(r"\W", "", label)), sockets))
         return entry, None, time.time() - began
     except Failed as failure:
         return entry, str(failure), time.time() - began
@@ -581,14 +582,16 @@ def main():
         failed += 1
         print(f"✗  No check uses {', '.join(sorted(without_check()))}")
 
-    with tempfile.TemporaryDirectory(prefix="compatibility-", ignore_cleanup_errors=True) as folder:
+    # A socket has a short longest path, so tmux gets a folder of its own in /tmp.
+    with tempfile.TemporaryDirectory(prefix="compatibility-", ignore_cleanup_errors=True) as folder, \
+         tempfile.TemporaryDirectory(prefix="tm", dir="/tmp", ignore_cleanup_errors=True) as sockets:
         scratch = Path(folder).resolve()
         # Homebrew's apps all at once, and then supernova's own, which are one check: the
         # virtual Mac of a rehearsal has 8 GB of memory.
         groups = ([e for e in entries if not e[2]], [e for e in entries if e[2] and e[1]], [e for e in entries if e[2] and not e[1]])
         with ThreadPoolExecutor(max_workers=6) as pool:
             for (label, tools, _, _), problem, seconds in itertools.chain.from_iterable(
-                    pool.map(lambda e: attempt(e, scratch), group) for group in groups):
+                    pool.map(lambda e: attempt(e, scratch, sockets), group) for group in groups):
                 if problem is None:
                     print(f"✓  {label} ({seconds:.0f} s)", flush=True)
                     continue
