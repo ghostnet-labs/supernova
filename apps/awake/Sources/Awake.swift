@@ -16,6 +16,7 @@ final class AwakeDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var timer: Timer?
     private var lastJiggle = Date.distantPast
     private var powerError: String?
+    private var shownIcon = (symbol: "", text: "")
     private var jiggleActivity: NSObjectProtocol?
     private var keepAwake: Bool { defaults.bool(forKey: "keepAwake") }
     private var jiggle: Bool { defaults.bool(forKey: "jiggle") }
@@ -32,6 +33,12 @@ final class AwakeDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         statusItem.button?.target = self
         statusItem.button?.action = #selector(statusClicked)
         statusItem.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
+        // VoiceOver can only press the icon, which is a left click. It sees the button's cell.
+        statusItem.button?.cell?.setAccessibilityCustomActions([NSAccessibilityCustomAction(name: "Show Menu") { [weak self] in
+            // After the answer, because an open menu blocks until it closes.
+            self?.perform(#selector(AwakeDelegate.showMenu), with: nil, afterDelay: 0)
+            return true
+        }])
         let center = NSWorkspace.shared.notificationCenter
         center.addObserver(self, selector: #selector(willSleep), name: NSWorkspace.willSleepNotification, object: nil)
         center.addObserver(self, selector: #selector(didWake), name: NSWorkspace.didWakeNotification, object: nil)
@@ -74,19 +81,43 @@ final class AwakeDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             assertionHeld = result == kIOReturnSuccess
             if !assertionHeld { powerError = "Keep Awake failed (\(result)). Toggle it to retry." }
         }
-        let state = powerError ?? (assertionHeld ? "Awake — Keep Awake is on" : "Awake — Keep Awake is off")
-        statusItem.button?.image = NSImage(systemSymbolName: assertionHeld ? "sun.max.fill" : "moon", accessibilityDescription: state)
-        statusItem.button?.toolTip = state
+        updateIcon()
+    }
+
+    /// The menu bar icon and its text: the sun for Keep Awake, the pointer for Mouse Jiggle
+    /// alone, and the moon when neither works.
+    static func icon(keepAwake: Bool, jiggle: Bool, canPostEvents: Bool) -> (symbol: String, text: String) {
+        switch (keepAwake, jiggle, canPostEvents) {
+        case (true, true, true): return ("sun.max.fill", "Awake — Keep Awake and Mouse Jiggle are on")
+        case (true, true, false): return ("sun.max.fill", "Awake — Keep Awake is on, but Mouse Jiggle needs Accessibility permission")
+        case (true, false, _): return ("sun.max.fill", "Awake — Keep Awake is on")
+        case (false, true, true): return ("cursorarrow.motionlines", "Awake — Mouse Jiggle is on")
+        case (false, true, false): return ("moon", "Awake — Mouse Jiggle needs Accessibility permission")
+        case (false, false, _): return ("moon", "Awake is off")
+        }
+    }
+
+    private func updateIcon() {
+        var icon = Self.icon(keepAwake: assertionHeld, jiggle: jiggle, canPostEvents: canPostEvents)
+        icon.text = powerError ?? icon.text
+        guard icon != shownIcon else { return }
+        shownIcon = icon
+        statusItem.button?.image = NSImage(systemSymbolName: icon.symbol, accessibilityDescription: icon.text)
+        statusItem.button?.toolTip = icon.text
+    }
+
+    static func opensMenu(_ event: NSEvent?) -> Bool {
+        event?.type == .rightMouseUp || event?.modifierFlags.contains(.control) == true
     }
 
     @objc private func statusClicked() {
-        if NSApp.currentEvent?.type == .rightMouseUp {
-            statusItem.menu = menu
-            defer { statusItem.menu = nil }
-            statusItem.button?.performClick(nil)
-        } else {
-            toggleAwake()
-        }
+        if Self.opensMenu(NSApp.currentEvent) { showMenu() } else { toggleAwake() }
+    }
+
+    @objc private func showMenu() {
+        statusItem.menu = menu
+        defer { statusItem.menu = nil }
+        statusItem.button?.performClick(nil)
     }
 
     func menuWillOpen(_ menu: NSMenu) {
@@ -135,6 +166,7 @@ final class AwakeDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         lastJiggle = Date()
         if jiggle && !canPostEvents { _ = CGRequestPostEventAccess() }
         updateJiggleActivity()
+        updateIcon()
     }
     // The timer runs only while Mouse Jiggle is on. Without the activity, App Nap throttles it in the background.
     private func updateJiggleActivity() {
@@ -177,6 +209,7 @@ final class AwakeDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func sessionActivated() { sessionActive = true; lastJiggle = Date() }
 
     @objc private func tick() {
+        updateIcon() // The permission can come or go at any time.
         guard jiggle, !sleeping, !displaysSleeping, sessionActive,
               canPostEvents, Date().timeIntervalSince(lastJiggle) >= interval,
               // ~0 is kCGAnyInputEventType; .null would measure time since the last null event.

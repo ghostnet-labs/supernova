@@ -16,14 +16,18 @@ the build succeeds, installs in `~/Applications`, and opens the app. It also
 works with `reinstall-apps awake`. Set `AWAKE_APP_DIR` to choose another install
 directory. For a build only, run `bash apps/awake/build.sh` from the repository; it
 writes the app to `apps/awake/build/` (set `AWAKE_BUILD_DIR` to change that).
-The sun/moon menu bar icon provides all controls. No external dependencies.
+The menu bar icon provides all controls. No external dependencies.
 This is a local ad-hoc signed build, not a notarized distribution build.
 Its designated requirement is the bundle identifier rather than the ad-hoc
 cdhash, so the Accessibility grant survives rebuilds.
 
 ## Controls and defaults
 
-- Left-click the menu bar icon to toggle Keep Awake; right-click to open the menu.
+- Left-click the menu bar icon to toggle Keep Awake; right-click or Control-click to
+  open the menu. In VoiceOver, the icon has a Show Menu action.
+- The icon is a sun while Keep Awake is on, a moving pointer while only Mouse Jiggle
+  is, and a moon otherwise. Its tooltip says what is on, and when Mouse Jiggle still
+  needs permission.
 - Keep Awake starts on and prevents both display and system idle sleep using
   one display-sleep assertion. There is no separate display toggle.
 - Mouse Jiggle starts off. When enabled, it requests Accessibility permission.
