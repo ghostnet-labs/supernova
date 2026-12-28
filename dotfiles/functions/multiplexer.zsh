@@ -257,8 +257,9 @@ Usage:
   tkill [--all]
 
 Description:
-  Interactively choose one or more tmux sessions to kill. --all asks for a
-  confirmation before killing every tmux session.
+  Interactively choose one or more tmux sessions to kill: Tab marks a session,
+  and Enter kills the marked ones. --all asks for a confirmation before killing
+  every tmux session.
 
 Options:
   --all       Prompt to kill every tmux session.
@@ -296,7 +297,8 @@ tkill () {
 	fi
 
 	local sessions
-	sessions="$(tmux ls | fzf --exit-0 --multi)" || return $?
+	sessions="$(tmux ls | fzf --exit-0 --multi --header='Tab: mark several' \
+		--bind='tab:toggle+down,shift-tab:toggle+up')" || return $?
 
 	local i
 	for i in "${(f@)sessions}"; do

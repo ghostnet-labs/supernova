@@ -123,7 +123,10 @@ fzf_setup() {
     zstyle ':completion:*' list-dirs-first true
     zstyle ':fzf-tab:*' fzf-command fzf
     zstyle ':fzf-tab:*' fzf-bindings 'tab:down,shift-tab:up'
-    zstyle ':fzf-tab:complete:cd:*' fzf-preview 'ls -alhG --color=always $word'
+    # The prompt, the count, and the border take four lines, and a preview needs some.
+    zstyle ':fzf-tab:*' fzf-pad 4
+    zstyle ':fzf-tab:complete:(cd|ls|bat):*' fzf-min-height 14
+    zstyle ':fzf-tab:complete:cd:*' fzf-preview 'ls -A --color=always $realpath'
     zstyle ':fzf-tab:complete:ls:*' fzf-preview 'ls -alhG --color=always $realpath'
     zstyle ':fzf-tab:complete:bat:*' fzf-preview 'bat --style=plain --theme="gruvbox-dark" --color=always $realpath'
     zstyle ':completion:*:*:cd:*' ignored-patterns ''
@@ -142,8 +145,12 @@ fzf_setup() {
     --info=inline
     --bind 'tab:down,shift-tab:up'
     "
-    # Preview only the file picker; history and completion items are not files.
-    export FZF_CTRL_T_OPTS="--preview 'bat --style=plain --theme=gruvbox-dark --color=always --line-range :500 {}'"
+    # Preview only the file picker; history and completion items are not files. It can
+    # insert several, so Tab marks one there.
+    export FZF_CTRL_T_OPTS="
+    --bind 'tab:toggle+down,shift-tab:toggle+up'
+    --preview 'if [ -d {} ]; then ls -A --color=always {}; else bat --style=plain --theme=gruvbox-dark --color=always --line-range :500 {}; fi'
+    "
 }
 
 # Print Starship's setup code without the parts that start Starship again for the
