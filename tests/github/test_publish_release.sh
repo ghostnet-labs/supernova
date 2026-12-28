@@ -109,6 +109,7 @@ assert_unpublished
 printf 'CI\tin_progress\t\nCommit and PR format\tcompleted\tsuccess\n' >"$HOME/runs"
 publish 0
 assert_contains "$output" 'CI is not done on GitHub'
+assert_equals "$(grep -c '^sleep 30' "$CALLS")" 30
 assert_unpublished
 printf 'Commit and PR format\tcompleted\tsuccess\n' >"$HOME/runs"
 publish 0
@@ -183,8 +184,30 @@ if [[ "$(uname -s)" == Darwin ]]; then
   assert_equals "$(plutil -extract ProgramArguments json -o - "$plist")" "[\"\\/bin\\/bash\",\"${script//\//\\/}\",\"--now\"]"
   assert_equals "$(plutil -extract StartCalendarInterval.0.Hour raw "$plist")" 4
   assert_equals "$(plutil -extract StartCalendarInterval.1.Hour raw "$plist")" 16
+
+  # supernova release starts that job and says how it went.
+  printf '%s\n' '#!/bin/sh' 'echo "launchctl $*" >>"$CALLS"' 'case "$1" in' \
+    '  kickstart) "$PUBLISHER" --now >"$HOME/log" 2>&1 & echo $! >"$HOME/pid" ;;' \
+    '  print) pid="$(cat "$HOME/pid" 2>/dev/null)"; kill -0 "$pid" 2>/dev/null || exit 113; printf "\tstate = running\n\tpid = %s\n" "$pid" ;;' \
+    'esac' >"$HOME/.local/bin/launchctl"
+  export PUBLISHER="$script"
+  change apps/one
+  publish 0 --start
+  assert_contains "$(cat "$CALLS")" "launchctl kickstart gui/$(id -u)/local.supernova-publish"
+  assert_contains "$output" 'Published v0.1.13: https://example.com/v0.1.13'
+  assert_contains "$output" 'supernova update'
+  publish 0 --start
+  assert_contains "$output" 'Nothing new since v0.1.13'
+  change apps/one
+  touch "$HOME/no-space"
+  publish 1 --start
+  assert_contains "$output" 'To try again: supernova release'
+  rm "$HOME/no-space"
   "$script" --uninstall >/dev/null
   [[ ! -e "$plist" ]] || fail_test '--uninstall left the nightly job'
+  publish 1 --start
+  assert_contains "$output" "This computer doesn't make releases"
+  assert_not_contains "$(cat "$CALLS")" 'kickstart'
 fi
 
 printf 'PASS: Publish a release\n'
