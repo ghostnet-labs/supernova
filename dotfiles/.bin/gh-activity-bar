@@ -29,7 +29,8 @@ Description:
   active account. Install builds the app and registers a login agent.
   With no ACTION, show the current status.
   Automatic and wake checks share a 15-minute cooldown by default; opening
-  the panel or the refresh button checks again after a minute.
+  the panel or the refresh button checks again after a minute, and a check
+  that found no network is repeated once the network is back.
   Rate-limited requests pause until GitHub permits retries.
 
 Options:
@@ -147,7 +148,7 @@ build_app() {
   swiftc -O -parse-as-library -swift-version 5 \
     -target "$(uname -m)-apple-macos14.0" \
     -o "$bundle/Contents/MacOS/$executable" \
-    "$source_dir/GhActivityBar.swift" "$source_dir/../lib/GitStatus.swift" "$source_dir/../lib/octicons/Octicons.swift"
+    "$source_dir/GhActivityBar.swift" "$source_dir/../lib/GitStatus.swift" "$source_dir/../lib/NetworkReturn.swift" "$source_dir/../lib/octicons/Octicons.swift"
   codesign --force --sign - "$bundle" >/dev/null 2>&1
 }
 

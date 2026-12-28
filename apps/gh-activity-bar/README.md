@@ -13,7 +13,8 @@ The **All repos** filter opens a checklist that stays open for multiple selectio
 with **Select All** and **Clear All** actions. All repositories are selected by
 default; choices are remembered per clone folder and apply to Feed, Summary,
 and PRs. Filtering uses cached pages and shows the newest 50 events across the
-selected repos, without additional GitHub requests.
+selected repos, without additional GitHub requests. So does **Hide bots**: the newer
+events of bots leave room for those of people.
 Use `gh-activity-bar --root PATH` to choose another folder. Before a folder is
 chosen, `GH_ACTIVITY_BAR_ROOT`, `WORKTREE_MANAGER_ROOT`, and `TW_PROJECT_ROOT`
 are checked in that order. Non-GitHub remotes are skipped.
@@ -21,14 +22,16 @@ are checked in that order. Non-GitHub remotes are skipped.
 The app uses saved `gh` credentials, including private repository access. A
 repo owner's saved account takes precedence over the active account, without
 switching the active CLI account. Inaccessible repositories are named in the
-panel; other repositories still load. GitHub's Events API may delay or omit
-activity, so this is a recent activity feed, not a complete audit log.
+panel; other repositories still load. Without a login, the panel says to run
+`gh auth login`. GitHub's Events API may delay or omit activity, so this is a
+recent activity feed, not a complete audit log.
 Logins stay in memory only. The app asks `gh` for them again after six hours,
-or at the next refresh once GitHub refuses one.
+at the next refresh once GitHub refuses one, and at every refresh without one.
 
 Activity loads at startup and refreshes in the background every 15 minutes,
 regardless of the selected tab or whether the panel is open. Wake and failed
-checks share that cooldown. Opening the panel and the refresh button check sooner,
+checks share that cooldown, but one that could not reach GitHub is repeated as soon
+as the network is back. Opening the panel and the refresh button check sooner,
 once the last check is a minute old. Open PRs load with each refresh too. Without a
 login they do so only while their tab is open, and otherwise once an hour. Set
 `GH_ACTIVITY_BAR_INTERVAL` when installing to change the interval.

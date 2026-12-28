@@ -507,7 +507,8 @@ private struct RateLimited: LocalizedError {
     var primary = true
 
     var message: String {
-        "GitHub's \(authenticated ? "login" : "anonymous") requests are paused"
+        guard authenticated else { return GitHubClient.signInMessage }
+        return "GitHub's login requests are paused"
             + (resetsAt.map { " until \($0.formatted(date: .omitted, time: .shortened))" } ?? "")
     }
 
@@ -564,6 +565,8 @@ final class GitHubClient {
     static let pageSize = 100
     static let pullLimit = 1_000
     nonisolated static let eventLimit = 50
+    /// Agent Workspace says the same (apps/lib/worktrees/PullRequests.swift).
+    nonisolated static let signInMessage = "gh isn't signed in; run gh auth login"
     private var cache: [String: (etag: String, events: [ActivityEvent])] = [:]
     private var mergers: [String: MergeActor] = [:]
     // Each repository's open PRs, and where the pages of its last complete list began.
@@ -574,6 +577,8 @@ final class GitHubClient {
     private let token: (String?) async -> String?
     private var credentials: [String: (loaded: Date, token: Task<String?, Never>)] = [:]
     private var renamed: [String: String] = [:]
+    /// Whether a request since the last `fetch` began could not reach GitHub.
+    private(set) var gotNoAnswer = false
 
     init(now: @escaping () -> Date = Date.init,
          token: @escaping (String?) async -> String? = GitHubClient.ghToken) {
@@ -598,6 +603,7 @@ final class GitHubClient {
         do {
             result = try await URLSession.shared.data(for: request, delegate: GitHubRedirects())
         } catch {
+            gotNoAnswer = true
             throw FetchError("Could not reach GitHub: \(error.localizedDescription)")
         }
         guard let http = result.1 as? HTTPURLResponse else { throw FetchError("GitHub sent an invalid response") }
@@ -699,8 +705,11 @@ final class GitHubClient {
         return MergeActor.verified(fromPR: result.0, eventDate: event.createdAt)
     }
 
-    // Each feed needs only its newest 50.
+    // Each feed needs only its newest 50. With Hide bots on, a repository whose newest 50 are all by bots shows none.
     func fetch(repos: [String]) async throws -> RepositoryFeed {
+        gotNoAnswer = false
+        // Someone who wasn't signed in to gh may be by now.
+        if let active = credentials["active"], await active.token.value == nil { credentials = [:] }
         let repos = canonicalRepositories(repos)
         var events: [ActivityEvent] = []
         var failures: [String: String] = [:]
@@ -758,11 +767,15 @@ final class GitHubClient {
         case 304:
             return cache[key]?.events ?? []
         default:
-            throw responseError(data, http)
+            throw responseError(data, http, to: request)
         }
     }
 
-    private func responseError(_ data: Data, _ http: HTTPURLResponse) -> FetchError {
+    private func responseError(_ data: Data, _ http: HTTPURLResponse, to request: URLRequest) -> FetchError {
+        // Searches answer 422 for a private repository.
+        if request.value(forHTTPHeaderField: "Authorization") == nil, [404, 422].contains(http.statusCode) {
+            return FetchError(Self.signInMessage)
+        }
         if http.statusCode == 404 { return FetchError("Not found or inaccessible with the saved gh login") }
         let message = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["message"] as? String
         return FetchError("GitHub returned HTTP \(http.statusCode)" + (message.map { ": \($0)" } ?? ""))
@@ -812,8 +825,9 @@ final class GitHubClient {
     // includes private PRs, and avoids GitHub's query-length limit.
     private func openPulls(repo: String, page: Int) async throws -> PullSearchResult {
         let url = URL(string: "https://api.github.com/search/issues?q=repo:\(repo)+is:pr+is:open&sort=updated&order=desc&per_page=\(Self.pageSize)&page=\(page)")!
-        let (data, http) = try await data(for: await request(url: url, repo: repo), repo: repo)
-        guard http.statusCode == 200 else { throw responseError(data, http) }
+        let request = await request(url: url, repo: repo)
+        let (data, http) = try await data(for: request, repo: repo)
+        guard http.statusCode == 200 else { throw responseError(data, http, to: request) }
         let result = try PullSearchResult(data: data)
         return PullSearchResult(pulls: result.pulls.filter { $0.event.repo.caseInsensitiveCompare(repo) == .orderedSame },
                                 total: result.total, incomplete: result.incomplete)
@@ -851,7 +865,7 @@ final class GitHubClient {
         ])
         let (data, http) = try await data(for: request, repo: repo)
         guard http.statusCode == 200, let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            throw responseError(data, http)
+            throw responseError(data, http, to: request)
         }
         guard let repository = (json["data"] as? [String: Any])?["repository"] as? [String: Any] else {
             let error = (json["errors"] as? [[String: Any]])?.first
@@ -1093,7 +1107,10 @@ final class ActivityModel: ObservableObject {
     @Published private(set) var isRefreshingPulls = false
     @Published private(set) var lastSeen: Date?
     @Published var hideBots: Bool {
-        didSet { defaults.set(hideBots, forKey: "hideBots") }
+        didSet {
+            sortEvents()
+            defaults.set(hideBots, forKey: "hideBots")
+        }
     }
 
     /// Open PRs load once a refresh cycle. Without a login that takes searches, which GitHub limits, so then they
@@ -1110,6 +1127,8 @@ final class ActivityModel: ObservableObject {
     private let savedURL: URL?
     private var timer: Timer?
     private var wakeObserver: NSObjectProtocol?
+    private var networkReturn: NetworkReturn?
+    private var refreshing: Task<Void, Never>?
     private var feedCooldown = RefreshCooldown()
     private var titles: [String: String] = [:]
     private var discoveredRepos: [String] = []
@@ -1145,12 +1164,17 @@ final class ActivityModel: ObservableObject {
         ) { [weak self] _ in
             Task { @MainActor in self?.refresh() }
         }
+        networkReturn = NetworkReturn { [weak self] in self?.networkIsBack() }
     }
 
-    var visibleEvents: [ActivityEvent] { hideBots ? events.filter { !$0.isBot } : events }
     /// Kept, because sorting hundreds takes 3 ms and each redraw reads them several times.
     private(set) var events: [ActivityEvent] = []
-    private func sortEvents() { events = GitHubClient.latest(repositoryEvents, selection: repositorySelection) }
+    /// The newest 50 to show. Bots go first, or 50 newer events of theirs would leave none.
+    private(set) var visibleEvents: [ActivityEvent] = []
+    private func sortEvents() {
+        events = GitHubClient.latest(repositoryEvents, selection: repositorySelection)
+        visibleEvents = hideBots ? GitHubClient.latest(repositoryEvents.filter { !$0.isBot }, selection: repositorySelection) : events
+    }
     var selectedPulls: [ActivityEvent] { pulls.map(\.event).filter { repositorySelection.includes($0.repo) } }
     var visiblePulls: [ActivityEvent] { selectedPulls.filter { !hideBots || !$0.isBot } }
     var selectedRepoCount: Int { repos.filter(repositorySelection.includes).count }
@@ -1204,7 +1228,7 @@ final class ActivityModel: ObservableObject {
         timer?.invalidate()
         isRefreshing = true
         pullsAreStale = true
-        Task {
+        refreshing = Task {
             do {
                 localRepositories = try await LocalRepositories.scan(root: repositoryRoot)
                 let found = localRepositories.map(\.name)
@@ -1260,6 +1284,14 @@ final class ActivityModel: ObservableObject {
                 Task { @MainActor in self?.refresh() }
             }
             timer?.tolerance = min(delay / 10, 30)
+        }
+    }
+
+    /// Repeats a refresh that could not reach GitHub, whatever its age. One under way may have begun without the network.
+    func networkIsBack() {
+        Task {
+            await refreshing?.value
+            if client.gotNoAnswer { refresh(age: 0) }
         }
     }
 
@@ -1511,7 +1543,7 @@ struct ActivityPanel: View {
             message(model.events.isEmpty ? "No recent activity" : "Only bot activity",
                     detail: model.events.isEmpty
                         ? "No recent events are available for the selected repositories."
-                        : "Turn off Hide bots to see the \(model.events.count) bot events.")
+                        : "Turn off Hide bots to see the \(model.events.count == 1 ? "bot event" : "\(model.events.count) bot events").")
         } else {
             TimelineView(.everyMinute) { context in
                 switch tab {
@@ -1541,7 +1573,7 @@ struct ActivityPanel: View {
                             : "Turn off Hide bots to see open PRs authored by bots.")
             } else {
                 Text(model.pullsFetchedAt == nil && model.isRefreshingPulls ? "Newest open PRs · loading the rest…"
-                     : "\(model.visiblePulls.count) open PRs · includes drafts")
+                     : "\(model.visiblePulls.count) open \(model.visiblePulls.count == 1 ? "PR" : "PRs") · includes drafts")
                     .font(.caption).foregroundStyle(.secondary)
                 TimelineView(.everyMinute) { context in
                     FeedList(events: model.visiblePulls, lastSeen: nil, now: context.date)
@@ -1806,7 +1838,7 @@ struct SummaryView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(alignment: .firstTextBaseline, spacing: 6) {
                             Text("\(events.count)").font(.system(size: 40, weight: .semibold)).monospacedDigit()
-                            Text("recent events").font(.title3).foregroundStyle(.secondary)
+                            Text(events.count == 1 ? "recent event" : "recent events").font(.title3).foregroundStyle(.secondary)
                         }
                         Text("Since \(oldest.formatted(date: .abbreviated, time: .shortened)), \(relativeTime(oldest, now: now))")
                             .font(.caption)
