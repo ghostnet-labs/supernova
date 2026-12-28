@@ -6,7 +6,6 @@
 from __future__ import annotations
 
 import argparse
-import json
 import os
 import re
 import shutil
@@ -16,7 +15,6 @@ import subprocess
 import sys
 import time
 from dataclasses import dataclass
-from datetime import datetime
 from pathlib import Path
 from typing import Optional
 
@@ -27,8 +25,6 @@ import status_output as look  # noqa: E402
 DEFAULT_INTERVAL = 10.0
 REGISTRATION_TIMEOUT = 1.0
 REGISTRATION_POLL_INTERVAL = 0.05
-STATUS_OPTION = "@codex_status"
-ELAPSED_OPTION = "@codex_elapsed"
 NATIVE_CLASS_OPTION = "@codex_native_class"
 NATIVE_SINCE_OPTION = "@codex_native_since"
 NATIVE_ELAPSED_OPTION = "@codex_native_elapsed"
@@ -36,40 +32,10 @@ UPDATER_PID_OPTION = "@codex_status_updater_pid"
 COMMAND_TIMEOUT = 5
 NATIVE_BUSY_PATTERN = re.compile(r"^[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]$")
 NATIVE_ACTION_PATTERN = re.compile(r"^\[ *[!.] *\] Action Required \|$")
-SERVER_INPUT_REQUEST_METHODS = frozenset(
-    {
-        "item/commandExecution/requestApproval",
-        "item/fileChange/requestApproval",
-        "item/permissions/requestApproval",
-        "item/tool/requestUserInput",
-        "mcpServer/elicitation/request",
-        "tool/requestUserInput",
-    }
-)
-SERVER_STATE_MARKERS = (
-    b"requestApproval",
-    b"requestUserInput",
-    b"elicitation/request",
-    b"serverRequest/resolved",
-    b"item/completed",
-)
-INPUT_PROMPT_PATTERN = re.compile(
-    r"\b(?:press\s+)?enter\s+to\s+(?:confirm|submit)\b.*\besc\s+to\s+cancel\b",
-    re.IGNORECASE,
-)
 
 
 class StatusError(Exception):
     """Raised when live tmux or process information is unavailable."""
-
-
-@dataclass(frozen=True)
-class Pane:
-    pane_id: str
-    window_id: str
-    pane_index: int
-    active: bool
-    tty: str
 
 
 @dataclass(frozen=True)
@@ -151,118 +117,6 @@ def tmux(socket_path: Path, *arguments: str, allow_empty_failure: bool = False) 
     )
 
 
-def normalize_tty(tty: str) -> str:
-    return tty.removeprefix("/dev/")
-
-
-def list_panes(socket_path: Path) -> tuple[list[Pane], dict[str, tuple[str, str]]]:
-    output = tmux(
-        socket_path,
-        "list-panes",
-        "-a",
-        "-F",
-        "#{pane_id}\t#{window_id}\t#{pane_index}\t#{pane_active}\t#{pane_tty}\t#{@codex_status}\t#{@codex_elapsed}",
-    )
-    panes: list[Pane] = []
-    existing: dict[str, tuple[str, str]] = {}
-    for line in output.splitlines():
-        fields = line.split("\t", 6)
-        if len(fields) != 7:
-            continue
-        pane_id, window_id, pane_index, active, tty, status_text, elapsed_text = fields
-        try:
-            index = int(pane_index)
-        except ValueError:
-            continue
-        panes.append(Pane(pane_id, window_id, index, active == "1", normalize_tty(tty)))
-        existing[window_id] = (status_text, elapsed_text)
-    return panes, existing
-
-
-def codex_pids_by_tty(pane_ttys: set[str]) -> dict[str, list[str]]:
-    if not pane_ttys:
-        return {}
-    output = run(
-        [command_path("ps"), "-ax", "-o", "pid=", "-o", "tty=", "-o", "comm="],
-    )
-    by_tty: dict[str, list[str]] = {}
-    for line in output.splitlines():
-        fields = line.strip().split(None, 2)
-        if len(fields) != 3:
-            continue
-        pid, tty, executable = fields
-        executable_name = Path(executable).name
-        if tty in pane_ttys and (executable_name == "codex" or executable_name.startswith("codex-")):
-            by_tty.setdefault(tty, []).append(pid)
-    return by_tty
-
-
-def rollout_paths_by_pid(pids: list[str], sessions_dir: Path) -> dict[str, list[Path]]:
-    if not pids:
-        return {}
-    output = run(
-        [command_path("lsof"), "-w", "-Fpn", "-p", ",".join(pids)],
-        allow_empty_failure=True,
-    )
-    paths: dict[str, list[Path]] = {pid: [] for pid in pids}
-    current_pid = ""
-    for line in output.splitlines():
-        if line.startswith("p"):
-            current_pid = line[1:]
-            continue
-        if current_pid not in paths or not line.startswith("n"):
-            continue
-        path = Path(line[1:])
-        try:
-            path.relative_to(sessions_dir)
-        except ValueError:
-            continue
-        if path.name.startswith("rollout-") and path.suffix == ".jsonl":
-            paths[current_pid].append(path)
-    return paths
-
-
-def read_metadata(path: Path) -> dict[str, object]:
-    try:
-        with path.open("r", encoding="utf-8", errors="replace") as stream:
-            record = json.loads(stream.readline(1024 * 1024))
-    except (OSError, ValueError, json.JSONDecodeError):
-        return {}
-    payload = record.get("payload")
-    if not isinstance(payload, dict):
-        return {}
-    if record.get("type") == "session_meta" and not payload.get("thread_source"):
-        # Codex 0.128 and older wrote no thread_source; only its subagents had an object source.
-        payload["thread_source"] = "subagent" if isinstance(payload.get("source"), dict) else "user"
-    return payload
-
-
-def event_timestamp(value: object) -> Optional[float]:
-    if not isinstance(value, str):
-        return None
-    try:
-        return datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp()
-    except ValueError:
-        return None
-
-
-def server_message(record: object) -> Optional[dict[str, object]]:
-    if not isinstance(record, dict):
-        return None
-    if isinstance(record.get("method"), str):
-        return record
-    payload = record.get("payload")
-    if isinstance(payload, dict) and isinstance(payload.get("method"), str):
-        return payload
-    return None
-
-
-def identifier(value: object) -> Optional[str]:
-    if isinstance(value, (str, int)) and not isinstance(value, bool):
-        return str(value)
-    return None
-
-
 def compact_duration(seconds: float) -> str:
     seconds = max(0, int(seconds))
     if seconds < 60:
@@ -333,209 +187,6 @@ def apply_native_elapsed(socket_path: Path, *, now: Optional[float] = None) -> d
             if commands:
                 commands.append(";")
             commands.extend(("set-option", "-pq", "-t", pane.pane_id, option, value_part))
-    if commands:
-        tmux(socket_path, *commands)
-    return desired
-
-
-def latest_lifecycle(path: Path) -> tuple[str, Optional[float]]:
-    event_states = {
-        "task_started": "BUSY",
-        "task_complete": "WAITING",
-        "turn_aborted": "WAITING",
-    }
-    chunk_size = 256 * 1024
-    suffix = b""
-    tool_responses: dict[str, Optional[float]] = {}
-    resolved_requests: dict[str, Optional[float]] = {}
-    completed_items: dict[str, Optional[float]] = {}
-    busy_since: Optional[float] = None
-    try:
-        with path.open("rb") as stream:
-            position = stream.seek(0, os.SEEK_END)
-            while position:
-                start = max(0, position - chunk_size)
-                stream.seek(start)
-                parts = (stream.read(position - start) + suffix).split(b"\n")
-                if start:
-                    suffix = parts[0]
-                    candidates = parts[1:]
-                else:
-                    candidates = parts
-                for raw_line in reversed(candidates):
-                    if b'"method"' in raw_line and any(marker in raw_line for marker in SERVER_STATE_MARKERS):
-                        try:
-                            record = json.loads(raw_line)
-                        except (TypeError, UnicodeDecodeError, json.JSONDecodeError):
-                            continue
-                        message = server_message(record)
-                        if message is not None:
-                            method = message.get("method")
-                            params = message.get("params")
-                            params = params if isinstance(params, dict) else {}
-                            timestamp = event_timestamp(record.get("timestamp"))
-                            if method == "serverRequest/resolved":
-                                request_id = identifier(params.get("requestId"))
-                                if request_id is not None:
-                                    resolved_requests[request_id] = timestamp
-                                continue
-                            if method == "item/completed":
-                                item = params.get("item")
-                                if isinstance(item, dict):
-                                    item_id = identifier(item.get("id"))
-                                    if item_id is not None:
-                                        completed_items[item_id] = timestamp
-                                continue
-                            if method in SERVER_INPUT_REQUEST_METHODS:
-                                request_id = identifier(message.get("id")) or identifier(
-                                    params.get("requestId")
-                                )
-                                item_id = identifier(params.get("itemId"))
-                                resolved_at = None
-                                is_resolved = False
-                                if request_id is not None and request_id in resolved_requests:
-                                    resolved_at = resolved_requests[request_id]
-                                    is_resolved = True
-                                elif item_id is not None and item_id in completed_items:
-                                    resolved_at = completed_items[item_id]
-                                    is_resolved = True
-                                if is_resolved:
-                                    busy_since = resolved_at if busy_since is None else busy_since
-                                    continue
-                                return "INPUT", timestamp
-                    if b'"type":"response_item"' in raw_line:
-                        if b'"type":"function_call_output"' in raw_line or b'"type":"custom_tool_call_output"' in raw_line:
-                            try:
-                                record = json.loads(raw_line)
-                            except (TypeError, UnicodeDecodeError, json.JSONDecodeError):
-                                continue
-                            payload = record.get("payload")
-                            if isinstance(payload, dict) and payload.get("type") in {
-                                "function_call_output",
-                                "custom_tool_call_output",
-                            }:
-                                call_id = payload.get("call_id")
-                                if isinstance(call_id, str):
-                                    tool_responses[call_id] = event_timestamp(record.get("timestamp"))
-                            continue
-                        if b'"type":"function_call"' in raw_line and b'"name":"request_user_input"' in raw_line:
-                            try:
-                                record = json.loads(raw_line)
-                            except (TypeError, UnicodeDecodeError, json.JSONDecodeError):
-                                continue
-                            payload = record.get("payload")
-                            if not isinstance(payload, dict) or payload.get("type") != "function_call":
-                                continue
-                            if payload.get("name") != "request_user_input":
-                                continue
-                            call_id = payload.get("call_id")
-                            if not isinstance(call_id, str):
-                                continue
-                            if call_id in tool_responses:
-                                busy_since = tool_responses[call_id] if busy_since is None else busy_since
-                                continue
-                            return "INPUT", event_timestamp(record.get("timestamp"))
-                        if b'"type":"custom_tool_call"' in raw_line and b'"name":"exec"' in raw_line:
-                            try:
-                                record = json.loads(raw_line)
-                            except (TypeError, UnicodeDecodeError, json.JSONDecodeError):
-                                continue
-                            payload = record.get("payload")
-                            if not isinstance(payload, dict) or payload.get("type") != "custom_tool_call":
-                                continue
-                            if payload.get("name") != "exec":
-                                continue
-                            call_id = payload.get("call_id")
-                            if not isinstance(call_id, str):
-                                continue
-                            if call_id in tool_responses:
-                                busy_since = tool_responses[call_id] if busy_since is None else busy_since
-                                continue
-                            return "APPROVAL", event_timestamp(record.get("timestamp"))
-                    if b'"type":"event_msg"' not in raw_line:
-                        continue
-                    if not any(marker in raw_line for marker in (b'"type":"task_', b'"type":"turn_aborted"')):
-                        continue
-                    try:
-                        record = json.loads(raw_line)
-                    except (TypeError, UnicodeDecodeError, json.JSONDecodeError):
-                        continue
-                    payload = record.get("payload")
-                    if isinstance(payload, dict):
-                        state = event_states.get(str(payload.get("type")))
-                        if state:
-                            timestamp = event_timestamp(record.get("timestamp"))
-                            if state == "BUSY" and busy_since is not None:
-                                timestamp = busy_since
-                            return state, timestamp
-                position = start
-    except OSError:
-        pass
-    if busy_since is not None:
-        return "BUSY", busy_since
-    return "UNKNOWN", None
-
-
-def root_rollout(paths: list[Path]) -> Optional[Path]:
-    candidates: list[tuple[int, Path]] = []
-    for path in set(paths):
-        metadata = read_metadata(path)
-        if metadata.get("thread_source") != "user":
-            continue
-        try:
-            modified = path.stat().st_mtime_ns
-        except OSError:
-            continue
-        candidates.append((modified, path))
-    if not candidates:
-        return None
-    return max(candidates)[1]
-
-
-def pane_waits_for_approval(socket_path: Path, pane_id: str) -> bool:
-    try:
-        visible_text = tmux(socket_path, "capture-pane", "-p", "-t", pane_id)
-    except StatusError:
-        return False
-    normalized = " ".join(visible_text.split())
-    return INPUT_PROMPT_PATTERN.search(normalized) is not None
-
-
-def desired_statuses(socket_path: Path, panes: list[Pane]) -> dict[str, tuple[str, str]]:
-    pane_ttys = {pane.tty for pane in panes if pane.tty}
-    pids_by_tty = codex_pids_by_tty(pane_ttys)
-    all_pids = sorted({pid for pids in pids_by_tty.values() for pid in pids}, key=int)
-    paths_by_pid = rollout_paths_by_pid(all_pids, Path(os.environ.get("CODEX_HOME", Path.home() / ".codex")) / "sessions")
-    choices: dict[str, list[tuple[bool, int, str, str]]] = {}
-    for pane in panes:
-        paths = [path for pid in pids_by_tty.get(pane.tty, []) for path in paths_by_pid.get(pid, [])]
-        path = root_rollout(paths)
-        if not path:
-            continue
-        state, started_at = latest_lifecycle(path)
-        if state == "APPROVAL":
-            state = "INPUT" if pane_waits_for_approval(socket_path, pane.pane_id) else "BUSY"
-        elapsed = compact_duration(time.time() - started_at) if started_at is not None else ""
-        choices.setdefault(pane.window_id, []).append((pane.active, pane.pane_index, state, elapsed))
-    return {
-        window_id: sorted(entries, key=lambda entry: (not entry[0], entry[1]))[0][2:]
-        for window_id, entries in choices.items()
-    }
-
-
-def apply_statuses(socket_path: Path) -> dict[str, tuple[str, str]]:
-    panes, existing = list_panes(socket_path)
-    desired = desired_statuses(socket_path, panes)
-    commands: list[str] = []
-    for window_id in sorted(existing):
-        current = existing[window_id]
-        value = desired.get(window_id, ("", ""))
-        for option, current_part, value_part in zip((STATUS_OPTION, ELAPSED_OPTION), current, value):
-            if current_part == value_part:
-                continue
-            if commands:
-                commands.append(";")
-            commands.extend(("set-option", "-wq", "-t", window_id, option, value_part))
     if commands:
         tmux(socket_path, *commands)
     return desired
