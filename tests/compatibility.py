@@ -419,7 +419,7 @@ def secrets(home):
 
 @check("bat, eza, tree and glow show files", "bat", "eza", "tree", "glow")
 def viewers(home):
-    home.run("bat", "--style=plain", "--theme=gruvbox-dark", "--color=always", "alpha-one.txt", expect="the first")
+    home.run("bat", "--style=plain", "--theme=ansi", "--color=always", "alpha-one.txt", expect="the first")
     home.run("eza", "--long", "--git", "--icons=always", ".", expect="alpha-one.txt")
     home.run("tree", "-a", "-I", ".git", expect="alpha-two.txt")
     (home.work / "page.md").write_text("# Heading\n\n- an item\n")

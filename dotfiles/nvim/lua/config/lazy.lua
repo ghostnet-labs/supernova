@@ -32,6 +32,7 @@ require("lazy").setup({
   spec = {
     -- add LazyVim and import its plugins
     { "LazyVim/LazyVim", import = "lazyvim.plugins" },
+    { "folke/tokyonight.nvim", opts = { style = "night" } },
     -- Load the language servers right after a file shows instead of before. A
     -- function, because a table would only be added to LazyVim's own events.
     { "neovim/nvim-lspconfig", event = function() return { "VeryLazy" } end },
