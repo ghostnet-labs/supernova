@@ -22,6 +22,7 @@ import Foundation
         let rows = SetupFinding.parse(report)
         let snapshot = SetupSnapshot(raw: report, checkedAt: Date())
         check(rows.count == 3 && rows[0].details.count == 5, "retain report details without turning the summary into a finding")
+        check(rows.map(\.title) == ["Dependencies — 2 failures, 1 warning, 1 manual follow-up", "Paths — 2 warnings", "Work Environment"], "count in plain words")
         check(snapshot.failures == 2 && snapshot.warnings == 3, "count findings rather than failing groups")
         check(!snapshot.healthy, "failing report is unhealthy")
         let baseline = Set(rows.flatMap { $0.problemIDs })
