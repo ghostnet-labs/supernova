@@ -315,7 +315,7 @@ run_with_timeout() {
   shift
   marker="$(mktemp "${TMPDIR:-/tmp}/setup-test-timeout.XXXXXX")" || return 1
   rm -f -- "$marker"
-  TMPDIR="${CHECK_TMPDIR:-${TMPDIR:-/tmp}}" "$@" &
+  HOME="${CHECK_HOME:-$HOME}" TMPDIR="${CHECK_TMPDIR:-${TMPDIR:-/tmp}}" "$@" &
   pid=$!
   (
     sleeper=""
@@ -508,8 +508,11 @@ start_background_check() {
   (
     status=0
     # Whatever a check, a killed one too, or the Swift compiler leaves goes with this run.
-    mkdir "$dir/tmp"
+    # With a home folder of its own, a test that forgets to make one can't change the
+    # settings, apps or schedules of the person who runs it.
+    mkdir "$dir/tmp" "$dir/home"
     CHECK_TMPDIR="$dir/tmp/"
+    CHECK_HOME="$dir/home"
     run_with_timeout "$(check_timeout_seconds "$label")" "$@" >"$dir/output" 2>&1 </dev/null || status=$?
     printf '%s\n' "$status" >"$dir/status.tmp" && mv -f -- "$dir/status.tmp" "$dir/status"
   ) &

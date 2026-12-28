@@ -124,7 +124,13 @@ report_remote() {
   ! is_work_machine || ! grep -qxF -- "$remote" <<<"$(machines_repositories)" || return 1
   printf '%s\n' "$remote"
 }
-updates_by_itself() { [[ -f "$agents_dir/local.supernova-update.plist" || -f "$units_dir/supernova-update.timer" ]]; }
+# The checkout that the schedule here updates, if there is one.
+scheduled_checkout() {
+  cat "$agents_dir/local.supernova-update.plist" "$units_dir/supernova-update.service" 2>/dev/null |
+    sed -n -e 's|^ExecStart="\(.*\)/dotfiles/\.bin/.*|\1|p' -e 's|^.*<string>\(/.*\)/dotfiles/\.bin/.*|\1|p' |
+    sed -e 's/&lt;/</g' -e 's/&gt;/>/g' -e 's/&amp;/\&/g' || true
+}
+updates_by_itself() { [[ "$(scheduled_checkout)" == "$repo_dir" ]]; }
 # Requests come through the report repository, and never to a work machine.
 takes_requests() { report_remote >/dev/null && ! is_work_machine; }
 # Git that fails instead of asking for a password, which a scheduled run can't type.
@@ -441,6 +447,8 @@ finish_undo() {
 }
 
 on_exit() {
+  # A signal during a read leaves the separator of that read.
+  local IFS=$' \t\n'
   local next="The update stopped early; the next run undoes it and tries again"
   [[ ! -e "$undoing" ]] || next="Going back stopped early; the next run finishes it"
   [[ "$reported" == true ]] || report failed "$next" || true
@@ -606,7 +614,7 @@ is_behind() {
 
 show_status() {
   local remote lines="" stale="" name result version when message seen state newest part i widths=(0 0 0)
-  local marks=() names=() states=() versions=() times=() messages=() release=()
+  local marks=() names=() states=() versions=() times=() messages=() release=() other
   if remote="$(report_remote)"; then
     # Git makes objects last, so a repository that has it is whole.
     [[ -d "$reports/objects" ]] || git init -q --bare "$reports"
@@ -660,8 +668,12 @@ show_status() {
   fi
 
   setup_status_section "This computer"
+  other="$(scheduled_checkout)"
   if updates_by_itself; then
     setup_status_info "Next update $(next_run), then every day at 5 AM and 5 PM"
+  elif [[ -n "$other" ]]; then
+    setup_status_warning "This copy of supernova doesn't update. The updates here are for the one in $other"
+    setup_status_detail "To update this one instead: supernova update --install"
   else
     setup_status_info "It doesn't update by itself. To turn that on: supernova setup"
   fi
@@ -760,11 +772,11 @@ scheduled() { printf 'update\n'; ! takes_requests || printf 'asked\n'; }
 # itself. launchd ends a job that it unloads, so that waits until the running update is
 # over, in a process group of its own. That update can have gone back to a release
 # without this file, which keeps its schedule. A copy of the checkout, such as one that
-# runs the tests, leaves the schedule of the real one alone.
+# runs the tests, leaves the schedule of the real one alone, unless that is gone.
 refresh_schedule() {
-  local job run
-  grep -qsF -e ">$(xml_escape "$repo_dir")/dotfiles/" -e "\"$repo_dir/dotfiles/" \
-    "$agents_dir/local.supernova-update.plist" "$units_dir/supernova-update.service" || return 0
+  local job run checkout
+  checkout="$(scheduled_checkout)"
+  [[ "$checkout" == "$repo_dir" || (-n "$checkout" && ! -d "$checkout") ]] || return 0
   run="$(cat "$state_dir/lock/pid" 2>/dev/null)" || run=""
   for job in $(scheduled); do
     if is_macos; then

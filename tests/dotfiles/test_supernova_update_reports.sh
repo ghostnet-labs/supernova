@@ -140,6 +140,15 @@ cp -R "$machine" "$tmp/copy"
 /bin/sleep 0.5
 cmp "$job" "$tmp/schedule" || fail_test 'a copy of the checkout took the schedule'
 [[ ! -s "$CALLS" ]] || fail_test "a copy of the checkout started $(cat "$CALLS")"
+assert_contains "$(/bin/bash "$tmp/copy/setup/update.sh")" "The updates here are for the one in $machine"
+# One that is gone, such as after its folder was renamed, is replaced.
+sed "s|$machine|$tmp/gone|" "$job" >"$tmp/old"
+cp "$tmp/old" "$job"
+[[ "$macos" == true ]] || sed -i "s|$machine|$tmp/gone|" "${job%.timer}.service"
+/bin/bash "$updater" --refresh
+for _ in {1..100}; do ! grep -qE 'launchctl bootstrap|enable --now' "$CALLS" || break; /bin/sleep 0.1; done
+cmp "$job" "$tmp/schedule" || fail_test 'the schedule still starts a checkout that is gone'
+: >"$CALLS"
 # A schedule from an older release is replaced once the run is over, and only then.
 cp "$job" "$tmp/schedule"
 run_update 0
@@ -173,6 +182,7 @@ git -C "$machine" config --unset supernova.reportRemote
 
 # The tools come after the release. A problem with one shows, and the release stays.
 printf '%s\n' '#!/bin/sh' 'echo "update-tools at $(git -C "${0%/*}" describe --tags)" >>"$CALLS"' 'cat "$HOME/tools"' \
+  '[ ! -e "$HOME/interrupt" ] || { kill -TERM "$(cat "${0%/*}/../.local/update/lock/pid")"; /bin/sleep 1; }' \
   >"$origin/setup/update-tools.sh"
 chmod +x "$origin/setup/update-tools.sh"
 printf 'updated\tfzf\t0.75.0\nupdated\tthe plugins\t\nopen\ttmux\n' >"$HOME/tools"
@@ -195,6 +205,21 @@ export SETUP_STATUS_FORCE_TTY=true NO_COLOR=1 TERM=xterm
 run_update 1
 assert_contains "$output" $'✓  Already on the newest version, v1.0.0\n✓  Updated fzf 0.76.0, bat 0.27.0\n✗  gh could not be updated\n✗  an app did not rebuild\n•  Gets updated once you close it: tmux'
 unset SETUP_STATUS_FORCE_TTY NO_COLOR
+# One that is stopped while it reads still renews each job by its own name.
+git -C "$machine" config supernova.reportRemote "$tmp/reports"
+/bin/bash "$updater" --install >/dev/null
+echo old >>"$job"
+echo old >>"$(job asked)"
+touch "$HOME/interrupt"
+status=0
+/bin/bash "$updater" --now </dev/null >/dev/null 2>&1 || status=$?
+rm "$HOME/interrupt"
+[[ "$status" != 0 ]] || fail_test 'the update was not stopped'
+for _ in {1..100}; do ! grep -q '^old$' "$job" "$(job asked)" || break; /bin/sleep 0.1; done
+! grep '^old$' "$job" "$(job asked)" || fail_test 'a stopped update left an old schedule'
+[[ -z "$(find "$HOME" -name $'*\n*')" ]] || fail_test 'a stopped update made a job of two names'
+/bin/bash "$updater" --uninstall >/dev/null
+git -C "$machine" config --unset supernova.reportRemote
 # The releases aren't a computer, and a computer that is behind or silent says so.
 report() { git -C "$tmp/reports" update-ref "refs/heads/machines/$1" "$(printf '%s\t' "$@" | git -C "$tmp/reports" commit-tree "$(git -C "$tmp/reports" mktree </dev/null)")"; }
 today="$(date +%F)"
