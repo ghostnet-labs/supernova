@@ -30,7 +30,7 @@ Description:
   with gh release create.
 
   The result shows as a notification when a release was published or stopped,
-  and as "releases" in supernova-update on every machine that shares its
+  and as the newest release in supernova on every machine that shares its
   results.
 
 Options:
@@ -172,7 +172,7 @@ publish() {
   if nothing_new "$last" "$sha"; then report ok "$last" "Nothing new since $last"; return; fi
 
   IFS=$'\t' read -r _ result _ _ message <"$state_dir/last" ||
-    { report failed "$last" "Not published: supernova-update has never run here"; return 1; }
+    { report failed "$last" "Not published: this Mac has never updated itself"; return 1; }
   if [[ "$result" != ok ]]; then
     report failed "$last" "Not published: the last update of this machine failed: $message"
     return 1

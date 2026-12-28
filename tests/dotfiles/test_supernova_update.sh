@@ -59,6 +59,14 @@ assert_contains "$output" $'!  The checks have 1 warning(s). To see all of it: s
    ~/.zshrc link is missing'
 rm "$HOME/warnings"
 
+# supernova update takes the options of the updater, so there is one name to remember.
+/bin/bash "$supernova" update --tools off >/dev/null
+assert_equals "$(git -C "$machine" config supernova.updateTools)" false
+/bin/bash "$supernova" update --tools on >/dev/null
+: >"$CALLS"
+assert_contains "$(/bin/bash "$supernova" update </dev/null 2>&1)" 'Nothing newer'
+assert_contains "$(/bin/bash "$supernova" update --nope 2>&1 || true)" 'supernova update: unknown option: --nope'
+
 # --undo goes back one release. The scheduled run stays there until a newer one.
 status=0
 output="$(/bin/bash "$updater" --undo </dev/null 2>&1)" || status=$?
@@ -97,12 +105,12 @@ echo 'command new is missing' >"$origin/failures"
 release "$origin" v0.12.0
 run_update 1
 assert_equals "$(version "$machine")" v0.11.0
-assert_contains "$output" 'Went back from supernova v0.12.0: command new is missing. To retry, run supernova-update --now in a terminal'
+assert_contains "$output" 'Went back from supernova v0.12.0: command new is missing. To retry, run supernova update in a terminal'
 
 # When a repair needed a password, the result says so.
 touch "$HOME/password"
 run_update 1
-assert_contains "$output" 'Went back from supernova v0.12.0: command new is missing. A repair needs your password: run supernova-update --now in a terminal'
+assert_contains "$output" 'Went back from supernova v0.12.0: command new is missing. A repair needs your password: run supernova update in a terminal'
 rm "$HOME/password"
 assert_contains "$(cat "$CALLS")" 'setup --fix --unattended at v0.12.0'
 assert_contains "$(cat "$CALLS")" 'setup --fix --unattended at v0.11.0'

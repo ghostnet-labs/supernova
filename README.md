@@ -18,7 +18,7 @@ It asks a few questions, shows what it will install, and then runs by itself. Mo
 about it is in [First machine setup](#first-machine-setup). On a computer that has
 it already, `supernova` shows how all your computers are doing.
 
-Every day at 5:00 and 17:00, `supernova-update` brings a computer to the newest
+Every day at 5:00 and 17:00, supernova brings a computer to the newest
 release, and with it everything supernova manages: the settings, the Homebrew tools,
 the apps, and Neovim's plugins, at the versions that were tested together. More is in
 [Keeping machines up to date](#keeping-machines-up-to-date).
@@ -136,7 +136,7 @@ with CI.
 Test and check modes are read-only and never contact remote services or
 telemetry. Fix mode shows the health report and repair plan, requires a typed
 `y` or `yes` in an interactive terminal (`--unattended` skips that, for
-[`supernova-update`](#keeping-machines-up-to-date)), and rechecks afterward. It only
+[`supernova update`](#keeping-machines-up-to-date)), and rechecks afterward. It only
 repairs managed state: it installs missing Homebrew or system packages, links
 dotfiles, enables the Git hooks, pins shell plugins, and creates work
 scaffolding. It upgrades a Homebrew package only when the installed one lacks
@@ -154,14 +154,14 @@ After a repair, open a new shell or run `source_zsh`.
 
 ## Keeping machines up to date
 
-`supernova-update` keeps a machine on the newest [release](#releases). The guided
+`supernova update` keeps a machine on the newest [release](#releases). The guided
 setup turns it on; `supernova setup` changes that. By hand:
 
 ```sh
-supernova-update --install   # update every day at 5:00 and 17:00, or at the next wake or start
-supernova-update --now       # update right away; the same as supernova update
-supernova-update --undo      # go back one release; the same as supernova undo
-supernova-update             # show how your computers are doing
+supernova                    # show how your computers are doing
+supernova update             # update right away
+supernova undo               # go back one release
+supernova update --install   # update every day at 5:00 and 17:00, or at the next wake or start
 ```
 
 Each update moves the checkout to the release's tag, runs
@@ -184,7 +184,7 @@ exactly those:
   session. Rectangle is always open, so it is started again. Apps that update
   themselves can be ahead of this.
 - To leave one alone on a machine, run `brew pin NAME`; to leave all of them alone,
-  `supernova-update --tools off`. One that is [left out](#apps-and-tools) isn't updated
+  `supernova update --tools off`. One that is [left out](#apps-and-tools) isn't updated
   either. Tools you installed yourself are only updated when Homebrew has to, because
   they use one of these.
 - What your work overlay installs isn't part of this.
@@ -199,7 +199,7 @@ exactly those:
   `btop.conf`, where btop no longer saves what you change in its menu: edit
   `dotfiles/btop/btop.conf` instead.
 - A release that needs your password, for example for a new Linux system
-  package, isn't kept, and the result says so. Run `supernova-update --now` in a
+  package, isn't kept, and the result says so. Run `supernova update` in a
   terminal to type it.
 - Codex and Claude settings you changed on a machine stay, unless the release
   changes `dotfiles/codex/config.toml` or `dotfiles/.claude/settings.managed.json`.
@@ -212,7 +212,7 @@ exactly those:
   personal machine to it when that machine can write there, which it can after the
   GitHub sign-in of the guided setup. A work machine's
   results stay on it, as they could name work tools. For a repository
-  elsewhere, run `supernova-update --install --report URL`; keep it private too,
+  elsewhere, run `supernova update --install --report URL`; keep it private too,
   because results name the machine, its system, free disk space, the tools and apps
   it has at which version, and what failed.
 - To update a machine from another one, ask it in that repository. A personal machine
@@ -350,7 +350,7 @@ loads.
 | `./setup.sh --check`, `--fix` | Work checks and scaffolding in `$WORK_DIR` |
 | `reinstall-apps` | `$WORK_ROOT/apps/*/Info.plist`, installed by the matching command in `bin-$JOB/` |
 | `setup/guide.sh` | The jobs to choose from: each `JOB/bin-JOB/`, without those named in `.archived-jobs`, one per line |
-| `supernova-update` | The checkout itself, moved to its newest `vX.Y.Z` tag, or to `main` when it has none |
+| `supernova update` | The checkout itself, moved to its newest `vX.Y.Z` tag, or to `main` when it has none |
 
 `tests/fixtures/overlay/` is a complete example with job `acme`, and
 `tests/setup/test_overlay.sh` checks every hook with it on and off. Put
@@ -382,7 +382,7 @@ no option, each shows whether its app is installed; `--install` builds it from
 | Cloned GitHub repo activity menu bar app | `gh-activity-bar --install` |
 | Rebuild and restart every macOS app, including a work overlay's | `reinstall-apps`, `reinstall-apps --list` |
 | See how your computers are doing; update, repair, change or undo this one | `supernova`, `supernova update`, `supernova fix`, `supernova setup`, `supernova undo` |
-| Keep this machine on the newest release | `supernova-update`, `supernova-update --install`, `supernova-update --now` |
+| Update this machine by itself, or stop that; leave its tools alone | `supernova update --install`, `supernova update --uninstall`, `supernova update --tools off` |
 | Rebuild only the apps whose source changed since they were installed | `reinstall-apps --stale`, `reinstall-apps --stale --list` |
 | Find available helpers and commands; insert an editable example | `toolbox`, `toolbox --pick` |
 
@@ -543,7 +543,7 @@ Do these by hand:
 [v0.1.0](https://github.com/ghostnet-labs/supernova/releases/tag/v0.1.0), and
 the [Releases page](https://github.com/ghostnet-labs/supernova/releases) says
 what changed in each. A release sends what is on `main` to every machine that
-runs [`supernova-update`](#keeping-machines-up-to-date).
+runs [`supernova update`](#keeping-machines-up-to-date).
 
 A Mac can publish them by itself, every day at 4:00 and 16:00, an hour before the
 machines update:
@@ -559,7 +559,7 @@ rehearsal passes. The rehearsal needs [Tart](https://tart.run): it updates a new
 virtual Mac from the last release to the next one, with the newest version of every
 tool and app, and then uses them together (`tests/compatibility.py`). A workflow does
 the same on Ubuntu. The versions that passed go into the message of the release's tag.
-`supernova-update` shows the newest release, and why the next one failed. Nobody reads
+`supernova` shows the newest release, and why the next one failed. Nobody reads
 a change between its merge and the release, all machines take it within hours, and the
 rehearsal covers neither a work overlay nor what needs a sign-in.
 
@@ -576,7 +576,7 @@ same Mac looks once a week for new versions of what supernova pins itself (fzf-t
 Neovim's plugins and the first `gh` of a new computer), and ends holds that are over.
 
 For a release right after a merge, run it with `--now`, and then
-`supernova-update --now` on the machine that needs it.
+`supernova update` on the machine that needs it.
 
 To make one yourself, for example with notes of your own, or to fix a release that
 broke this Mac:
@@ -623,7 +623,7 @@ hand:
   `~/.local/bin` if there is none, and on Linux the MesloLGS NF fonts in
   `~/.local/share/fonts`. Remove them with `brew uninstall NAME` or `rm`.
 - **A release**: `supernova undo` goes back to the one before it.
-- **Updates by itself**: `supernova-update --uninstall` stops them.
+- **Updates by itself**: `supernova update --uninstall` stops them.
 - **This checkout**: `core.hooksPath` is set to `.githooks`
   (`git config --unset core.hooksPath`), and `.local/.env.zsh` records the
   chosen scope. Work scope also adds the `.local/JOB-venv` Python environment,
