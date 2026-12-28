@@ -293,6 +293,8 @@ Description:
   main branch. ORIGIN reports exact ahead/behind counts, missing remote
   branches, and deleted configured upstreams.
 
+  In a terminal, rows end at its width; pipe the output to get all of it.
+
   By default, origin is fetched with pruning so the report reflects its
   current state. Fetching and pruning update only remote-tracking metadata;
   local branches, commits, staged changes, and working files are not changed.
@@ -467,10 +469,12 @@ branches() {
   fi
 
   local row_format="%-${state_width}s  %-${main_width}s  %-${origin_width}s  %-${age_width}s  %-${branch_width}s  %s\n"
-  _say head "$row_format" "STATE" "MAIN" "ORIGIN" "AGE" "BRANCH" "WORKTREE"
-  for (( row_index = 1; row_index <= ${#branch_names}; row_index++ )); do
-    printf "$row_format" "${states[$row_index]}" "${main_relations[$row_index]}" "${origins[$row_index]}" "${ages[$row_index]}" "${branch_names[$row_index]}" "${worktree_paths[$row_index]}"
-  done
+  _say table "$(
+    printf "$row_format" "STATE" "MAIN" "ORIGIN" "AGE" "BRANCH" "WORKTREE"
+    for (( row_index = 1; row_index <= ${#branch_names}; row_index++ )); do
+      printf "$row_format" "${states[$row_index]}" "${main_relations[$row_index]}" "${origins[$row_index]}" "${ages[$row_index]}" "${branch_names[$row_index]}" "${worktree_paths[$row_index]}"
+    done
+  )"
 
   [[ "$origin_state" != "fetch-failed" ]]
 }
@@ -489,6 +493,8 @@ Description:
   metadata, but does not change local branches, staged changes, or working
   files. --prune previews and confirms removal of stale registrations, not
   branches or commits.
+
+  In a terminal, rows end at its width; pipe the output to get all of it.
 
 Options:
   --cached    Skip fetching and compare against locally cached origin refs.
@@ -666,13 +672,15 @@ worktrees() {
   done
 
   local row_format="%-${state_width}s  %-${changes_width}s  %-${origin_width}s  %-${main_width}s  %-${branch_width}s  %s\n"
-  _say head "$row_format" "STATE" "CHANGES" "ORIGIN" "MAIN" "BRANCH" "PATH"
-  for (( worktree_index = 1; worktree_index <= ${#paths}; worktree_index++ )); do
-    printf "$row_format" \
-      "${states[$worktree_index]}" "${change_sets[$worktree_index]}" \
-      "${origins[$worktree_index]}" "${main_relations[$worktree_index]}" \
-      "${display_branches[$worktree_index]}" "${display_paths[$worktree_index]}"
-  done
+  _say table "$(
+    printf "$row_format" "STATE" "CHANGES" "ORIGIN" "MAIN" "BRANCH" "PATH"
+    for (( worktree_index = 1; worktree_index <= ${#paths}; worktree_index++ )); do
+      printf "$row_format" \
+        "${states[$worktree_index]}" "${change_sets[$worktree_index]}" \
+        "${origins[$worktree_index]}" "${main_relations[$worktree_index]}" \
+        "${display_branches[$worktree_index]}" "${display_paths[$worktree_index]}"
+    done
+  )"
 
   [[ "$origin_state" != "fetch-failed" ]]
 }
@@ -692,6 +700,8 @@ Description:
   metadata, but does not change local branches, staged changes, or working
   files. Several repositories fetch at the same time, so none asks for a
   password or a key; one that needs it is reported instead.
+
+  In a terminal, rows end at its width; pipe the output to get all of it.
 
 Options:
   --cached    Skip fetching and compare against locally cached origin refs.
@@ -912,14 +922,29 @@ repos() {
     (( ${#branch} > branch_width )) && branch_width=${#branch}
   done
 
+  if [[ -t 1 ]]; then
+    # Cut long branches first: the start of a path says which repository it is.
+    local -i room=$(( COLUMNS - state_width - changes_width - origin_width - age_width - 40 ))
+    (( room >= 16 )) || room=16
+    if (( branch_width > room )); then
+      branch_width=$room
+      for (( row_index = 1; row_index <= ${#paths}; row_index++ )); do
+        branch="${display_branches[$row_index]}"
+        (( ${#branch} <= room )) || display_branches[$row_index]="${branch[1,room-1]}…"
+      done
+    fi
+  fi
+
   local row_format="%-${state_width}s  %-${changes_width}s  %-${origin_width}s  %-${age_width}s  %-${branch_width}s  %s\n"
-  _say head "$row_format" "STATE" "CHANGES" "ORIGIN" "AGE" "BRANCH" "PATH"
-  for (( row_index = 1; row_index <= ${#paths}; row_index++ )); do
-    printf "$row_format" \
-      "${states[$row_index]}" "${change_sets[$row_index]}" \
-      "${origins[$row_index]}" "${ages[$row_index]}" \
-      "${display_branches[$row_index]}" "${display_paths[$row_index]}"
-  done
+  _say table "$(
+    printf "$row_format" "STATE" "CHANGES" "ORIGIN" "AGE" "BRANCH" "PATH"
+    for (( row_index = 1; row_index <= ${#paths}; row_index++ )); do
+      printf "$row_format" \
+        "${states[$row_index]}" "${change_sets[$row_index]}" \
+        "${origins[$row_index]}" "${ages[$row_index]}" \
+        "${display_branches[$row_index]}" "${display_paths[$row_index]}"
+    done
+  )"
 
   (( fetch_failure_count == 0 ))
 }

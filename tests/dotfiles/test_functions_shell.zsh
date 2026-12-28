@@ -205,6 +205,12 @@ assert_contains "$toolbox_git" "repos"
 assert_contains "$toolbox_git" "stashes"
 assert_not_contains "$toolbox_git" "mounts"
 
+# A table is cut to the width of a terminal, but is complete for a pipe.
+table=$'NAME  PATH\none   ~/dev/project\ntwo   -'
+assert_equals "$(_say table "$table")" "$table"
+assert_equals "$(TERM=xterm-256color NO_COLOR=1 SETUP_STATUS_FORCE_TTY=true COLUMNS=16; _say table "$table")" \
+  $'NAME  PATH\none   ~/dev/pro…\ntwo   -'
+
 toolbox_network="$(toolbox network)" || fail_test "toolbox network filter failed"
 assert_contains "$toolbox_network" "netcheck"
 # macOS doesn't have the counters netrate reads.

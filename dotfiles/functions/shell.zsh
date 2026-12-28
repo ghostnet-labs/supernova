@@ -590,7 +590,8 @@ Description:
   read live; no collection or review is needed to search. FILTER matches
   names, sources, descriptions, categories, and full command text. Metadata is
   read from comments; discovery never executes a helper. Shadowed alternatives
-  are flagged in the table and detailed by --describe and --json.
+  are flagged in the table and detailed by --describe and --json. In a terminal,
+  rows end at its width; pipe the output to get all of it.
 
   Ctrl+X Ctrl+T opens the picker too, when that key is unbound, and Escape
   keeps what you typed. --pick needs an interactive shell and fzf; it puts the
@@ -877,6 +878,10 @@ toolbox() {
     selected="${selected%.}"
     # -r preserves backslashes; -z pushes onto ZLE's input stack without executing.
     print -rz -- "$selected"
+  elif [[ "$mode" == table ]]; then
+    local table
+    table="$(_toolbox_render table "$1" "${extra[@]}")" || return
+    _say table "$table"
   else
     _toolbox_render "$mode" "$1" "${extra[@]}"
   fi
