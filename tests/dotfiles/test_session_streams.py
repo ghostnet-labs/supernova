@@ -132,7 +132,7 @@ class SnapshotTests(unittest.TestCase):
             ),
             mock.patch.dict(CODEX, {"run_stream": run, **liveness}),
         ):
-            return CODEX["stream_snapshots"](CODEX["ReportOptions"]())
+            return CODEX["stream_snapshots"](5)
 
     def test_codex_queue_changes_without_transcript_growth(self):
         with tempfile.TemporaryDirectory() as temporary:

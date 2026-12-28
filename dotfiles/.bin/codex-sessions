@@ -16,6 +16,7 @@ import os
 import re
 import shlex
 import shutil
+import signal
 import sqlite3
 import stat
 import subprocess
@@ -46,27 +47,11 @@ def look():
     return status_output
 
 
-DEFAULT_LIMIT = 10
-DEFAULT_INTERVAL = 2
 APP_NAME = "Codex Resume.app"
 LSREGISTER = Path(
     "/System/Library/Frameworks/CoreServices.framework/Frameworks/"
     "LaunchServices.framework/Support/lsregister"
 )
-
-
-@dataclass
-class ReportOptions:
-    limit: int = DEFAULT_LIMIT
-    include_subagents: bool = False
-    verbose: bool = False
-    json_output: bool = False
-    stream_json: bool = False
-    live_only: bool = False
-    no_links: bool = False
-    watch: bool = False
-    interval: int = DEFAULT_INTERVAL
-    display_args: tuple[str, ...] = ()
 
 
 @dataclass
@@ -104,15 +89,26 @@ class TranscriptSession:
     live: Optional[LiveRollout]
 
 
-class UsageError(Exception):
-    """Raised when a command-line invocation is invalid."""
+def positive_integer(value: str) -> int:
+    if not re.fullmatch(r"[1-9][0-9]*", value):
+        raise argparse.ArgumentTypeError("requires a positive integer")
+    return int(value)
 
 
-def build_help_parser() -> argparse.ArgumentParser:
+def parse_options(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="codex-sessions",
         usage="codex-sessions [OPTIONS]",
-        description="List, inspect, and resume local Codex sessions in their recorded working directories.",
+        description=(
+            "List, inspect, and resume local Codex sessions in their recorded working directories.\n\n"
+            "TYPE is CLI for a terminal, APP for the desktop app or an IDE, and AGENT for a subagent, "
+            "listed below its session while it works. STATUS is BUSY while a task runs, IDLE when the "
+            "session is open without one, and CLOSED when no local Codex process has it open. ELAPSED "
+            "is the time since then.\n\n"
+            "U/A counts user and assistant messages, and C/S/A completed, started, and aborted tasks. "
+            "TOKENS includes a session's subagents and cached input. Subagents have a dash where Codex "
+            "records no number of their own. Narrow windows show fewer columns."
+        ),
         epilog=(
             "Examples:\n"
             "  codex-sessions\n"
@@ -124,88 +120,29 @@ def build_help_parser() -> argparse.ArgumentParser:
             "  CODEX_SESSIONS_LINKS  Set to 0 for plain IDs instead of resume links."
         ),
     )
-    parser.add_argument("-l", "--limit", metavar="COUNT", help="Number of sessions to show (default: 10).")
+    parser.print_help = lambda file=None: look().show_help(parser, file)
+    parser.error = lambda message: look().usage_error("codex-sessions", message)
+    parser.add_argument("-l", "--limit", metavar="COUNT", type=positive_integer, default=10, help="Number of sessions to show (default: 10).")
     parser.add_argument("--all", action="store_true", help="Include subagent rollouts.")
     parser.add_argument("-v", "--verbose", action="store_true", help="Show full session details.")
     parser.add_argument("--json", action="store_true", help="Emit collected session data as JSON.")
     parser.add_argument("--stream-json", action="store_true", help="Stream versioned JSON snapshots, including all history and archives (default interval: 5).")
     parser.add_argument("--live", action="store_true", help="Include only sessions held open by a local Codex process.")
-    parser.add_argument("--jump", metavar="SESSION_ID", help="Show a live session's exact Ghostty window, tab, and pane, or resume it.")
+    parser.add_argument("--jump", metavar="SESSION_ID", help="Show a live session's exact Ghostty window, tab, and pane, or resume it. The start of an ID is enough.")
     parser.add_argument("--no-links", action="store_true", help="Render plain IDs instead of resume links.")
     parser.add_argument("-w", "--watch", action="store_true", help="Refresh in a resize-safe terminal screen.")
-    parser.add_argument("-n", "--interval", metavar="SECONDS", help="Watch refresh interval (default: 2).")
-    parser.add_argument("--install-resume-handler", action="store_true", help="Install the macOS codex-resume:// handler.")
+    parser.add_argument("-n", "--interval", metavar="SECONDS", type=positive_integer, help="Watch refresh interval (default: 2).")
+    parser.add_argument("--install-resume-handler", action="store_true", help="Install the macOS codex-resume:// handler, which opens the links of IDs.")
     parser.add_argument("--force", action="store_true", help="Replace the installed handler (install only).")
-    return parser
-
-
-def print_usage(stream: TextIO = sys.stdout) -> None:
-    look().show_help(build_help_parser(), stream)
-
-
-def positive_integer(option: str, value: Optional[str]) -> int:
-    if value is None or not re.fullmatch(r"[1-9][0-9]*", value):
-        raise UsageError(f"{option} requires a positive integer")
-    return int(value)
-
-
-def parse_report_options(argv: list[str]) -> ReportOptions:
-    options = ReportOptions()
-    display_args: list[str] = []
-    index = 0
-    while index < len(argv):
-        argument = argv[index]
-        if argument in {"-l", "--limit"}:
-            value = argv[index + 1] if index + 1 < len(argv) else None
-            options.limit = positive_integer(argument, value)
-            display_args.extend((argument, value or ""))
-            index += 2
-        elif argument == "--all":
-            options.include_subagents = True
-            display_args.append(argument)
-            index += 1
-        elif argument in {"-v", "--verbose"}:
-            options.verbose = True
-            display_args.append(argument)
-            index += 1
-        elif argument == "--json":
-            options.json_output = True
-            display_args.append(argument)
-            index += 1
-        elif argument == "--stream-json":
-            options.stream_json = True
-            index += 1
-        elif argument == "--live":
-            options.live_only = True
-            display_args.append(argument)
-            index += 1
-        elif argument == "--jump":
-            raise UsageError("--jump is a standalone action and cannot be combined with report options")
-        elif argument == "--no-links":
-            options.no_links = True
-            display_args.append(argument)
-            index += 1
-        elif argument in {"-w", "--watch"}:
-            options.watch = True
-            index += 1
-            index += 1
-        elif argument in {"-n", "--interval"}:
-            value = argv[index + 1] if index + 1 < len(argv) else None
-            options.interval = positive_integer(argument, value)
-            index += 2
-        elif argument in {"-h", "--help"}:
-            print_usage()
-            raise SystemExit(0)
-        else:
-            raise UsageError(f"Unknown argument: {argument}")
-    if options.stream_json:
-        if options.watch or options.verbose or options.live_only or options.json_output:
-            raise UsageError("--stream-json cannot be combined with other output modes")
-        if "--interval" not in argv and "-n" not in argv:
-            options.interval = 5
-    options.display_args = tuple(display_args)
-    if options.live_only and not options.json_output:
-        raise UsageError("--live requires --json")
+    options = parser.parse_args(argv)
+    if options.jump is not None and len(argv) > 2:
+        parser.error("--jump is a standalone action and cannot be combined with report options")
+    if options.install_resume_handler and set(argv) - {"--install-resume-handler", "--force"}:
+        parser.error("--install-resume-handler accepts only --force")
+    if options.force and not options.install_resume_handler:
+        parser.error("--force needs --install-resume-handler")
+    if options.stream_json and (options.watch or options.verbose or options.live or options.json):
+        parser.error("--stream-json cannot be combined with other output modes")
     return options
 
 
@@ -1215,16 +1152,18 @@ def render_details(rows: list[dict[str, object]], stream: TextIO) -> None:
         print(f"  Last request: {row['last_user_request']}", file=stream)
 
 
-def links_are_enabled(options: ReportOptions, output_is_tty: bool, force_links: bool) -> bool:
-    return not options.json_output and not options.no_links and os.environ.get("CODEX_SESSIONS_LINKS") != "0" and (output_is_tty or force_links or os.environ.get("CODEX_SESSIONS_LINKS") == "1")
+def links_are_enabled(options: argparse.Namespace, output_is_tty: bool) -> bool:
+    setting = os.environ.get("CODEX_SESSIONS_LINKS")
+    if options.no_links or setting == "0" or not (output_is_tty or setting == "1"):
+        return False
+    return (Path.home() / "Applications" / APP_NAME).is_dir()  # Nothing else opens them.
 
 
 def report(
-    options: ReportOptions,
+    options: argparse.Namespace,
     stream: TextIO,
     error_stream: TextIO,
     output_is_tty: bool,
-    force_links: bool = False,
     cache: Optional[ReportCache] = None,
 ) -> int:
     codex_home = Path(os.environ.get("CODEX_HOME", str(Path.home() / ".codex")))
@@ -1253,8 +1192,8 @@ def report(
     thread_index = load_thread_index(db_path)
     live_contexts = live_rollouts(sessions_dir)
     open_rollouts = set(live_contexts)
-    candidates = files if options.include_subagents else [info for info in files if isinstance(info["metadata"], dict) and info["metadata"].get("thread_source") == "user"]
-    if options.live_only:
+    candidates = files if options.all else [info for info in files if isinstance(info["metadata"], dict) and info["metadata"].get("thread_source") == "user"]
+    if options.live:
         live_paths = set(live_contexts)
         filtered: list[dict[str, object]] = []
         for info in candidates:
@@ -1294,68 +1233,50 @@ def report(
         row["tmux_socket"] = context.tmux_socket if context else ""
         row["tmux_pane"] = context.tmux_pane if context else ""
         rows.append(row)
-    if options.json_output:
+    if options.json:
         json.dump(rows, stream, indent=2)
         print(file=stream)
         return 0
     if not rows:
-        print("No readable Codex sessions found.", file=error_stream)
+        look().fail("codex-sessions", "no session is open" if options.live else f"no readable sessions in {sessions_dir}", error_stream)
         return 1
-    table_rows = rows if options.include_subagents else table_rows_with_active_subagents(rows, files, open_rollouts, thread_index)
-    open_subagent_count = len(table_rows) - len(rows)
-    scope = "top-level and subagent rollouts" if options.include_subagents else "top-level user sessions"
-    enabled_links = links_are_enabled(options, output_is_tty, force_links)
-    colors_enabled = output_is_tty
-    if options.include_subagents:
-        summary = f"{len(rows)} shown"
-    else:
-        summary = f"{len(rows)} roots shown, {open_subagent_count} active subagents"
-    print(f"Recent Codex {scope} (by last local activity; {summary})", file=stream)
+    table_rows = rows if options.all else table_rows_with_active_subagents(rows, files, open_rollouts, thread_index)
+    enabled_links = links_are_enabled(options, output_is_tty)
+    subagents = "with subagents" if options.all else f"{len(table_rows) - len(rows)} active subagents"
+    print(f"Codex sessions, newest first: {len(rows)} shown, {subagents}", file=stream)
     print(file=stream)
-    render_table(table_rows, enabled_links, colors_enabled, stream)
-    print(file=stream)
-    print("TYPE: CLI is a terminal session, APP is a desktop or IDE session, and AGENT is a subagent. STATUS: CLOSED has no matching local Codex process; BUSY has an active task; IDLE is open with no active task. Nested AGENT rows follow /agent's active-thread concept: only child threads with an active latest task are shown. Completed threads held open by a Codex process are omitted. U/A is user/assistant messages; C/S/A is complete/started/aborted tasks. Nested U/A, C/S/A, and TOKENS values are unavailable without a reliable per-agent attribution. Top-level token totals are session-tree totals and include cached input. Elapsed is time in the current derived lifecycle state.", file=stream)
+    render_table(table_rows, enabled_links, output_is_tty, stream)
     if enabled_links:
-        print("Clickable top-level IDs resume the session in its recorded CWD. Use --no-links or CODEX_SESSIONS_LINKS=0 for plain IDs.", file=stream)
+        print("\nClick an ID to resume its session. For plain IDs, use --no-links.", file=stream)
     if options.verbose:
         render_details(rows, stream)
     return 0
 
 
-def watch(options: ReportOptions) -> int:
-    arguments = "".join(f" {shlex.quote(argument)}" for argument in options.display_args)
+def watch(options: argparse.Namespace, arguments: str) -> int:
+    interval = options.interval or 2
     last_size: Optional[os.terminal_size] = None
-    first_frame = True
     cache = ReportCache.persistent()
-    sys.stdout.write("\033[?25l")
+    sys.stdout.write("\033[?25l\033[?7l")  # Long lines are cut, so that each takes one row.
     sys.stdout.flush()
     try:
         while True:
             size = shutil.get_terminal_size((0, 0))
-            resized = first_frame or size != last_size
+            resized = size != last_size
             last_size = size
-            first_frame = False
             captured = io.StringIO()
-            rc = report(
-                options,
-                captured,
-                captured,
-                True,
-                force_links=not options.no_links and os.environ.get("CODEX_SESSIONS_LINKS") != "0",
-                cache=cache,
-            )
-            prefix = "\033[?2026h\033[H" + ("\033[2J\033[3J" if resized else "\033[2K")
-            frame = f"{prefix}Every {options.interval}s: codex-sessions{arguments}    {time.ctime()}\033[K\n\033[K\n"
-            frame += captured.getvalue().replace("\n", "\033[K\n") + "\033[K\n"
-            if rc:
-                frame += f"\033[K\nExit status: {rc}\033[K\n"
-            sys.stdout.write(frame + "\033[J\033[?2026l")
+            report(options, captured, captured, True, cache=cache)
+            lines = [f"Every {interval}s: codex-sessions {arguments}    {time.ctime()}", "", *captured.getvalue().splitlines()]
+            if size.lines and len(lines) >= size.lines:
+                lines[size.lines - 2:] = [f"… {len(lines) - size.lines + 2} more lines"]
+            prefix = "\033[?2026h\033[H" + ("\033[2J\033[3J" if resized else "")
+            sys.stdout.write(prefix + "".join(f"{line}\033[K\n" for line in lines) + "\033[J\033[?2026l")
             sys.stdout.flush()
-            time.sleep(options.interval)
+            time.sleep(interval)
     except KeyboardInterrupt:
         return 130
     finally:
-        sys.stdout.write("\033[?25h")
+        sys.stdout.write("\033[?7h\033[?25h")
         sys.stdout.flush()
 
 
@@ -1565,9 +1486,13 @@ def jump_to_session(session_id: str) -> int:
     """Focus a live multiplexer pane for SESSION_ID, or resume it in Ghostty."""
     codex_home = Path(os.environ.get("CODEX_HOME", str(Path.home() / ".codex")))
     sessions = discover_transcript_sessions(codex_home)
-    session = next((candidate for candidate in sessions if candidate.session_id == session_id), None)
+    matches = {candidate.session_id: candidate for candidate in reversed(sessions) if session_id and candidate.session_id.startswith(session_id)}
+    session = matches.get(session_id) or next(iter(matches.values()), None)
     if not session:
         fail_resume(f"session not found: {session_id}")
+    if session.session_id != session_id and len(matches) > 1:
+        fail_resume(f"{len(matches)} sessions start with {session_id}. For whole IDs: codex-sessions --verbose")
+    session_id = session.session_id
     live = session.live
     if live and live.herdr_pane:
         completed = subprocess.run(
@@ -1615,7 +1540,7 @@ def jump_to_session(session_id: str) -> int:
     return subprocess.run([codex, "resume", session_id], cwd=cwd, check=False).returncode
 
 
-def stream_snapshots(options: ReportOptions) -> int:
+def stream_snapshots(interval: int) -> int:
     home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
     transcripts = JsonlCache.persistent("codex", home)
     queue = CodexQueue(home)
@@ -1691,33 +1616,28 @@ def stream_snapshots(options: ReportOptions) -> int:
         return {"health": "ok", "sessions": sorted(roots.values(), key=lambda row: row["last_activity"], reverse=True),
                 "active_subagents": list(agents.values())}
 
-    return run_stream("codex", options.interval, snapshot, keeps_open=True)
+    return run_stream("codex", interval, snapshot, keeps_open=True)
 
 
 def main(argv: list[str]) -> int:
-    if argv[:1] == ["--jump"]:
-        if len(argv) != 2:
-            raise UsageError("--jump needs one SESSION_ID")
-        return jump_to_session(argv[1])
-    if argv[:1] == ["--resume-url"]:
-        if len(argv) != 2:
-            raise UsageError("--resume-url needs one URL")
+    if argv[:1] == ["--resume-url"] and len(argv) == 2:  # From the handler's app only.
         return launch_resume(argv[1])
-    if "--install-resume-handler" in argv:
-        allowed = {"--install-resume-handler", "--force"}
-        if any(argument not in allowed for argument in argv):
-            raise UsageError("--install-resume-handler accepts only --force")
-        return install_resume_handler("--force" in argv)
-    options = parse_report_options(argv)
+    options = parse_options(argv)
+    if options.jump is not None:
+        return jump_to_session(options.jump)
+    if options.install_resume_handler:
+        return install_resume_handler(options.force)
     if options.stream_json:
-        return stream_snapshots(options)
+        return stream_snapshots(options.interval or 5)
     if options.watch:
-        return watch(options)
+        return watch(options, shlex.join(argv))
     return report(options, sys.stdout, sys.stderr, sys.stdout.isatty(), cache=ReportCache.persistent())
 
 
 if __name__ == "__main__":
+    if "--stream-json" not in sys.argv:
+        signal.signal(signal.SIGPIPE, signal.SIG_DFL)  # End quietly once a reader such as head has enough.
     try:
         raise SystemExit(main(sys.argv[1:]))
-    except UsageError as error:
-        look().usage_error("codex-sessions", error)
+    except KeyboardInterrupt:
+        raise SystemExit(130)

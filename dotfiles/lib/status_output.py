@@ -34,7 +34,8 @@ def help_text(parser: argparse.ArgumentParser) -> str:
     def wrap(text: str, first: str, rest: str) -> str:
         return textwrap.fill(text, 78, initial_indent=first, subsequent_indent=rest, break_on_hyphens=False)
 
-    parts = [f"Usage:\n  {parser.usage}", "Description:\n" + wrap(parser.description, "  ", "  ")]
+    description = "\n\n".join(wrap(paragraph, "  ", "  ") for paragraph in parser.description.split("\n\n"))
+    parts = [f"Usage:\n  {parser.usage}", f"Description:\n{description}"]
     formatter = argparse.HelpFormatter(parser.prog)
     for title, actions in (("Arguments", parser._positionals), ("Options", parser._optionals)):
         rows = [(formatter._format_action_invocation(action), action.help) for action in actions._group_actions]
