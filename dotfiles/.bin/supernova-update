@@ -484,10 +484,14 @@ take_request() {
 
 # Run update or undo.
 run() {
-  local from commit
+  local from commit log
   [[ "$asked" == true ]] || take_lock || { setup_status_fail "Another update is running"; return 1; }
   trap on_exit EXIT
-  [[ -t 1 ]] || setup_status_section "supernova-update $(date '+%Y-%m-%d %H:%M')"
+  if [[ ! -t 1 ]]; then
+    # launchd only ever adds to the log, about 100 lines a run.
+    log="$(tail -n 5000 "$state_dir/update.log" 2>/dev/null)" && printf '%s\n' "$log" >"$state_dir/update.log"
+    setup_status_section "supernova-update $(date '+%Y-%m-%d %H:%M')"
+  fi
 
   # launchd and systemd start this without the shell's work overlay.
   unset WORK_ENV JOB WORK_ROOT
