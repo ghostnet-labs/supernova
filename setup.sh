@@ -881,7 +881,7 @@ build_repair_plan() {
 repair_action_label() {
   case "$1" in
     dependencies) printf 'Provision and verify managed dependencies' ;;
-    codex) printf 'Upgrade yq and synchronize managed Codex settings' ;;
+    codex) printf 'Synchronize managed Codex settings' ;;
     claude) printf 'Synchronize managed Claude settings' ;;
     paths) printf 'Create setup-managed directories' ;;
     metadata) printf 'Record the selected scope and platform metadata' ;;

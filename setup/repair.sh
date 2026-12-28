@@ -1518,39 +1518,24 @@ import_atuin_history() {
   pass "Imported $history_file into Atuin's $scope history"
 }
 
-# Keep the one encoder used for managed Codex TOML current without upgrading
-# unrelated Homebrew packages. An offline upgrade is non-fatal only when the
-# already installed encoder passes the real managed-document round trip.
+# Get a yq that can write the managed Codex settings, when the one here can't. Otherwise
+# it stays in the version that the release was tested with.
 prepare_codex_yq() {
-  local source_file="$SETUP_DIR/$SETUP_CODEX_CONFIG_SOURCE"
-  local action
-  local action_label
+  local source_file="$SETUP_DIR/$SETUP_CODEX_CONFIG_SOURCE" action=install
 
-  header "Preparing yq for Codex settings"
   if ! activate_brew; then
     fail "Homebrew is unavailable; yq cannot be prepared for Codex settings"
     return 1
   fi
-  setup_reset_dependency_cache
-  if setup_brew_package_installed yq; then
-    action=upgrade
-    action_label="Upgrading yq for Codex TOML compatibility"
-  else
-    action=install
-    action_label="Installing yq for Codex TOML compatibility"
-  fi
+  ! setup_codex_yq_supports_managed_toml "$source_file" || return 0
 
-  if ! run_spinner "$action_label" "$BREW_BIN" "$action" yq; then
-    setup_reset_dependency_cache
-    hash -r
-    if setup_codex_yq_supports_managed_toml "$source_file"; then
-      warn "Homebrew could not $action yq; the active yq passed the managed Codex TOML check"
-      return 0
-    fi
-    fail "Homebrew could not $action yq and the active encoder is incompatible: $SETUP_CODEX_CONFIG_ERROR"
+  header "Preparing yq for Codex settings"
+  setup_reset_dependency_cache
+  ! setup_brew_package_installed yq || action=upgrade
+  if ! run_spinner "Getting a yq that can write Codex settings" "$BREW_BIN" "$action" yq; then
+    fail "Homebrew could not $action yq: $SETUP_CODEX_CONFIG_ERROR"
     return 1
   fi
-
   setup_reset_dependency_cache
   hash -r
   if ! setup_codex_yq_supports_managed_toml "$source_file"; then

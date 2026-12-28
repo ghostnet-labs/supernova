@@ -199,6 +199,7 @@ TEST_CODEX_PROJECT="$merge_home/another-local-project" yq -i -p=toml -o=toml \
    del(.service_tier) |
    .notify = ["/mac-only/notifier", "turn-ended"] |
    .tui.status_line = ["git-branch"] |
+   .developer_instructions |= sub("supernova", "nova") |
    .projects[strenv(TEST_CODEX_PROJECT)].trust_level = "trusted"' \
   "$comparison_actual"
 comparison_output="$(/bin/bash -c '
@@ -210,8 +211,9 @@ assert_contains "$comparison_output" 'Codex setting mismatch: approvals_reviewer
 assert_contains "$comparison_output" "Codex setting mismatch: notify; expected [\"$BELL_NOTIFIER\"], actual [\"/mac-only/notifier\",\"turn-ended\"]"
 assert_contains "$comparison_output" 'Codex setting mismatch: service_tier; expected "default", actual <missing>'
 assert_contains "$comparison_output" 'Codex setting mismatch: tui.status_line; expected ["model-with-reasoning","current-dir","context-remaining","used-tokens","project-name","git-branch","pull-request-number","branch-changes","run-state","task-progress"], actual ["git-branch"]'
-[[ "$(grep -c '^Codex setting mismatch:' <<<"$comparison_output")" -eq 4 ]] ||
-  fail_test "Codex discrepancy output did not contain exactly four managed differences"
+assert_contains "$comparison_output" 'Codex setting mismatch: developer_instructions; its text is not the managed one'
+[[ "$(grep -c '^Codex setting mismatch:' <<<"$comparison_output")" -eq 5 ]] ||
+  fail_test "Codex discrepancy output did not contain exactly five managed differences"
 assert_not_contains "$comparison_output" "$merge_home/another-local-project"
 equal_comparison_output="$(/bin/bash -c 'source "$1"; setup_codex_list_discrepancies "$2" "$2"' \
   _ "$HELPER" "$comparison_expected")"
