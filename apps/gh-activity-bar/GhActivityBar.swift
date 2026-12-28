@@ -246,6 +246,18 @@ struct FetchError: LocalizedError {
     init(_ message: String) { errorDescription = message }
 }
 
+/// What went wrong with each repository. A problem that several have is one line.
+struct RepositoryFailures: LocalizedError {
+    let messages: [String: String]
+
+    var errorDescription: String? {
+        Dictionary(grouping: messages.sorted { $0.key < $1.key }, by: \.value).values.sorted { $0[0].key < $1[0].key }
+            .map { $0.count == 1 ? "\($0[0].key): \($0[0].value)" : "\($0[0].value) · \($0.count) repositories" }
+            .joined(separator: "\n")
+    }
+    var details: String { messages.sorted { $0.key < $1.key }.map { "\($0.key): \($0.value)" }.joined(separator: "\n") }
+}
+
 struct MergeActor {
     let login: String
     let url: URL
@@ -309,14 +321,14 @@ struct PullSearchResult {
     let pulls: [OpenPullRequest]
     let total: Int
     let incomplete: Bool
-    var warnings: [String] = []
+    var failures: [String: String] = [:]
     var searched = false
 
-    init(pulls: [OpenPullRequest], total: Int, incomplete: Bool, warnings: [String] = [], searched: Bool = false) {
+    init(pulls: [OpenPullRequest], total: Int, incomplete: Bool, failures: [String: String] = [:], searched: Bool = false) {
         self.pulls = pulls
         self.total = total
         self.incomplete = incomplete
-        self.warnings = warnings
+        self.failures = failures
         self.searched = searched
     }
 
@@ -702,9 +714,7 @@ final class GitHubClient {
             case .failure(let error): failures[repo] = error.localizedDescription
             }
         }
-        if !repos.isEmpty, failures.count == repos.count {
-            throw FetchError(failures.sorted { $0.key < $1.key }.map { "\($0.key): \($0.value)" }.joined(separator: "\n"))
-        }
+        if !repos.isEmpty, failures.count == repos.count { throw RepositoryFailures(messages: failures) }
         return RepositoryFeed(repositoryEvents: events, failures: failures)
     }
 
@@ -764,7 +774,7 @@ final class GitHubClient {
         var total = 0
         var incomplete = false
         var searched = false
-        var failures: [String] = []
+        var failures: [String: String] = [:]
         let repos = canonicalRepositories(repos)
         for (repo, result) in await batched(repos, { try await self.openPulls(repo: $0, firstPage: firstPage) }) {
             switch result {
@@ -773,12 +783,12 @@ final class GitHubClient {
                 total += found.total
                 incomplete = incomplete || found.incomplete
                 searched = searched || found.searched
-            case .failure(let error): failures.append("\(repo): \(error.localizedDescription)")
+            case .failure(let error): failures[repo] = error.localizedDescription
             }
         }
-        if !repos.isEmpty, failures.count == repos.count { throw FetchError(failures.joined(separator: "\n")) }
+        if !repos.isEmpty, failures.count == repos.count { throw RepositoryFailures(messages: failures) }
         let sorted = pulls.sorted { $0.event.createdAt > $1.event.createdAt }
-        return PullSearchResult(pulls: sorted, total: total, incomplete: incomplete, warnings: failures, searched: searched)
+        return PullSearchResult(pulls: sorted, total: total, incomplete: incomplete, failures: failures, searched: searched)
     }
 
     private func openPulls(repo: String, firstPage: ([OpenPullRequest]) -> Void) async throws -> PullSearchResult {
@@ -1074,11 +1084,11 @@ final class ActivityModel: ObservableObject {
         }
     }
     @Published private(set) var fetchedAt: Date?
-    @Published private(set) var errorMessage: String?
+    @Published private(set) var feedError: (any Error)?
     @Published private(set) var isRefreshing = false
     @Published private(set) var pulls: [OpenPullRequest] = []
     @Published private(set) var pullsFetchedAt: Date?
-    @Published private(set) var pullsError: String?
+    @Published private(set) var pullsError: (any Error)?
     @Published private(set) var pullsNotice: String?
     @Published private(set) var isRefreshingPulls = false
     @Published private(set) var lastSeen: Date?
@@ -1171,13 +1181,13 @@ final class ActivityModel: ObservableObject {
                     pulls = result.pulls
                     pullsAreSearched = result.searched
                     pullsFetchedAt = now()
-                    pullsError = result.warnings.isEmpty ? nil : result.warnings.joined(separator: "\n")
+                    pullsError = result.failures.isEmpty ? nil : RepositoryFailures(messages: result.failures)
                     pullsNotice = result.incomplete
                         ? "Showing \(result.pulls.count) of \(result.total) PRs."
                         : nil
                 }
             } catch {
-                if requested == repos { pullsError = error.localizedDescription }
+                if requested == repos { pullsError = error }
             }
             isRefreshingPulls = false
             if requested != repos { pullsAreStale = true; refreshPulls() }
@@ -1224,8 +1234,7 @@ final class ActivityModel: ObservableObject {
                 let retained = repositoryEvents.filter { unavailable.contains($0.repo.lowercased()) }
                 repositoryEvents = Self.filled(result.repositoryEvents + retained, titles: titles)
                 fetchedAt = Date()
-                errorMessage = result.failures.isEmpty ? nil : result.failures.sorted { $0.key < $1.key }
-                    .map { "\($0.key): \($0.value)" }.joined(separator: "\n")
+                feedError = result.failures.isEmpty ? nil : RepositoryFailures(messages: result.failures)
                 if lastSeen == nil { markSeen() }
                 let details = await client.pullDetails(for: repositoryEvents)
                 let keys = Set(repositoryEvents.compactMap(\.pullKey))
@@ -1240,7 +1249,7 @@ final class ActivityModel: ObservableObject {
                     await Task.detached(priority: .utility) { try? saved.save(to: savedURL) }.value
                 }
             } catch {
-                errorMessage = error.localizedDescription
+                feedError = error
                 refreshPulls()
             }
             isRefreshing = false
@@ -1341,6 +1350,14 @@ func menuBarImage(model: ActivityModel) -> NSImage {
     return image
 }
 
+// The same in words, for the tooltip and VoiceOver, with why the activity may be old.
+@MainActor
+func menuBarDescription(model: ActivityModel) -> String {
+    let count = model.newCount
+    return "GitHub Activity: " + (count == 0 ? "nothing new" : count == 1 ? "1 new event" : "\(count) new events")
+        + (model.feedError.map { "\n" + $0.localizedDescription } ?? "")
+}
+
 // MARK: - Panel
 
 enum Tab: String, CaseIterable, Identifiable {
@@ -1359,7 +1376,7 @@ struct ActivityPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             header
-            if tab != .pulls, let error = model.errorMessage, !model.events.isEmpty {
+            if tab != .pulls, let error = model.feedError, !model.events.isEmpty {
                 errorLabel(error)
             }
             content
@@ -1405,7 +1422,8 @@ struct ActivityPanel: View {
                         NSWorkspace.shared.open(URL(fileURLWithPath: model.repositoryRoot))
                     }
                 } label: {
-                    Text("\(model.repos.count) cloned repos")
+                    Text(model.repos.isEmpty && model.isRefreshing ? "Cloned repos"
+                         : "\(model.repos.count) cloned repo\(model.repos.count == 1 ? "" : "s")")
                 }
                 .menuStyle(.borderlessButton)
                 .help("Following GitHub origins cloned in \(model.repositoryRoot)")
@@ -1474,7 +1492,7 @@ struct ActivityPanel: View {
 
     @ViewBuilder private var content: some View {
         let events = model.visibleEvents
-        if model.repos.isEmpty, let error = model.errorMessage {
+        if model.repos.isEmpty, let error = model.feedError {
             errorLabel(error)
         } else if model.repos.isEmpty, model.isRefreshing {
             ProgressView().frame(maxWidth: .infinity, minHeight: 120)
@@ -1485,7 +1503,7 @@ struct ActivityPanel: View {
             message("No repositories selected", detail: "Choose one or more repositories from the filter above.")
         } else if tab == .pulls {
             pullContent
-        } else if events.isEmpty, let error = model.errorMessage {
+        } else if events.isEmpty, let error = model.feedError {
             errorLabel(error)
         } else if model.fetchedAt == nil {
             ProgressView().frame(maxWidth: .infinity, minHeight: 120)
@@ -1565,13 +1583,15 @@ struct ActivityPanel: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func errorLabel(_ error: String) -> some View {
+    /// Never so tall that it pushes the activity off the panel.
+    private func errorLabel(_ error: any Error) -> some View {
         Label {
-            Text(error).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text(error.localizedDescription).foregroundStyle(.secondary).lineLimit(5).fixedSize(horizontal: false, vertical: true)
         } icon: {
             Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Palette.warning)
         }
         .font(.callout)
+        .help((error as? RepositoryFailures)?.details ?? error.localizedDescription)
     }
 
     // ⌘1 / ⌘2 / ⌘3 jump straight to a tab.
@@ -1902,9 +1922,7 @@ final class ActivityDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate
     func applicationDidFinishLaunching(_ notification: Notification) {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         statusItem = item
-        item.button?.image = menuBarImage(model: model)
-        item.button?.toolTip = "GitHub activity from cloned repositories"
-        item.button?.setAccessibilityLabel("GitHub activity from cloned repositories")
+        updateStatusItem()
         item.button?.target = self
         item.button?.action = #selector(togglePopover(_:))
 
@@ -1949,7 +1967,12 @@ final class ActivityDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate
     }
 
     private func updateStatusItem() {
-        statusItem?.button?.image = menuBarImage(model: model)
+        // Everything the image shows is in the description too.
+        let description = menuBarDescription(model: model)
+        guard let button = statusItem?.button, button.toolTip != description else { return }
+        button.image = menuBarImage(model: model)
+        button.toolTip = description
+        button.setAccessibilityLabel(description)
     }
 }
 
