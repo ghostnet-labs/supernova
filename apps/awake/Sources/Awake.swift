@@ -74,8 +74,9 @@ final class AwakeDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             assertionHeld = result == kIOReturnSuccess
             if !assertionHeld { powerError = "Keep Awake failed (\(result)). Toggle it to retry." }
         }
-        statusItem.button?.image = NSImage(systemSymbolName: assertionHeld ? "sun.max.fill" : "moon", accessibilityDescription: "Awake")
-        statusItem.button?.toolTip = powerError ?? (assertionHeld ? "Awake — Keep Awake is on" : "Awake — Keep Awake is off")
+        let state = powerError ?? (assertionHeld ? "Awake — Keep Awake is on" : "Awake — Keep Awake is off")
+        statusItem.button?.image = NSImage(systemSymbolName: assertionHeld ? "sun.max.fill" : "moon", accessibilityDescription: state)
+        statusItem.button?.toolTip = state
     }
 
     @objc private func statusClicked() {
