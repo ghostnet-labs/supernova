@@ -36,8 +36,13 @@ struct LimitMeter: Identifiable, Codable {
     func usedText(at now: Date = Date()) -> String { hasReset(at: now) ? "--" : "\(usedPercent)%" }
 }
 
-private func headlineMeter(in meters: [LimitMeter]) -> LimitMeter? {
-    meters.first(where: { $0.id == "five_hour" || $0.id == "primary" })
+/// The 5-hour limit, unless one is running low: then the one closest to running out. Credits
+/// only pay for what goes beyond the plan, so they count when there is no other limit.
+private func headlineMeter(in meters: [LimitMeter], at now: Date = Date()) -> LimitMeter? {
+    let current = meters.filter { $0.id != "credits" && !$0.hasReset(at: now) }
+    if let tightest = current.min(by: { $0.remainingPercent < $1.remainingPercent }),
+       Severity(remainingPercent: tightest.remainingPercent) != .normal { return tightest }
+    return meters.first(where: { $0.id == "five_hour" || $0.id == "primary" })
         ?? meters.min { $0.remainingPercent < $1.remainingPercent }
 }
 
@@ -53,7 +58,7 @@ struct BalanceSnapshot: Codable {
     // Token counts from this Mac's logs rather than the account.
     var tokensFromThisMac = false
 
-    // The limit closest to running out is the one that matters right now.
+    // The limit that the menu bar shows.
     var headline: LimitMeter? { headlineMeter(in: meters) }
 }
 
@@ -282,7 +287,7 @@ enum ClaudeAccountClient {
     }
 
     private static let notSignedIn = FetchError("Not signed in to a Claude plan. Run claude, then /login, in a terminal.")
-    private static var lastRenewal: Date?
+    static var lastRenewal: Date?
 
     // Claude Code keeps its login in the keychain on macOS and in
     // .credentials.json elsewhere.
@@ -684,14 +689,23 @@ final class BalanceModel: ObservableObject {
     @Published private(set) var claudeError: String?
     @Published private(set) var isRefreshingClaude = false
     @Published private(set) var isScanningClaude = false
-    private let claudeLog = ClaudeUsageLog()
+    private let fetchClaude: () async throws -> ClaudeAccount
+    private let claudeLog: ClaudeUsageLog
+    private let savedURL: URL
     private var timer: Timer?
     private var wakeObserver: NSObjectProtocol?
+    private var networkReturn: NetworkReturn?
+    private var refreshingCodex: Task<Void, Never>?
+    private var refreshingClaude: Task<Void, Never>?
 
-    init() {
+    init(fetchClaude: @escaping () async throws -> ClaudeAccount = { try await ClaudeAccountClient.fetch() },
+         claudeLog: ClaudeUsageLog = ClaudeUsageLog(), savedURL: URL = SavedReadings.url) {
+        self.fetchClaude = fetchClaude
+        self.claudeLog = claudeLog
+        self.savedURL = savedURL
         let configured = ProcessInfo.processInfo.environment["CODEX_BAL_BAR_INTERVAL"].flatMap(TimeInterval.init)
         let interval = max(60, configured ?? 300)
-        let saved = SavedReadings.load(from: SavedReadings.url)
+        let saved = SavedReadings.load(from: savedURL)
         snapshot = saved.codex
         claudeAccount = saved.claude
         claudeUsage = saved.claudeUsage
@@ -705,6 +719,7 @@ final class BalanceModel: ObservableObject {
         ) { [weak self] _ in
             Task { @MainActor in self?.refresh() }
         }
+        networkReturn = NetworkReturn { [weak self] in self?.networkIsBack() }
     }
 
     // Claude's plan limits and usage credits from the account and token
@@ -721,7 +736,7 @@ final class BalanceModel: ObservableObject {
 
     private func save() {
         let readings = SavedReadings(codex: snapshot, claude: claudeAccount, claudeUsage: claudeUsage)
-        Task.detached(priority: .utility) { try? readings.save(to: SavedReadings.url) }
+        Task.detached(priority: .utility) { [savedURL] in try? readings.save(to: savedURL) }
     }
 
     func refreshIfStale() {
@@ -735,9 +750,9 @@ final class BalanceModel: ObservableObject {
     private func refreshClaude() {
         guard !isRefreshingClaude else { return }
         isRefreshingClaude = true
-        Task {
+        refreshingClaude = Task {
             do {
-                claudeAccount = try await ClaudeAccountClient.fetch()
+                claudeAccount = try await fetchClaude()
                 claudeError = nil
             } catch {
                 claudeError = error.localizedDescription
@@ -766,10 +781,25 @@ final class BalanceModel: ObservableObject {
         refreshCodex()
     }
 
+    /// Repeats what failed. A refresh under way may have begun without the network.
+    func networkIsBack() {
+        Task {
+            await refreshingCodex?.value
+            if errorMessage != nil { refreshCodex() }
+        }
+        Task {
+            await refreshingClaude?.value
+            guard claudeError != nil else { return }
+            // Without the network, Claude Code could not renew the login.
+            ClaudeAccountClient.lastRenewal = nil
+            refreshClaude()
+        }
+    }
+
     private func refreshCodex() {
         guard !isRefreshing else { return }
         isRefreshing = true
-        Task {
+        refreshingCodex = Task {
             do {
                 snapshot = try await CodexClient.fetch()
                 errorMessage = nil
@@ -1153,14 +1183,14 @@ func statusLabel(_ text: String, symbol: String, color: Color) -> some View {
     .font(.caption.weight(.medium))
 }
 
-// The tightest limit as a hero figure, then one row per limit.
+// The limit in the menu bar as a hero figure, then one row per limit.
 struct LimitsSummary: View {
     let meters: [LimitMeter]
     let limitReached: String?
     let now: Date
 
     var body: some View {
-        if let headline = headlineMeter(in: meters) {
+        if let headline = headlineMeter(in: meters, at: now) {
             let severity = Severity(remainingPercent: headline.remainingPercent)
             VStack(alignment: .leading, spacing: 12) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -1172,7 +1202,7 @@ struct LimitsSummary: View {
                     } else if let limitReached {
                         statusLabel(limitReached, symbol: "xmark.octagon.fill", color: Palette.critical)
                     } else if let label = severity.label {
-                        statusLabel(label.text, symbol: label.symbol, color: severity.color)
+                        statusLabel(headline.remainingPercent == 0 ? "Used up" : label.text, symbol: label.symbol, color: severity.color)
                     }
                 }
                 ForEach(meters) { meter in
