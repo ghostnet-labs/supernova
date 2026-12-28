@@ -3,7 +3,7 @@
 set -euo pipefail
 
 usage() {
-  printf '%s\n' 'Usage:
+  setup_status_help 'Usage:
   .github/scripts/rehearse-release.sh VERSION [REF]
 
 Description:
@@ -16,10 +16,11 @@ Description:
   tests/compatibility.py there, with the newest version of every tool and app.
   Nothing is published, and the virtual Mac is deleted.
 
-  Needs Tart and 25 GB of free disk space. The first run downloads a new Mac of
-  31 GB and keeps it as supernova-rehearsal-base; to get a newer macOS, delete that
-  one. macOS runs two virtual Macs at most, so it waits up to an hour for a place.
-  It ends with 75 when it could not start, which says nothing about the release.
+  Needs Tart and 25 GB of free disk space. The first run downloads a new Mac
+  of 31 GB and keeps it as supernova-rehearsal-base; to get a newer macOS,
+  delete that one. macOS runs two virtual Macs at most, so it waits up to an
+  hour for a place. It ends with 75 when it could not start, which says
+  nothing about the release.
 
   One that passes keeps the 2 GB that Homebrew downloaded for the next one, in
   .local/update/rehearsal-downloads. They go when it needs the space.
@@ -29,7 +30,7 @@ Arguments:
   REF      What to release (default: origin/main).
 
 Options:
-  -h, --help  Show this help message and exit.
+  -h, --help  Show this help.
 
 Examples:
   .github/scripts/rehearse-release.sh v0.3.0
@@ -37,7 +38,8 @@ Examples:
 
 Environment:
   REHEARSAL_IMAGE     Tart image to download (default: Cirrus Labs'\'' macOS 27).
-  REHEARSAL_VERSIONS  Absolute path for the versions of the tools and apps that passed.'
+  REHEARSAL_VERSIONS  Absolute path for the versions of the tools and apps
+                      that passed.'
 }
 
 repo_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
