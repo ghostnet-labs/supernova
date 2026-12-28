@@ -747,17 +747,22 @@ struct TranscriptView: View {
     private enum ScrollTarget { case bottom }
     // The row at the top of the view; not observed, so scrolling redraws nothing.
     private final class Reading { var id: String? }
+    private struct Match: Equatable { let id: String?; let step: Int }
     @ObservedObject var store: SessionStore
     let session: CodexSession
     var showsConversationLabel = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @ViewState private var matchIndex = 0
+    /// The match stepped to. Until then it's the first one, which can still be in the part being loaded.
+    @ViewState private var match: String?
+    @ViewState private var step = 0
     @ViewState private var followsLatest = true
     @ViewState private var reading = Reading()
     @AppStorage("CodexSessions.verboseTranscript") private var verbose = false
     @FocusState private var searchFocused: Bool
 
     var body: some View {
+        let matches = store.transcriptMatches
+        let current = matches.firstIndex { $0.id == match } ?? 0
         VStack(spacing: 0) {
             HStack {
                 if showsConversationLabel {
@@ -773,22 +778,25 @@ struct TranscriptView: View {
                 .help("Normal groups tool activity. Verbose shows each event.")
             }
             .padding(.horizontal, 20).padding(.vertical, 6)
-            if !store.transcriptQuery.isEmpty {
+            if store.isSearchingTranscript {
                 HStack {
-                    Image(systemName: "magnifyingglass")
+                    Image(systemName: "magnifyingglass").accessibilityHidden(true)
                     TextField("Find in transcript", text: $store.transcriptQuery)
                         .textFieldStyle(.plain)
                         .focused($searchFocused)
+                        .onKeyPress(keys: [.return]) { moveMatch($0.modifiers.contains(.shift) ? -1 : 1); return .handled }
+                        .onExitCommand(perform: store.clearTranscriptSearch)
                     Spacer()
-                    Text(matchStatus).font(AppFont.caption).foregroundStyle(.secondary)
-                    Button { moveMatch(-1) } label: { Image(systemName: "chevron.up") }
-                        .buttonStyle(.plain)
-                        .disabled(store.transcriptMatches.isEmpty)
-                    Button { moveMatch(1) } label: { Image(systemName: "chevron.down") }
-                        .buttonStyle(.plain)
-                        .disabled(store.transcriptMatches.isEmpty)
+                    Text(matchStatus(current, of: matches.count)).font(AppFont.caption).foregroundStyle(.secondary)
+                    Group {
+                        Button { moveMatch(-1) } label: { Image(systemName: "chevron.up") }
+                            .help("Previous match (⇧↩)").accessibilityLabel("Previous match")
+                        Button { moveMatch(1) } label: { Image(systemName: "chevron.down") }
+                            .help("Next match (↩)").accessibilityLabel("Next match")
+                    }
+                    .buttonStyle(.plain).disabled(matches.isEmpty)
                     Button { store.clearTranscriptSearch() } label: { Image(systemName: "xmark.circle.fill") }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.plain).help("Close (esc)").accessibilityLabel("Close search")
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 7)
@@ -852,17 +860,18 @@ struct TranscriptView: View {
                         proxy.scrollTo(previous, anchor: .top)
                         if let id = reading.id { proxy.scrollTo(id, anchor: .top) }
                     }
-                    .onChange(of: matchIndex) {
-                        let matches = store.transcriptMatches
-                        guard !matches.isEmpty else { return }
-                        proxy.scrollTo(matches[boundedMatchIndex(matches.count)].id, anchor: .center)
+                    .onChange(of: Match(id: matches.isEmpty ? nil : matches[current].id, step: step), initial: true) { _, shown in
+                        guard let id = shown.id else { return }
+                        followsLatest = false
+                        proxy.scrollTo(id, anchor: .center)
                     }
                 }
             }
         }
+        .onChange(of: store.transcriptQuery) { match = nil; step += 1 }
         .onReceive(NotificationCenter.default.publisher(for: .codexFocusTranscriptSearch)) { _ in
-            if store.transcriptQuery.isEmpty { store.transcriptQuery = " " }
-            searchFocused = true
+            store.isSearchingTranscript = true
+            DispatchQueue.main.async { searchFocused = true } // once the field is there
         }
     }
 
@@ -916,19 +925,18 @@ struct TranscriptView: View {
         .accessibilityLabel("Working")
     }
 
-    private var matchStatus: String {
-        let count = store.transcriptMatches.count
-        if count == 0, store.hasEarlierMessages { return "Searching…" }
-        return count == 0 ? "No matches" : "\(boundedMatchIndex(count) + 1) of \(count)"
-    }
-
-    private func boundedMatchIndex(_ count: Int) -> Int {
-        guard count > 0 else { return 0 }
-        return (matchIndex % count + count) % count
+    private func matchStatus(_ current: Int, of count: Int) -> String {
+        if store.transcriptQuery.allSatisfy(\.isWhitespace) { return "" }
+        if count == 0 { return store.hasEarlierMessages ? "Searching…" : "No matches" }
+        return "\(current + 1) of \(count)"
     }
 
     private func moveMatch(_ delta: Int) {
-        matchIndex += delta
+        let matches = store.transcriptMatches
+        guard !matches.isEmpty else { return }
+        let current = matches.firstIndex { $0.id == match } ?? 0
+        match = matches[(current + delta + matches.count) % matches.count].id
+        step += 1
     }
 }
 

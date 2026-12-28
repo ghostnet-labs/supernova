@@ -3,7 +3,7 @@ import SwiftUI
 
 // Open live and closed sessions in the real conversation view, off screen, and check
 // that each one lands on its latest message after loading. A long one opens from its end and
-// loads the rest, keeping the reader's place, when they scroll up or search.
+// loads the rest when they scroll up, keeping their place, or search, showing the first match.
 @main struct TranscriptPositionChecks {
     @MainActor static func main() throws {
         let app = NSApplication.shared
@@ -133,8 +133,11 @@ import SwiftUI
             if searching { store.transcriptQuery = "Answer 1" }
             settle()
             check(store.messages.count > shown && document.bounds.height > height * 2, "earlier messages load by \(searching ? "searching" : "scrolling up")")
-            check(abs(fromBottom() - distance) < height / 4, "loading earlier messages keeps the reader's place (\(Int(distance)) then \(Int(fromBottom())) points from the end)")
-            if searching {
+            if !searching {
+                check(abs(fromBottom() - distance) < height / 4, "loading earlier messages keeps the reader's place (\(Int(distance)) then \(Int(fromBottom())) points from the end)")
+            } else {
+                // Turn 1 is the first match, and only the whole conversation has it.
+                check(scroll.documentVisibleRect.minY < 1_000, "search shows the first match (\(Int(scroll.documentVisibleRect.minY)) points from the start)")
                 check(store.messages.map(\.id) == expected.map(\.id) && !store.hasEarlierMessages, "search covers the whole conversation")
                 check(store.activity.map(\.id) == whole.events.map(\.id) && store.activity.map(\.outputOffset) == whole.events.map(\.outputOffset),
                       "a session read in steps matches one read whole")

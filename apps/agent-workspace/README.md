@@ -221,7 +221,9 @@ on the next install and macOS will request permissions again.
 
 Shortcuts: ⌘1 dashboard, ⌘K global search,
 ⌘F transcript search, ⌘⌥↑/↓ sessions, ⌘Return resume, ⌘⇧J terminal jump, ⌘⇧P pin,
-⌘⇧A archive, ⌘⇧R refresh, ⌘I inspector. ⌘[ goes Back.
+⌘⇧A archive, ⌘⇧R refresh, ⌘I inspector. ⌘[ goes Back. The ones about a conversation
+work while one is open. In transcript search, Return and ⇧Return go to the next and
+previous match, and Esc closes it.
 
 ## Verification
 

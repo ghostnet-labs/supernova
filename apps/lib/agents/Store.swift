@@ -34,6 +34,7 @@ final class SessionStore: ObservableObject {
             loadEarlierIfNeeded()
         }
     }
+    @Published var isSearchingTranscript = false
     @Published var showDashboard = false
     @Published var showInspector = false
     @Published var errorMessage: String?
@@ -550,6 +551,7 @@ final class SessionStore: ObservableObject {
     }
 
     func clearTranscriptSearch() {
+        isSearchingTranscript = false
         transcriptQuery = ""
     }
 
