@@ -220,6 +220,13 @@ private final class Lookups: @unchecked Sendable { var count = 0 }
             store.applyProvider(try! snapshot(.codex, rows: codexRows, refreshIDs: [request]), baseline: false)
             store.applyProvider(try! snapshot(.claude, rows: claudeRows, refreshIDs: [request]), baseline: false)
         }
+        // A Mac without Claude's home folder has no Claude agents.
+        try await store.confirmFreshAgents(timeout: 0.2) { request in
+            store.applyProvider(try! snapshot(.codex, rows: codexRows, refreshIDs: [request]), baseline: false)
+            store.applyProvider(ProviderSnapshot(source: .claude, health: .unavailable, error: nil, sessions: [], subagents: [],
+                                                 refreshIDs: [request]), baseline: false)
+        }
+        check(workspace.agentsKnown, "a missing home folder doesn't block removal")
         do {
             try await store.confirmFreshAgents(timeout: 0.03) { _ in
                 store.applyProvider(try! snapshot(.codex, rows: codexRows, refreshIDs: ["old-request"]), baseline: false)

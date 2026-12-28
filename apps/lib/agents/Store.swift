@@ -175,7 +175,8 @@ final class SessionStore: ObservableObject {
         var messages = [SessionSource.codex, .claude].compactMap { source -> String? in
             switch providerHealth[source] {
             case .error: return "\(source.rawValue) is stale: \(providerErrors[source] ?? "refresh failed")"
-            case .unavailable: return "\(source.rawValue) is unavailable"
+            case .unavailable where providerSessions[SessionEndpoint(source: source)]?.isEmpty == false:
+                return "\(source.rawValue) history is unavailable; showing stale sessions"
             case .loading: return "Loading \(source.rawValue) history…"
             default: return nil
             }
@@ -311,10 +312,10 @@ final class SessionStore: ObservableObject {
         refreshGit()
         for id in Array(freshRequests.keys) {
             guard snapshot.host.isEmpty, var request = freshRequests[id], request.remaining.contains(snapshot.source) else { continue }
-            if snapshot.health == .error || snapshot.health == .unavailable {
+            if snapshot.health == .error {
                 freshRequests.removeValue(forKey: id)
                 request.complete(.failure(ProviderError("Cannot verify live agents: \(snapshot.source.rawValue) is \(snapshot.health.rawValue). Refresh and try again.")))
-            } else if snapshot.health == .ok && snapshot.refreshIDs.contains(id) {
+            } else if snapshot.health.knowsAgents && snapshot.refreshIDs.contains(id) {
                 request.remaining.remove(snapshot.source)
                 if request.remaining.isEmpty {
                     freshRequests.removeValue(forKey: id)

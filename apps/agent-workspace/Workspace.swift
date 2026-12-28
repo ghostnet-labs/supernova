@@ -164,7 +164,7 @@ final class WorkspaceModel: ObservableObject {
         return AgentSessions.attachingSubagents(live)
     }
     var agentsKnown: Bool {
-        [SessionSource.codex, .claude].allSatisfy { sessions.providerHealth[$0] == .ok }
+        [SessionSource.codex, .claude].allSatisfy { sessions.providerHealth[$0]?.knowsAgents == true }
             && (sessions.sessions + sessions.subagents).allSatisfy { $0.isRemote || !$0.isLive || $0.cwd.hasPrefix("/") }
     }
 
