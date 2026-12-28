@@ -113,6 +113,7 @@ supernova fix      # repair what is broken
 supernova setup    # change your answers, and the apps and tools here
 supernova undo     # go back to the release before this one
 supernova check    # run every check and show each result
+supernova live     # let a page of your own show what this Mac does right now
 ```
 
 `supernova --help` lists all of them. Two take options:
@@ -237,6 +238,33 @@ To replace a bad release, publish a newer one; deleting its tag on GitHub
 doesn't remove it from machines that already fetched it. Anyone who can merge to
 `main` and tag a release can change every machine that follows it. Tags that
 aren't on `main` are ignored.
+
+## Live readings
+
+A page of your own, such as a dashboard on another computer, can show what a Mac does
+right now. That is off until you turn it on there, with the page's address:
+
+```sh
+supernova live                                          # what it sends, and who sees it
+supernova live --install https://dashboard.example.com  # turn it on, now and at each login
+supernova live --uninstall                              # turn it off
+```
+
+- It sends how busy the processor, its cores and the graphics are, the memory, disk,
+  network traffic and battery, the model, chip and version of macOS, and when it
+  started. The names of the four busiest programs only go along while somebody looks.
+- It sends a reading every second while somebody looks, and otherwise about one a
+  minute. Waiting uses next to no processor time.
+- The Mac only sends. Nobody can connect to it, and an answer can't make it do anything.
+- Readings leave the computer encrypted: the address has to start with `https`. It is
+  kept in this checkout's Git config and never sent anywhere else.
+- A work computer sends nothing.
+
+The page takes each reading as `POST /api/reading` with a JSON body, and answers
+`{"watched": true}` while somebody looks. When `wait` in the reading is true, it can
+keep the question open for up to a minute until somebody does. It has to find out by
+itself who sent a reading, for example from the private network they share. Any other
+answer is a refusal, and its `{"error": "…"}` is shown to the person.
 
 ## GitHub accounts
 
@@ -389,6 +417,7 @@ no option, each shows whether its app is installed; `--install` builds it from
 | Rebuild and restart every macOS app, including a work overlay's | `reinstall-apps`, `reinstall-apps --list` |
 | See how your computers are doing; update, repair, check, change or undo this one; make a release | `supernova`, `supernova update`, `supernova fix`, `supernova check`, `supernova setup`, `supernova undo`, `supernova release` |
 | Update this machine by itself, or stop that; leave its tools alone | `supernova update --install`, `supernova update --uninstall`, `supernova update --tools off` |
+| Let a page of your own show what this Mac does right now | `supernova live`, `supernova live --install URL`, `supernova live --uninstall` |
 | Rebuild only the apps whose source changed since they were installed | `reinstall-apps --stale`, `reinstall-apps --stale --list` |
 | Find available helpers and commands; insert an editable example | `toolbox`, `toolbox --pick` |
 

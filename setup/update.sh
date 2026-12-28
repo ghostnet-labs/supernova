@@ -684,8 +684,6 @@ show_status() {
   fi
 }
 
-xml_escape() { sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g' <<<"$1"; }
-
 # The LaunchAgent of job $1: update, or asked.
 agent() {
   local asked='
@@ -791,13 +789,6 @@ refresh_schedule() {
     fi
   done
 }
-
-is_work_machine() (
-  unset WORK_ENV
-  # shellcheck disable=SC1090
-  [[ ! -r "$env_file" ]] || source "$env_file"
-  [[ "${WORK_ENV:-false}" == true ]]
-)
 
 # Whether this machine can record results in repository $1, without asking for a
 # password: the scheduled run can't type one. Nothing is sent.

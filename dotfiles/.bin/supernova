@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # toolbox: setup update | See how your computers are doing, and update, repair, change or undo this one.
-# toolbox-args: [update [--status|--install [--report URL]|--uninstall|--tools on|off]|release|fix [--dry-run]|setup|undo|check [--work]|tour]
+# toolbox-args: [update [--status|--install [--report URL]|--uninstall|--tools on|off]|release|fix [--dry-run]|setup|undo|check [--work]|live [--install URL|--uninstall]|tour]
 # toolbox-example: supernova
 # toolbox-example: supernova update
 # toolbox-example: supernova release
@@ -24,6 +24,8 @@ Commands:
   setup    Change your answers: work or personal, sign-ins, look, updates, apps.
   undo     Go back to the release before this one.
   check    Run every check and show each result. --work includes work setup.
+  live     Show what this Mac does right now, and let a page of your own show it
+           too. More options: supernova live --help
   tour     Show the short tour of your terminal again.
 
 Options:
@@ -86,7 +88,7 @@ tour() {
 }
 
 main() {
-  (($# <= 1)) || [[ "$1" =~ ^(update|fix|check)$ ]] || setup_status_usage_error supernova "wrong number of arguments" || return
+  (($# <= 1)) || [[ "$1" =~ ^(update|fix|check|live)$ ]] || setup_status_usage_error supernova "wrong number of arguments" || return
   ui_colors
   case "${1:-}" in
     -h | --help | help) usage ;;
@@ -97,6 +99,7 @@ main() {
     setup) "$repo_dir/setup/guide.sh" ;;
     undo) exec "$updater" --undo ;;
     check) shift; "$repo_dir/setup.sh" --check "$@" ;;
+    live) shift; exec "$repo_dir/setup/live.sh" "$@" ;;
     tour) tour ;;
     *) setup_status_usage_error supernova "unknown command: $1" ;;
   esac
