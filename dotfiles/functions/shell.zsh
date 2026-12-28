@@ -664,6 +664,8 @@ _toolbox_snapshot() {
   for command_name in ${(ok)functions_source}; do
     case "$command_name" in
       _*|chpwd|precmd|preexec|periodic|zshaddhistory|zshexit|zsh_directory_name|TRAP*|run_spinner) continue ;;
+      # macOS doesn't have the counters it reads.
+      netrate) [[ "$OSTYPE" != darwin* ]] || continue ;;
     esac
     source_path="${functions_source[$command_name]:A}"
     if [[ "$source_path" == "$home_dir"/* ]]; then

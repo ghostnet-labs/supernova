@@ -158,6 +158,32 @@ netcheck_error="$(netcheck example.test 70000 2>&1)" || netcheck_status=$?
 [[ "$netcheck_status" == 2 ]] || fail_test "netcheck invalid port returned $netcheck_status"
 assert_contains "$netcheck_error" "between 1 and 65535"
 
+# macOS has neither timeout, getent, nor ip.
+if [[ "$OSTYPE" == darwin* ]]; then
+  netcheck_mac_bin="$tmp_root/netcheck-mac-bin"
+  mkdir -p "$netcheck_mac_bin"
+  {
+    print -r -- '#!/bin/sh'
+    print -r -- 'case "$*" in'
+    print -r -- '  *ip_address*) printf "%s\n" "name: reverse.example.test" "alias: 10.2.0.192.in-addr.arpa" ;;'
+    print -r -- '  *) printf "%s\n" "name: example.test" "ipv6_address: 2001:db8::10" "" "name: example.test" "ip_address: 192.0.2.10" ;;'
+    print -r -- 'esac'
+  } >"$netcheck_mac_bin/dscacheutil"
+  {
+    print -r -- '#!/bin/sh'
+    print -r -- 'printf "%s\n" "   route to: $4" "    gateway: 10.0.0.1" "  interface: en0"'
+  } >"$netcheck_mac_bin/route"
+  cp "$netcheck_bin/ping" "$netcheck_bin/nc" "$netcheck_mac_bin/"
+  chmod +x "$netcheck_mac_bin/dscacheutil" "$netcheck_mac_bin/route"
+  netcheck_mac="$(path=("$netcheck_mac_bin" /usr/bin /bin); rehash; netcheck 192.0.2.10 443)" || fail_test "netcheck failed with the tools of macOS"
+  assert_equals "$netcheck_mac" "CHECK  RESULT  DETAIL
+PTR    ok      reverse.example.test
+DNS    ok      192.0.2.10, 2001:db8::10
+ROUTE  ok      192.0.2.10 via 10.0.0.1 dev en0
+PING   ok      18.4 ms
+TCP    ok      192.0.2.10:443"
+fi
+
 sshcheck_help="$(sshcheck --help)" || fail_test "sshcheck help failed"
 [[ "${sshcheck_help%%$'\n'*}" == "Usage:" ]] || fail_test "sshcheck help does not begin with Usage"
 assert_contains "$sshcheck_help" $'\n\nDescription:'

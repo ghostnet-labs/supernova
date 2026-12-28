@@ -2,6 +2,30 @@
 # Network: netcheck, sshcheck, and netrate.
 # .zshrc sources every file in dotfiles/functions/.
 
+# Run a command for at most $1 seconds. macOS has no timeout, but it has Perl.
+_bounded() {
+  local limit="${commands[timeout]:-${commands[gtimeout]:-}}"
+  if [[ -n "$limit" ]]; then
+    "$limit" "$@"
+  else
+    command perl -e 'alarm shift; exec @ARGV' "$@"
+  fi
+}
+
+# Print the addresses of host $1, one on each line. macOS has dscacheutil instead of
+# getent, and lists IPv6 first even without a route for it.
+_host_addresses() {
+  if (( $+commands[getent] )); then
+    _bounded 4 getent ahosts "$1" | command awk '!seen[$1]++ { print $1 }'
+  else
+    _bounded 4 dscacheutil -q host -a name "$1" | command awk '
+      $1 == "ip_address:" { print $2 }
+      $1 == "ipv6_address:" { ipv6 = ipv6 $2 "\n" }
+      END { printf "%s", ipv6 }
+    '
+  fi 2>/dev/null
+}
+
 _netcheck_help() {
   _say help <<'EOF'
 Usage:
@@ -136,50 +160,31 @@ sshcheck() {
   fi
   print
 
-  local timeout_command="${commands[timeout]:-${commands[gtimeout]:-}}"
-  local dns_output="" dns_detail="" tcp_output="" tcp_detail=""
+  local -a addresses
+  local tcp_output="" tcp_detail="" dns_detail=""
   local agent_output="" agent_detail="" auth_output="" auth_detail="use --auth to test"
-  local dns_result="skip" tcp_result="skip" agent_result="skip" auth_result="skip"
-  local dns_checked=false
+  local dns_result="ok" tcp_result="skip" agent_result="skip" auth_result="skip"
   local -i failure_count=0 agent_status=0 auth_status=0
 
-  if [[ -z "$timeout_command" ]]; then
-    dns_detail="timeout command unavailable"
-  elif (( $+commands[getent] )); then
-    dns_checked=true
-    dns_output="$("$timeout_command" 4 getent ahosts "$effective_host" 2>/dev/null)"
-    dns_detail="$(print -r -- "$dns_output" | command awk '!seen[$1]++ { if (count++) printf ", "; printf "%s", $1; if (count == 4) exit } END { print "" }')"
-  elif (( $+commands[dscacheutil] )); then
-    dns_checked=true
-    dns_output="$("$timeout_command" 4 dscacheutil -q host -a name "$effective_host" 2>/dev/null)"
-    dns_detail="$(print -r -- "$dns_output" | command awk '$1 == "ip_address:" && !seen[$2]++ { if (count++) printf ", "; printf "%s", $2; if (count == 4) exit } END { print "" }')"
-  elif (( $+commands[dig] )); then
-    dns_checked=true
-    dns_output="$("$timeout_command" 4 dig +short "$effective_host" 2>/dev/null)"
-    dns_detail="$(print -r -- "$dns_output" | command awk 'NF && !seen[$1]++ { if (count++) printf ", "; printf "%s", $1; if (count == 4) exit } END { print "" }')"
-  else
-    dns_detail="no supported DNS lookup command"
-  fi
-
-  if [[ -n "$dns_output" && -n "$dns_detail" ]]; then
-    dns_result="ok"
-  elif [[ "$proxy" != "none" && "$dns_checked" == true ]]; then
-    dns_result="warn"
-    dns_detail="not locally resolved; proxy may resolve it"
-  elif [[ "$dns_checked" == true ]]; then
-    dns_result="fail"
-    dns_detail="$effective_host did not resolve"
-    (( failure_count++ ))
+  addresses=(${(f)"$(_host_addresses "$effective_host")"})
+  dns_detail="${(j:, :)addresses[1,4]}"
+  if (( ! ${#addresses} )); then
+    if [[ "$proxy" != "none" ]]; then
+      dns_result="warn"
+      dns_detail="not locally resolved; proxy may resolve it"
+    else
+      dns_result="fail"
+      dns_detail="$effective_host did not resolve"
+      (( failure_count++ ))
+    fi
   fi
 
   if [[ "$proxy" != "none" ]]; then
     tcp_detail="direct probe skipped; $proxy configured"
-  elif [[ -z "$timeout_command" ]]; then
-    tcp_detail="timeout command unavailable"
   elif (( ! $+commands[nc] )); then
     tcp_detail="nc unavailable"
   else
-    tcp_output="$("$timeout_command" 4 nc -z -w 3 "$effective_host" "$port" 2>&1)"
+    tcp_output="$(_bounded 4 nc -z -w 3 "$effective_host" "$port" 2>&1)"
     if (( $? == 0 )); then
       tcp_result="ok"
       tcp_detail="$effective_host:$port"
@@ -196,10 +201,8 @@ sshcheck() {
     agent_detail="SSH_AUTH_SOCK is unset"
   elif (( ! $+commands[ssh-add] )); then
     agent_detail="ssh-add unavailable"
-  elif [[ -z "$timeout_command" ]]; then
-    agent_detail="timeout command unavailable"
   else
-    agent_output="$("$timeout_command" 2 ssh-add -l 2>&1)"
+    agent_output="$(_bounded 2 ssh-add -l 2>&1)"
     agent_status=$?
     if (( agent_status == 0 )); then
       local -a agent_keys
@@ -401,6 +404,20 @@ netrate() {
   if [[ -n "$report" ]]; then _say table "$report"; else _say info "No active network interfaces found."; fi
 }
 
+# Print the route to ADDRESS as Linux's ip does, or as much as route says on macOS.
+_netcheck_route() {
+  if (( $+commands[ip] )); then
+    _bounded 4 ip route get "$1"
+  else
+    local family=-inet
+    [[ "$1" == *:* ]] && family=-inet6
+    _bounded 4 route -n get "$family" "$1" | command awk -v address="$1" '
+      $1 == "gateway:" { via = " via " $2 }
+      $1 == "interface:" { print address via " dev " $2 }
+    '
+  fi
+}
+
 # toolbox: network | Diagnose DNS, routing, ping, and TCP connectivity.
 # toolbox-args: HOST [PORT]
 # toolbox-example: netcheck github.com
@@ -445,7 +462,9 @@ netcheck() {
   fi
 
   local tool
-  local -a required_tools=(timeout getent ip ping)
+  local -a required_tools=(ping)
+  # macOS has its own tools for names and routes.
+  [[ "$OSTYPE" == darwin* ]] || required_tools+=(getent ip)
   [[ -n "$port" ]] && required_tools+=(nc)
   for tool in "${required_tools[@]}"; do
     if (( ! $+commands[$tool] )); then
@@ -454,24 +473,19 @@ netcheck() {
     fi
   done
 
-  local ptr_output ptr_detail dns_output dns_detail first_address route_output ping_output ping_detail
+  local ptr_detail first_address route_output ping_output ping_detail
   local tcp_output tcp_detail
   local -i failure_count=0
-  local -a checks check_results details
+  local -a checks check_results details addresses ping_command
 
   if [[ "$host" == <->.<->.<->.<-> || "$host" == *:* ]]; then
     checks+=("PTR")
-    if ptr_output="$(command timeout 4 getent hosts "$host" 2>/dev/null)" && [[ -n "$ptr_output" ]]; then
-      ptr_detail="$(print -r -- "$ptr_output" | command awk '
-        NR == 1 {
-          for (field = 2; field <= NF; field++) {
-            if (field > 2) printf ", "
-            printf "%s", $field
-          }
-          print ""
-          exit
-        }
-      ')"
+    if (( $+commands[getent] )); then
+      ptr_detail="$(_bounded 4 getent hosts "$host" 2>/dev/null |
+        command awk 'NR == 1 { $1 = ""; gsub(/ +/, " "); sub(/^ /, ""); gsub(/ /, ", "); print }')"
+    else
+      ptr_detail="$(_bounded 4 dscacheutil -q host -a ip_address "$host" 2>/dev/null |
+        command awk '$1 == "name:" { print $2; exit }')"
     fi
     if [[ -n "$ptr_detail" ]]; then
       check_results+=("ok")
@@ -482,21 +496,13 @@ netcheck() {
     fi
   fi
 
-  if dns_output="$(command timeout 4 getent ahosts "$host" 2>/dev/null)" && [[ -n "$dns_output" ]]; then
-    first_address="$(print -r -- "$dns_output" | command awk 'NR == 1 { print $1; exit }')"
-    dns_detail="$(print -r -- "$dns_output" | command awk '
-      !seen[$1]++ {
-        if (count++) printf ", "
-        printf "%s", $1
-        if (count == 4) exit
-      }
-      END { print "" }
-    ')"
-    checks+=("DNS")
+  addresses=(${(f)"$(_host_addresses "$host")"})
+  first_address="${addresses[1]}"
+  checks+=("DNS")
+  if (( ${#addresses} )); then
     check_results+=("ok")
-    details+=("$dns_detail")
+    details+=("${(j:, :)addresses[1,4]}")
   else
-    checks+=("DNS")
     check_results+=("fail")
     details+=("$host did not resolve")
     (( failure_count++ ))
@@ -506,7 +512,7 @@ netcheck() {
   if [[ -z "$first_address" ]]; then
     check_results+=("skip")
     details+=("no resolved address")
-  elif route_output="$(command timeout 4 ip route get "$first_address" 2>/dev/null)" && [[ -n "$route_output" ]]; then
+  elif route_output="$(_netcheck_route "$first_address" 2>/dev/null)" && [[ -n "$route_output" ]]; then
     check_results+=("ok")
     details+=("${route_output%%$'\n'*}")
   else
@@ -516,7 +522,13 @@ netcheck() {
   fi
 
   checks+=("PING")
-  if ping_output="$(command timeout 4 ping -n -c 1 -W 2 "$host" 2>/dev/null)"; then
+  ping_command=(ping -n -c 1 -W 2)
+  if [[ "$OSTYPE" == darwin* ]]; then
+    # Here -W is in milliseconds, and IPv6 has a command of its own.
+    ping_command=(ping -n -c 1 -W 2000)
+    [[ "$first_address" == *:* ]] && ping_command=(ping6 -n -c 1)
+  fi
+  if ping_output="$(_bounded 4 "${ping_command[@]}" "$host" 2>/dev/null)"; then
     ping_detail="$(print -r -- "$ping_output" | command sed -n 's/.*time[=<]\([^ ]*\) ms.*/\1 ms/p' | command sed -n '1p')"
     [[ -n "$ping_detail" ]] || ping_detail="reply received"
     check_results+=("ok")
@@ -528,7 +540,7 @@ netcheck() {
 
   if [[ -n "$port" ]]; then
     checks+=("TCP")
-    if tcp_output="$(command timeout 4 nc -z -w 3 "$host" "$port" 2>&1)"; then
+    if tcp_output="$(_bounded 4 nc -z -w 3 "$host" "$port" 2>&1)"; then
       check_results+=("ok")
       details+=("$host:$port")
     else
