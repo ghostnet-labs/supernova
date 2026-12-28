@@ -93,7 +93,7 @@ assert_call "tmux-fzf projects"
 TW_BACKEND=tmux tw -p
 assert_call "tmux-fzf projects"
 tw -t validation
-assert_call "tmux has-session -t validation"$'\n'"tmux attach-session -t validation"
+assert_call "tmux has-session -t =validation:"$'\n'"tmux attach-session -t =validation:"
 TMUX=/tmp/tmux-fixture
 tw
 assert_call "tmux-fzf navigate"
