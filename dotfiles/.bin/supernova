@@ -17,7 +17,7 @@ Description:
 Commands:
   update   Get the newest release now. More options: supernova update --help
   release  Test what is on main and publish it now, on the Mac that makes the
-           releases. It takes about 20 minutes, and goes on without the terminal.
+           releases. It takes about 20 minutes, also if you close the window.
   fix      Repair what is broken, after showing you the plan. With --dry-run it
            only shows the plan. For a work setup: --work --job NAME
            --work-root PATH
