@@ -10,7 +10,8 @@ _say_library="${${(%):-%x}:A:h:h:h}/setup/status_output.sh"
 #   _say error "NAME: TEXT"   the same as fail, on stderr
 #   _say usage NAME TEXT      NAME was called wrongly; returns 2
 #   _say head FORMAT TEXT...  the first row of a table, like printf
-#   _say table TEXT           a table whose first row has the names of the columns
+#   _say table TEXT           a table whose first row has the names of the columns; a
+#                             terminal gets no more of each row than fits
 #   _say help [TEXT]          a help screen, from TEXT or stdin
 #   _say start TEXT [FILE]    a spinner, until the next result or "_say clear"
 _say() {
@@ -28,8 +29,17 @@ _say() {
       printf "$@"
       ;;
     table)
-      _say head '%s\n' "${1%%$'\n'*}"
-      [[ "$1" != *$'\n'* ]] || print -r -- "${1#*$'\n'}"
+      local -a rows=("${(@f)1}")
+      if setup_status_is_interactive; then
+        setup_status_read_width
+        local -i row
+        for (( row = 1; row <= ${#rows}; row++ )); do
+          (( ${(m)#rows[row]} <= SETUP_STATUS_WIDTH )) ||
+            rows[row]="${(mr:SETUP_STATUS_WIDTH - 1:)rows[row]}…"
+        done
+      fi
+      _say head '%s\n' "${rows[1]}"
+      (( ${#rows} == 1 )) || print -rl -- "${(@)rows[2,-1]}"
       ;;
     *) "setup_status_$kind" "$@" ;;
   esac
