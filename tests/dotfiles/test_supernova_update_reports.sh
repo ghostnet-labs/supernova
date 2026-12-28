@@ -164,7 +164,7 @@ assert_contains "$shown" $'\n   fzf could not be updated to 0.76.0\n'
 assert_contains "$shown" $'\n   fzf 0.75.0   the plugins'
 # A person gets a line for each thing that happened.
 printf 'updated\tfzf\t0.76.0\nupdated\tbat\t0.27.0\nproblem\tgh could not be updated\nproblem\tan app did not rebuild\nopen\ttmux\n' >"$HOME/tools"
-export SETUP_STATUS_FORCE_TTY=true NO_COLOR=1
+export SETUP_STATUS_FORCE_TTY=true NO_COLOR=1 TERM=xterm
 run_update 1
 assert_contains "$output" $'✓  Already on the newest version, v1.0.0\n✓  Updated fzf 0.76.0, bat 0.27.0\n✗  gh could not be updated\n✗  an app did not rebuild\n•  Gets updated once you close it: tmux'
 unset SETUP_STATUS_FORCE_TTY NO_COLOR
