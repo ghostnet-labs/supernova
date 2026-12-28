@@ -130,7 +130,7 @@ build_app() {
   swiftc -O -parse-as-library -swift-version 5 \
     -target "$(uname -m)-apple-macos14.0" \
     -o "$bundle/Contents/MacOS/$executable" \
-    "$source_dir/CodexBalBar.swift"
+    "$source_dir/CodexBalBar.swift" "$source_dir/../lib/NetworkReturn.swift"
   codesign --force --sign - "$bundle" >/dev/null 2>&1
 }
 

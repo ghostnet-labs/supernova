@@ -12,7 +12,22 @@ import Foundation
         let snapshot = try BalanceSnapshot(account: account, rateLimits: limits, usage: nil)
         check(snapshot.meters.map(\.remainingPercent) == [77, 0] && snapshot.meters.map(\.usedPercent) == [23, 100],
               "round and clamp rolling limits, shown as the share used")
-        check(snapshot.headline?.id == "primary" && snapshot.planName == "Pro", "choose primary meter and plan")
+        check(snapshot.planName == "Pro", "read the plan")
+        // What is left of the 5-hour and the weekly limit, and the seconds until each resets.
+        func headline(_ hours: (left: Int, reset: Double), _ week: (left: Int, reset: Double), other: String = "secondary") -> String? {
+            var readings = snapshot
+            readings.meters = [("primary", hours), (other, week)].map {
+                LimitMeter(id: $0, title: $0, remainingPercent: $1.left, resetsAt: Date().addingTimeInterval($1.reset), detail: "")
+            }
+            return readings.headline?.id
+        }
+        check(headline((77, 60), (26, 60)) == "primary", "the menu bar shows the 5-hour limit while no other is low")
+        check(headline((96, 60), (0, 60)) == "secondary" && headline((77, 60), (25, 60)) == "secondary"
+              && headline((20, 60), (10, 60)) == "secondary" && headline((10, 60), (20, 60)) == "primary",
+              "the menu bar shows the limit closest to running out once one is low")
+        check(headline((77, 60), (0, -60)) == "primary" && headline((0, -60), (20, 60)) == "secondary",
+              "a limit that has reset since is no longer low")
+        check(headline((77, 60), (0, 60), other: "credits") == "primary", "used-up credits say nothing about the plan")
         let credit: [String: Any] = ["rateLimits": ["individualLimit": ["limit": "1000", "used": "250.5"]]]
         let plain = try BalanceSnapshot(account: account, rateLimits: credit, usage: nil, creditUSD: nil)
         let priced = try BalanceSnapshot(account: account, rateLimits: credit, usage: nil, creditUSD: 0.5)
@@ -111,6 +126,8 @@ import Foundation
               && (try? String(contentsOf: claudeArguments, encoding: .utf8)) == "-p\n/usage\n--no-session-persistence\n",
               "renew the login with Claude Code's local /usage command, which makes no model request")
 
+        try await checkNetworkReturn(scratch: scratch, codex: fake, login: login)
+
         let projects = scratch.appendingPathComponent("projects")
         let subagents = projects.appendingPathComponent("demo/session/subagents")
         try FileManager.default.createDirectory(at: subagents, withIntermediateDirectories: true)
@@ -190,6 +207,44 @@ import Foundation
         check(restored.codex?.fetchedAt == last.fetchedAt && restored.claude?.planName == "Max" && restored.claudeUsage?.monthTokens == saved?.monthTokens,
               "the last readings survive a restart")
         check(SavedReadings.load(from: scratch.appendingPathComponent("none.json")).codex == nil, "a first launch has no readings")
-        print("PASS: Codex Balance RPC, optional usage errors, account types, limit windows, Claude plan windows and credits, login renewal, and token logs")
+        print("PASS: Codex Balance RPC, optional usage errors, account types, limit windows, Claude plan windows and credits, login renewal, network returns, and token logs")
+    }
+
+    // What failed without a network is repeated when it comes back, also when that is while the refresh runs.
+    @MainActor static func checkNetworkReturn(scratch: URL, codex: URL, login: ClaudeAccountClient.Login) async throws {
+        signal(SIGPIPE, SIG_IGN) // As the app does, for a codex that exits early.
+        let folder = scratch.appendingPathComponent("network")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        // Without a network the first time.
+        let flaky = folder.appendingPathComponent("codex")
+        try "#!/bin/sh\n[ -e '\(folder.path)/tried' ] && exec '\(codex.path)'\ntouch '\(folder.path)/tried'\n"
+            .write(to: flaky, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: flaky.path)
+        setenv("CODEX_BIN", flaky.path, 1)
+        defer { setenv("CODEX_BIN", codex.path, 1) }
+        var tries = 0, renewals = 0
+        let model = BalanceModel(fetchClaude: {
+            tries += 1
+            try await Task.sleep(for: .milliseconds(20))
+            // The login expired overnight, and Claude Code needs the network to renew it.
+            _ = try ClaudeAccountClient.currentLogin(read: {
+                if renewals < 2 { throw ClaudeAccountClient.ExpiredLogin() }
+                return login
+            }, renew: { renewals += 1; return true })
+            return ClaudeAccount(usage: [:])
+        }, claudeLog: ClaudeUsageLog(root: folder, historyURL: folder.appendingPathComponent("tokens.json"), statsURL: folder.appendingPathComponent("stats.json")),
+           savedURL: folder.appendingPathComponent("last-readings.json"))
+        var read: Date?
+        for _ in 0..<2 {
+            model.networkIsBack()
+            for _ in 0..<500 where model.snapshot == nil || model.claudeAccount == nil { try await Task.sleep(for: .milliseconds(10)) }
+            try await Task.sleep(for: .milliseconds(50))
+            guard let snapshot = model.snapshot, read == nil || read == snapshot.fetchedAt, model.errorMessage == nil, model.claudeAccount != nil, model.claudeError == nil, tries == 2,
+                  !model.isRefreshing, !model.isRefreshingClaude else {
+                print("FAIL: repeat once what failed without a network, and nothing that worked: \(tries) Claude tries, \(model.errorMessage ?? "no Codex error")")
+                exit(1)
+            }
+            read = snapshot.fetchedAt
+        }
     }
 }
