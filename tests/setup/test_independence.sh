@@ -11,8 +11,9 @@ cd -- "$REPO_DIR"
 
 # Fixed overlay names and paths. The acme fixture under tests/fixtures/overlay
 # is the one overlay the tests use, through WORK_ROOT like any other.
-pattern='\bnova\b|\b(dev|git)/(nova|setup)\b'
-if hits="$(git grep -n -I -i -E "$pattern" -- . ':!tests/setup/test_independence.sh')"; then
+# -w because \b means nothing to git grep on macOS.
+pattern='nova|(dev|git)/(nova|setup)'
+if hits="$(git grep -n -I -i -w -E "$pattern" -- . ':!tests/setup/test_independence.sh')"; then
   fail_test "fixed overlay references:"$'\n'"$hits"
 fi
 
