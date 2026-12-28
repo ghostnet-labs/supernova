@@ -57,6 +57,7 @@ class TmuxPaneTableTests(unittest.TestCase):
         unknown = pane_record(command="codex", title="codex")
 
         self.assertEqual(PANE_CODEX_STATE(busy), "⡇")
+        self.assertEqual(PANE_CODEX_STATE(pane_record(command="codex", title="⠋ nightly")), "⠋")
         self.assertEqual(PANE_CODEX_STATE(unknown), "")
 
     def test_codex_state_is_a_column_before_the_path(self) -> None:

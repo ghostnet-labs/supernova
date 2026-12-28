@@ -27,7 +27,7 @@ import status_output as look  # noqa: E402
 COMMAND_TIMEOUT = 5
 DEFAULT_PROJECT_ROOT = Path.home() / "dev"
 PANE_SCROLL_STEP = 5
-CODEX_SPINNER_GLYPHS = "⠹⠸⠼⠴⠦⠧⠇⠏"
+CODEX_SPINNER_GLYPHS = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
 CODEX_SPINNER_TRANSLATION = str.maketrans("⠹⠸⠼⠴⠦⠧⠇⠏", "⢹⢸⣼⣴⣦⣧⡇⡏")
 
 BLUE = "\033[38;2;122;162;247m"
@@ -289,6 +289,7 @@ def pane_fzf_line(
     widths = widths or pane_table_widths([record])
     session_width, tab_width, pane_width, command_width, codex_width = widths
     session, tab, pane, command, codex = pane_table_values(record)
+    codex_width -= codex == "💤"  # It takes two columns.
     display = (
         f"{marker} {BLUE}{table_cell(session, session_width)}{RESET} "
         f"{PURPLE}{table_cell(tab, tab_width)}{RESET} "
