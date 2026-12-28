@@ -118,8 +118,9 @@ esac
         self.expire_cache()
         self.fixture.write_text(PORCELAIN.replace("main", "updated"), encoding="utf-8")
 
-        refresher = self.process(FAKE_GIT_DELAY="0.3")
-        time.sleep(0.05)
+        refresher = self.process(FAKE_GIT_DELAY="1")
+        while not self.cache_file.with_name("status.lock").exists() and refresher.poll() is None:
+            time.sleep(0.01)
         self.assertEqual(self.run_status(), EXPECTED)
         refreshed, stderr = refresher.communicate(timeout=3)
 
