@@ -102,7 +102,7 @@ fzf_setup() {
     if [[ -n "$fzf_bin" ]]; then
         if ! _setup_cached_init fzf "$fzf_bin" -- fzf --zsh; then
             # Older fzf, such as Ubuntu's apt package, has no --zsh.
-            echo "!  $fzf_bin is too old for the fzf key bindings; run ./setup.sh --fix"
+            echo "!  $fzf_bin is too old for the fzf key bindings; run supernova fix"
         # The key bindings need a terminal: without one (zsh -i -c in CI or a
         # script), restoring the zle option prints "can't change option: zle".
         elif { : >/dev/tty } 2>/dev/null; then

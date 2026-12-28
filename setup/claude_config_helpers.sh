@@ -47,11 +47,11 @@ setup_claude_list_discrepancies() {
     | . as $wanted
     | paths(scalars) as $path
     | select((try ($current | getpath($path)) catch null) != ($wanted | getpath($path)))
-    | "Claude setting mismatch: \($path | map(tostring) | join(".")); run ./setup.sh --fix"
+    | "Claude setting mismatch: \($path | map(tostring) | join(".")); run supernova fix"
   ' || return
   jq -r '
     .hooks // {} | to_entries[]
     | select(any(.value[]?.hooks[]?; (.command? // "") | contains("zj-radar notify")))
-    | "Claude still runs the removed zj-radar for hooks.\(.key); run ./setup.sh --fix"
+    | "Claude still runs the removed zj-radar for hooks.\(.key); run supernova fix"
   ' "$1"
 }

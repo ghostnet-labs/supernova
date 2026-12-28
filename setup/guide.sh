@@ -1111,16 +1111,20 @@ go_on() {
 }
 
 already_set_up() {
-  local version problem when
+  local version problem warnings when
   load_current
   version="$(git -C "$destination" describe --tags --always)"
   ui_screen "This $noun is already set up" "$version, $(is_work && printf 'Work' || printf Personal)"
   ui_add "Checking that everything works…"
   ui_show
-  problem="$(add_homebrew_to_path; "$destination/setup.sh" --check 2>/dev/null | sed -n 's/^\[SUMMARY\] \([0-9]*\) failure(s).*/\1/p')"
+  read -r problem warnings <<<"$(add_homebrew_to_path; "$destination/setup.sh" --check 2>/dev/null |
+    sed -n 's/^\[SUMMARY\] \([0-9]*\) failure(s), \([0-9]*\) warning(s).*/\1 \2/p')" || true
   ui_screen "This $noun is already set up" "$version, $(is_work && printf 'Work' || printf Personal)"
   IFS=$'\t' read -r _ _ _ when _ <"$destination/.local/update/last" 2>/dev/null || when=""
-  if [[ "$problem" == 0 ]]; then
+  if [[ "$problem" == 0 && "$warnings" != 0 ]]; then
+    ui_add "${UI_GOLD}!$UI_END  The checks have $warnings warning$( ((warnings == 1)) || printf s). To see all of it: supernova check" ""
+    problem=done
+  elif [[ "$problem" == 0 ]]; then
     ui_add "${UI_GREEN}✓$UI_END  Everything works.${when:+ Last updated $(days_ago "$when").}" ""
     problem=done
   else

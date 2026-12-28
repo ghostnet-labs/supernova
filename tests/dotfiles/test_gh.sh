@@ -162,6 +162,6 @@ ln -s "$(command -v bash)" "$(command -v dirname)" "$tmp/tools"
 status=0
 output="$(PATH="$root/dotfiles/.bin:$tmp/tools" GH_SEARCH_PATH='' gh --version 2>&1)" || status=$?
 assert_equals "$status" 127
-assert_contains "$output" './setup.sh --fix'
+assert_contains "$output" 'supernova fix'
 
 printf 'PASS: gh account for each repository\n'

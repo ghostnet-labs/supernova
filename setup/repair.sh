@@ -268,7 +268,7 @@ refresh_sudo() {
   "${sudo_command[@]}" -v && return 0
   LAST_SPINNER_FAILURE_OUTPUT="sudo authentication failed"
   [[ "${SETUP_REPAIR_UNATTENDED:-false}" != true ]] ||
-    LAST_SPINNER_FAILURE_OUTPUT="sudo needs your password; run ./setup.sh --fix in a terminal"
+    LAST_SPINNER_FAILURE_OUTPUT="sudo needs your password; run supernova fix in a terminal"
   return 1
 }
 
@@ -584,7 +584,7 @@ configure_zsh_shell() {
     if [[ "$DRY_RUN" == true ]]; then
       dry "Change default shell to $target_zsh"
     elif [[ "$PLATFORM" == macos && "${SETUP_REPAIR_UNATTENDED:-false}" == true ]]; then
-      fail "Changing the login shell needs your password; run ./setup.sh --fix in a terminal"
+      fail "Changing the login shell needs your password; run supernova fix in a terminal"
     elif [[ "$PLATFORM" == macos ]]; then
       setup_status_action "Change default shell to $target_zsh"
       printf '   macOS may ask for your login password; typed characters will not be displayed.\n'

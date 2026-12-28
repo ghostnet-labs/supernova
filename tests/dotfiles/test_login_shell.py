@@ -145,7 +145,7 @@ class LoginShellTests(unittest.TestCase):
         stub.chmod(0o755)
         (self.root / "old fzf/.cache/fzf-init.zsh").unlink(missing_ok=True)
         output = self.login("old fzf", 'print -r -- "STATUS:$?"; [[ -e ~/.cache/fzf-init.zsh ]]; print -r -- CACHE:${+commands[fzf]}:$?')
-        self.assertIn(f"{stub} is too old for the fzf key bindings; run ./setup.sh --fix", output)
+        self.assertIn(f"{stub} is too old for the fzf key bindings; run supernova fix", output)
         self.assertNotIn("unknown option", output)
         self.assertIn("STATUS:0\n", output)
         self.assertIn("CACHE:1:1\n", output)  # fzf found, no cache file

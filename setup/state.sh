@@ -298,7 +298,7 @@ check_codex_config() {
     return
   fi
   if [[ ! -e "$destination" && ! -L "$destination" ]]; then
-    setup_state_fail "Codex config is missing: $destination; run ./setup.sh --fix"
+    setup_state_fail "Codex config is missing: $destination; run supernova fix"
     return
   fi
   if [[ -L "$destination" ]]; then
@@ -339,7 +339,7 @@ check_codex_config() {
     if ! discrepancies="$(setup_codex_list_discrepancies "$destination" "$expected")"; then
       setup_state_fail "$SETUP_CODEX_CONFIG_ERROR"
     elif [[ -z "$discrepancies" ]]; then
-      setup_state_fail "Codex config differs from the managed settings; run ./setup.sh --fix"
+      setup_state_fail "Codex config differs from the managed settings; run supernova fix"
     else
       while IFS= read -r discrepancy; do
         [[ -n "$discrepancy" ]] && setup_state_fail "$discrepancy"
@@ -370,7 +370,7 @@ check_claude_settings() {
 
   setup_state_check "Claude managed settings"
   if [[ ! -e "$destination" ]]; then
-    setup_state_fail "Claude settings are missing: $destination; run ./setup.sh --fix"
+    setup_state_fail "Claude settings are missing: $destination; run supernova fix"
     return
   fi
   if ! setup_claude_valid_json "$destination"; then
@@ -542,7 +542,7 @@ check_work_environment() {
 
   setup_state_check "work overlay checkout"
   if [[ -z "$CONFIG_WORK_ROOT" ]]; then
-    setup_state_fail "WORK_ENV=true requires WORK_ROOT (the work overlay checkout) in $LOCAL_ENV_FILE; run ./setup.sh --fix --work-root PATH"
+    setup_state_fail "WORK_ENV=true requires WORK_ROOT (the work overlay checkout) in $LOCAL_ENV_FILE; run supernova setup to choose it"
     return
   fi
   if [[ ! -d "$CONFIG_WORK_ROOT" ]]; then
@@ -601,7 +601,7 @@ check_install_metadata() {
 
   setup_state_check "setup install metadata"
   if [[ -z "$CONFIG_SETUP_OS" || -z "$CONFIG_SETUP_PLATFORM" || -z "$CONFIG_INSTALL_METHOD" ]]; then
-    setup_state_warn "setup install metadata is missing; run ./setup.sh --fix to record it"
+    setup_state_warn "setup install metadata is missing; run supernova fix to record it"
     return
   fi
 
