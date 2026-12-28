@@ -39,6 +39,9 @@ struct SetupFinding: Identifiable, Hashable {
         [("(?<!\\d)0 [a-z -]+\\(s\\)(, )?", ""), (", $", ""), ("(?<!\\d)1 ([a-z -]+)\\(s\\)", "1 $1"), ("\\(s\\)", "s")]
             .reduce(message) { $0.replacingOccurrences(of: $1.0, with: $1.1, options: .regularExpression) }
     }
+    /// What the row is about: "Dependencies" of "Dependencies — 1 failure(s), 0 warning(s)",
+    /// which is the whole message once nothing is wrong.
+    var subject: String { section + "|" + message.components(separatedBy: " — ")[0] }
     var problemIDs: Set<String> {
         guard severity == .fail || severity == .warning else { return [] }
         let issues = Array(details.prefix { $0 != "Manual follow-up:" })
@@ -94,6 +97,14 @@ struct SetupSnapshot {
         let problems = Set(findings.flatMap { $0.problemIDs })
         return (problems.subtracting(previous), previous.subtracting(problems))
     }
+
+    /// The subjects that had a problem in the previous report and have none now.
+    func recovered(from previous: SetupSnapshot?) -> Set<String> {
+        func troubled(_ findings: [SetupFinding]) -> Set<String> {
+            Set(findings.filter { !$0.problemIDs.isEmpty }.map(\.subject))
+        }
+        return troubled(previous?.findings ?? []).subtracting(troubled(findings))
+    }
 }
 
 struct SetupCommandError: LocalizedError {
@@ -118,10 +129,16 @@ enum SetupRunner {
     static func run(_ arguments: [String]) async throws -> String {
         let setup = try setupURL()
         let process = Process()
+        let checkout = setup.deletingLastPathComponent()
         process.executableURL = setup
         process.arguments = arguments
-        process.currentDirectoryURL = setup.deletingLastPathComponent()
+        process.currentDirectoryURL = checkout
         var environment = ProcessInfo.processInfo.environment
+        // Finder and Spotlight open the app with only the system's PATH, which has none
+        // of the tools that setup looks for.
+        environment["PATH"] = ["\(checkout.path)/dotfiles/.bin", "\(NSHomeDirectory())/.local/bin",
+                               "/opt/homebrew/bin", "/opt/homebrew/sbin", "/usr/local/bin", "/usr/local/sbin",
+                               environment["PATH"] ?? "/usr/bin:/bin:/usr/sbin:/sbin"].joined(separator: ":")
         environment["NO_COLOR"] = "1"
         environment["TERM"] = "dumb"
         process.environment = environment
@@ -159,11 +176,15 @@ final class DoctorModel: ObservableObject {
     @Published private(set) var repairPreview = ""
     @Published private(set) var newProblems: Set<String> = []
     @Published private(set) var fixedProblems: Set<String> = []
+    @Published private(set) var recovered: Set<String> = []
     @Published private(set) var errorMessage: String?
+    @Published private(set) var previewError: String?
     @Published private(set) var running = false
     @Published var filter: FindingSeverity?
+    /// Whether a fix was started that may still have to repair something.
+    var fixStarted = false
 
-    private let defaults = UserDefaults.standard
+    private let defaults: UserDefaults
     private let baselineKey = "SetupDoctorPreviousProblems"
     private let reportKey = "SetupDoctorLastReport"
 
@@ -173,7 +194,8 @@ final class DoctorModel: ObservableObject {
         return snapshot.findings.filter { $0.severity == filter }
     }
 
-    init() {
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
         snapshot = SetupSnapshot(saved: defaults.dictionary(forKey: reportKey))
         check()
     }
@@ -192,6 +214,7 @@ final class DoctorModel: ObservableObject {
                 let previous = defaults.integer(forKey: "SetupDoctorBaselineVersion") == 2
                     ? Set(defaults.stringArray(forKey: baselineKey) ?? []) : currentProblems
                 let delta = next.changes(from: previous)
+                recovered = next.recovered(from: snapshot)
                 snapshot = next
                 defaults.set(next.saved, forKey: reportKey)
                 newProblems = delta.newProblems
@@ -199,6 +222,7 @@ final class DoctorModel: ObservableObject {
                 defaults.set(Array(currentProblems), forKey: baselineKey)
                 defaults.set(2, forKey: "SetupDoctorBaselineVersion")
                 errorMessage = nil
+                if currentProblems.isEmpty { fixStarted = false }
             } catch {
                 errorMessage = error.localizedDescription
             }
@@ -206,17 +230,21 @@ final class DoctorModel: ObservableObject {
         }
     }
 
+    /// The fix runs in a terminal, so its result is there when the person comes back from it.
+    func becameActive() {
+        if fixStarted { check() }
+    }
+
     func previewRepair() {
         guard !running else { return }
         repairPreview = ""
-        errorMessage = nil
+        previewError = nil
         running = true
         Task {
             do {
                 repairPreview = try await SetupRunner.run(["--fix", "--dry-run"])
-                errorMessage = nil
             } catch {
-                errorMessage = error.localizedDescription
+                previewError = error.localizedDescription
             }
             running = false
         }
@@ -284,6 +312,11 @@ struct SetupDoctorView: View {
     @StateObject private var model = DoctorModel()
     @ViewState private var showingPreview = false
 
+    private func fix() {
+        SetupRunner.openFixInGhostty()
+        model.fixStarted = true
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             HStack {
@@ -299,7 +332,7 @@ struct SetupDoctorView: View {
                     showingPreview = true
                 }
                 .disabled(model.running)
-                Button("Fix in Ghostty") { SetupRunner.openFixInGhostty() }
+                Button("Fix in Ghostty") { fix() }
                     .buttonStyle(.borderedProminent)
             }
             .padding(20)
@@ -327,7 +360,7 @@ struct SetupDoctorView: View {
                 List(model.visibleFindings) { finding in
                     FindingRow(finding: finding,
                                isNew: !model.newProblems.isDisjoint(with: finding.problemIDs),
-                               isFixed: finding.severity == .pass && model.fixedProblems.contains(finding.id))
+                               isFixed: model.recovered.contains(finding.subject))
                 }
             } else if let error = model.errorMessage {
                 ContentUnavailableView("Health check failed", systemImage: "stethoscope", description: Text(error))
@@ -352,22 +385,27 @@ struct SetupDoctorView: View {
             .padding(12)
         }
         .frame(minWidth: 860, minHeight: 620)
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            model.becameActive()
+        }
         .sheet(isPresented: $showingPreview) {
             VStack(alignment: .leading, spacing: 12) {
                 Text("Repair Preview").font(.title2.bold())
                 Text("Read-only output from supernova fix --dry-run").foregroundStyle(.secondary)
-                if let error = model.errorMessage {
+                if let error = model.previewError {
                     Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red)
-                }
-                ScrollView {
-                    Text(model.repairPreview.isEmpty ? "Building repair plan…" : model.repairPreview)
-                        .font(.system(.body, design: .monospaced))
-                        .textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                } else {
+                    ScrollView {
+                        Text(model.repairPreview.isEmpty ? "Building repair plan…" : model.repairPreview)
+                            .font(.system(.body, design: .monospaced))
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
                 }
                 HStack {
                     Spacer()
-                    Button("Run Fix in Ghostty") { SetupRunner.openFixInGhostty() }
+                    Button("Run Fix in Ghostty") { fix() }
                     Button("Close") { showingPreview = false }.keyboardShortcut(.cancelAction)
                 }
             }
