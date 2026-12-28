@@ -205,7 +205,7 @@ done
 
 logs="$(mktemp -d "${TMPDIR:-/tmp}/reinstall-apps.XXXXXX")"
 trap 'rm -rf -- "$logs"' EXIT
-setup_status_action "Rebuilding ${#names[@]} app(s) in parallel"
+setup_status_action "Rebuilding ${#names[@]} app(s)"
 started=$SECONDS
 pids=()
 skipped=0
@@ -241,8 +241,9 @@ if ((${#failed[@]})); then
     cat -- "$logs/$name"
   done
   printf '\n'
-  setup_status_fail "${#failed[@]} of ${#names[@]} apps failed: ${failed[*]}"
+  setup_status_fail "${#failed[@]} of ${#names[@]} app(s) failed: ${failed[*]}"
   exit 1
 fi
+((skipped < ${#names[@]})) || exit 0
 printf '\n'
-setup_status_pass "Reinstalled $((${#names[@]} - skipped)) app(s) in $((SECONDS - started))s"
+setup_status_pass "Rebuilt $((${#names[@]} - skipped)) app(s) in $((SECONDS - started))s"
