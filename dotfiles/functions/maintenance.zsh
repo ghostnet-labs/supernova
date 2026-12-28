@@ -58,18 +58,41 @@ _newdev_brew() {
   fi
 }
 
-_newdev_homebrew() {
-  _say section "Homebrew"
-  _newdev_brew "brew update" brew update
-  # Keep formula and cask upgrades separate. A bare `brew upgrade` may also
-  # select auto-updating casks, which would repeat the explicit cask pass.
-  # --no-ask keeps both calls safe to capture behind the status spinner.
-  _newdev_brew "brew upgrade" brew upgrade --formula --no-ask
-  _newdev_brew "brew upgrade --cask" brew upgrade --cask --no-ask
-  _newdev_brew "brew cleanup" brew cleanup
+# Set formulas and casks, of _newdev_homebrew, to what has a newer version. Leave out
+# what is pinned, and what supernova updates to the versions it was tested with.
+_newdev_outdated() {
+  local outdated
+  local -a managed
+  outdated="$(brew outdated --json=v2)" || return
+  managed=(${(f)"$(bash -c '
+    source "$1"
+    family="$(setup_os_family "$(setup_detect_platform)")"
+    names=("${SETUP_MACOS_APPS[@]}" "${SETUP_CLAUDE_APPS[@]}")
+    for row in "${SETUP_DEPENDENCIES[@]}"; do
+      case "$row" in *"|all|brew|"* | *"|$family|brew|"*) row="${row#*|brew|}" names+=("${row%%|*}") ;; esac
+    done
+    for name in "${names[@]}"; do setup_is_skipped "$name" || printf "%s\n" "$name"; done
+  ' _ "${functions_source[_newdev_outdated]:A:h:h:h}/setup/dependencies.sh")"})
+  # Homebrew lists python by its full name, such as python@3.15.
+  managed+=(${${managed/#/$HOMEBREW_PREFIX/opt/}:A:h:t})
+  formulas=(${(f)"$(jq -r '.formulae[] | select(.pinned | not).name' <<<"$outdated")"})
+  casks=(${(f)"$(jq -r '.casks[] | select(.pinned | not).name' <<<"$outdated")"})
+  formulas=(${formulas:|managed}) casks=(${casks:|managed})
 }
 
-# toolbox: maintenance | Update Homebrew packages and clean up old versions.
+_newdev_homebrew() {
+  local -a formulas casks
+  _say section "Homebrew"
+  _newdev_brew "brew update" brew update
+  _newdev_brew "brew outdated" _newdev_outdated
+  # --no-ask keeps both calls safe to capture behind the status spinner.
+  (( ! ${#formulas} )) || _newdev_brew "brew upgrade" brew upgrade --formula --no-ask $formulas
+  (( ! ${#casks} )) || _newdev_brew "brew upgrade --cask" brew upgrade --cask --no-ask $casks
+  _newdev_brew "brew cleanup" brew cleanup
+  _say info "supernova's own tools and apps — left to supernova update"
+}
+
+# toolbox: maintenance | Update your own Homebrew packages and clean up old versions.
 # toolbox-example: homebrew_update
 homebrew_update() {
   _newdev_run _newdev_homebrew
@@ -183,11 +206,14 @@ Usage:
   newdev [--verbose]
 
 Description:
-  Update Homebrew and fast-forward clean, upstream-tracked repositories
-  beneath $HOME/dev. Repositories with tracked local changes or unsafe branch
-  state are skipped with a reason. Failures receive a concise end-of-run
-  summary. Toolbox reads Atuin history directly; no collection or review step
-  is needed.
+  Update your own Homebrew packages and fast-forward clean, upstream-tracked
+  repositories beneath $HOME/dev. Repositories with tracked local changes or
+  unsafe branch state are skipped with a reason. Failures receive a concise
+  end-of-run summary.
+
+  supernova updates its own tools and apps, the ones in setup/dependencies.sh,
+  to versions that were tested together. Homebrew updates one of them here only
+  when another package needs that. To update them now, run supernova update.
 
 Options:
   -v, --verbose  Include full captured output for attention items.
@@ -202,7 +228,7 @@ Environment:
 EOF
 }
 
-# toolbox: maintenance git | Update Homebrew and safe Git repositories.
+# toolbox: maintenance git | Update your own Homebrew packages and safe Git repositories.
 # toolbox-args: [--verbose]
 # toolbox-example: newdev
 # toolbox-example: newdev --verbose
