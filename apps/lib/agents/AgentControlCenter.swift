@@ -96,7 +96,10 @@ struct ControlCenterView: View {
                 }
                 Spacer()
                 if store.isLoadingSessions { ProgressView().controlSize(.small) }
-                else { Button { store.refresh() } label: { Image(systemName: "arrow.clockwise") }.buttonStyle(.borderless) }
+                else {
+                    Button { store.refresh() } label: { Image(systemName: "arrow.clockwise") }
+                        .buttonStyle(.borderless).help("Refresh").accessibilityLabel("Refresh")
+                }
             }.padding(14)
             Divider()
             ScrollView {
@@ -137,7 +140,7 @@ struct ControlCenterView: View {
 }
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuItemValidation {
     private let store: SessionStore
     private let title: String
     private let rootView: () -> AnyView
@@ -150,6 +153,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// Told whether any part of the open browser window can be seen: not while it's minimized, hidden, or covered.
     var onScreen: ((Bool) -> Void)?
     var browserFrameAutosaveName: NSWindow.FrameAutosaveName?
+    /// Whether the browser window is on a conversation, which the menu items about one need.
+    var showsConversation: () -> Bool = { true }
 
     init(store: SessionStore, title: String = "Agent Control Center", rootView: (() -> AnyView)? = nil,
          visibility: ((Bool) -> Void)? = nil, windowSize: NSSize = NSSize(width: 1180, height: 780),
@@ -186,10 +191,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         statusItem.button?.target = self
         statusItem.button?.action = #selector(togglePopover)
-        observation = store.$sessions.sink { [weak self] sessions in
-            let attention = sessions.contains { $0.isLive && $0.lifecycle.isAttention }
-            self?.statusItem.button?.image = NSImage(systemSymbolName: attention ? "exclamationmark.bubble.fill" : "cpu", accessibilityDescription: self?.title)
-            self?.statusItem.button?.toolTip = "\(self?.title ?? "") — " + (attention ? "action required" : "\(sessions.filter(\.isLive).count) live")
+        observation = store.$sessions.map { sessions in
+            let live = sessions.filter(\.isLive)
+            return (live.contains { $0.lifecycle.isAttention }, live.count)
+        }.removeDuplicates(by: ==).sink { [weak self, title] attention, live in
+            let state = "\(title) — " + (attention ? "action required" : "\(live) live")
+            self?.statusItem.button?.image = NSImage(systemSymbolName: attention ? "exclamationmark.bubble.fill" : "cpu", accessibilityDescription: state)
+            self?.statusItem.button?.toolTip = state
         }
         if CommandLine.arguments.contains("--open") { showBrowser() }
     }
@@ -349,6 +357,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         item(window, "Minimize", #selector(NSWindow.performMiniaturize(_:)), "m")
         NSApp.windowsMenu = window
         NSApp.mainMenu = menu
+    }
+    /// The items about one conversation are enabled only while it's open and they can do something to it.
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        guard item.action == #selector(sessionAction(_:)), [2, 5, 6, 7, 8, 10].contains(item.tag) else { return true }
+        guard showsConversation(), let session = store.selected else { return false }
+        switch item.tag {
+        case 5: return !session.isRemote || !session.isLive && !session.stale
+        case 6: return session.isLive
+        case 8: return session.canArchive
+        default: return true
+        }
     }
     @objc private func sessionAction(_ item: NSMenuItem) {
         showBrowser()

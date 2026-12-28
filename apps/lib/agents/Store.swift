@@ -475,8 +475,13 @@ final class SessionStore: ObservableObject {
     }
 
     func jump(_ session: CodexSession) {
+        // The menu bar panel can't show an error, so one opens the window that does.
+        func failed(_ error: Error) {
+            onOpenWindow?()
+            errorMessage = "Could not show “\(session.title.oneLine(limit: 80))”: \(error.localizedDescription)"
+        }
         if session.isRemote {
-            do { try openSSH(session) } catch { errorMessage = error.localizedDescription }
+            do { try openSSH(session) } catch { failed(error) }
             return
         }
         let root = sessions.first { $0.id == session.rootID }
@@ -485,14 +490,11 @@ final class SessionStore: ObservableObject {
             return
         }
         NotificationCenter.default.post(name: .agentJumpStarted, object: nil)
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+        DispatchQueue.global(qos: .userInitiated).async {
             do {
-                let command = try session.source.commandURL()
-                guard Shell.run(command.path, ["--jump", session.nativeID], timeout: 15) != nil else {
-                    throw ProviderError("Could not jump to \(session.title)")
-                }
+                _ = try Shell.run(session.source.commandURL().path, ["--jump", session.nativeID], timeout: 15)
             } catch {
-                DispatchQueue.main.async { self?.errorMessage = error.localizedDescription }
+                DispatchQueue.main.async { failed(error) }
             }
         }
     }
