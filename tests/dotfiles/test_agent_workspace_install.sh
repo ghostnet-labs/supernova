@@ -9,6 +9,10 @@ if [[ "$(uname -s)" != Darwin ]] || ! command -v swiftc >/dev/null 2>&1; then
   printf 'SKIP: the Agent Workspace installer requires macOS and Swift\n'
   exit 0
 fi
+# codesign finds its keychains through the real home folder, not the one setup.sh --test
+# gives each test. Everything else here runs with $scratch/home.
+unset HOME
+export HOME=~
 scratch="$(mktemp -d "${TMPDIR:-/tmp}/agent-workspace-install-tests.XXXXXX")"
 trap 'rm -rf -- "$scratch"' EXIT
 export CLANG_MODULE_CACHE_PATH="${CLANG_MODULE_CACHE_PATH:-$scratch/module-cache}"
