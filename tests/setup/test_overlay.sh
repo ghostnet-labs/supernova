@@ -78,9 +78,9 @@ assert_contains "$login_output" 'zprofile=1'
 # tmux can live outside the minimal PATH, such as /opt/homebrew/bin on Apple
 # Silicon, so keep its directory first.
 tmux_option() { # tmux_option WORK_DIR_VALUE OPTION
-  local socket="overlay-test-$$-$RANDOM"
+  # The socket goes in the test's own folder. Its path has to be shorter than 104 characters.
   env -i HOME="$SANDBOX_HOME" PATH="${tmux_bin%/*}:/usr/local/bin:/usr/bin:/bin" TERM=xterm WORK_DIR="$1" \
-    SETUP_DIR="${3:-}" "$tmux_bin" -L "$socket" -f "$SANDBOX_HOME/.tmux.conf" new-session -d \; show -gqv "$2" \; kill-server 2>&1 || true
+    SETUP_DIR="${3:-}" TMUX_TMPDIR="$TMP_ROOT" "$tmux_bin" -L t -f "$SANDBOX_HOME/.tmux.conf" new-session -d \; show -gqv "$2" \; kill-server 2>&1 || true
 }
 if tmux_bin="$(command -v tmux)"; then
   assert_equals "$(tmux_option "$WORK_DIR" @acme_overlay)" 'yes'
