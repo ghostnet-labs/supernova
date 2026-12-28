@@ -377,7 +377,7 @@ func checkBackgroundPulls(root: String) async throws {
     precondition(model.pulls.map { $0.event.pullNumber } == [2] && EventPages.count == 1, "A closed panel must not refresh PRs with each cycle")
     model.panelIsOpen = true
     try await settled(model)
-    precondition(model.errorMessage != nil && model.pullsError == nil)
+    precondition(model.feedError != nil && model.pullsError == nil)
     precondition(model.pulls.map { $0.event.pullNumber } == [3] && EventPages.count == 2,
                  "A failed activity feed must not prevent the PR refresh")
     model.panelIsOpen = false
@@ -389,7 +389,7 @@ func checkBackgroundPulls(root: String) async throws {
     stub(number: 4)
     model.panelIsOpen = true
     try await settled(model)
-    precondition(model.errorMessage == nil && model.pulls.map { $0.event.pullNumber } == [4] && EventPages.count == 2,
+    precondition(model.feedError == nil && model.pulls.map { $0.event.pullNumber } == [4] && EventPages.count == 2,
                  "Opening the panel must refresh what is over a minute old")
     model.panelIsOpen = false
     now = now.addingTimeInterval(3_600)
@@ -417,7 +417,7 @@ func checkBackgroundPulls(root: String) async throws {
     now = now.addingTimeInterval(900)
     listing.refresh()
     try await settled(listing)
-    precondition(lists.count == 2 && listing.pullsError?.contains("HTTP 502") == true, "A failed refresh must keep the list and say why")
+    precondition(lists.count == 2 && listing.pullsError?.localizedDescription.contains("HTTP 502") == true, "A failed refresh must keep the list and say why")
     server.isDown = false
     now = now.addingTimeInterval(900)
     listing.refresh()
@@ -491,6 +491,8 @@ func checkFeeds() async throws {
     let result = try await client.fetch(repos: repos)
     precondition(result.events.map(\.id) == (26...75).reversed().map(String.init), "Sort and cap the combined feed at 50")
     precondition(Array(result.failures.keys) == ["acme/missing"])
+    let offline = RepositoryFailures(messages: ["acme/c": "Offline", "acme/a": "Offline", "acme/b": "Not found"])
+    precondition(offline.localizedDescription == "Offline · 2 repositories\nacme/b: Not found", "A problem that several repositories have is one line")
     precondition(EventPages.count == 5, "One request per unique repository")
     // Filter before the 50-row cap: a quiet repo must retain its full page.
     let available = ["acme/rocket", "acme/website"]
