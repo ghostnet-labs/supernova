@@ -191,15 +191,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         statusItem.button?.target = self
         statusItem.button?.action = #selector(togglePopover)
-        observation = store.$sessions.map { sessions in
-            let live = sessions.filter(\.isLive)
-            return (live.contains { $0.lifecycle.isAttention }, live.count)
-        }.removeDuplicates(by: ==).sink { [weak self, title] attention, live in
-            let state = "\(title) — " + (attention ? "action required" : "\(live) live")
-            self?.statusItem.button?.image = NSImage(systemSymbolName: attention ? "exclamationmark.bubble.fill" : "cpu", accessibilityDescription: state)
-            self?.statusItem.button?.toolTip = state
-        }
+        observation = store.$sessions.combineLatest(store.$providerHealth, store.$providerErrors, store.$remoteHealth)
+            // The store tells of a change before it has made it.
+            .receive(on: DispatchQueue.main)
+            .map { [store] sessions, _, _, _ in
+                let live = sessions.filter(\.isLive)
+                return (live.contains { $0.lifecycle.isAttention }, live.count, store.providerSummary)
+            }.removeDuplicates(by: ==).sink { [weak self, title] attention, live, problem in
+                let state = Self.menuBarText(title, attention: attention, live: live, problem: problem)
+                self?.statusItem.button?.image = NSImage(systemSymbolName: attention ? "exclamationmark.bubble.fill" : "cpu", accessibilityDescription: state)
+                self?.statusItem.button?.toolTip = state
+            }
         if CommandLine.arguments.contains("--open") { showBrowser() }
+    }
+
+    /// "0 live" would be wrong while the agents can't be read, or not yet.
+    static func menuBarText(_ title: String, attention: Bool, live: Int, problem: String?) -> String {
+        var lines = [attention ? "action required" : live > 0 || problem == nil ? "\(live) live" : nil, problem].compactMap { $0 }
+        lines[0] = "\(title) — \(lines[0])"
+        return lines.joined(separator: "\n")
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }

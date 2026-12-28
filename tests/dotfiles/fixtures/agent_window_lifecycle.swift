@@ -55,6 +55,11 @@ private struct Counted: View {
             check(delegate.dockPolicy == .accessory, "login starts quietly in the menu bar")
             check(!app.windows.contains { $0.title == title && $0.isVisible }, "login does not open a browser")
         }
+        check(AppDelegate.menuBarText("Agents", attention: false, live: 0, problem: nil) == "Agents — 0 live", "nothing runs")
+        check(AppDelegate.menuBarText("Agents", attention: false, live: 0, problem: "Codex is stale") == "Agents — Codex is stale",
+              "agents that can't be read aren't none")
+        check(AppDelegate.menuBarText("Agents", attention: true, live: 2, problem: "Codex is stale") == "Agents — action required\nCodex is stale",
+              "a problem doesn't hide a waiting agent")
         delegate.showBrowser(); settle()
         let window = app.windows.first { $0.title == title }!
         check(window.isVisible && delegate.dockPolicy == .regular, "opening joins the Dock and app switcher")

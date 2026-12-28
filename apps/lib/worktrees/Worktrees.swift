@@ -1981,7 +1981,7 @@ struct WorktreeManagerView: View {
                     if let overview {
                         WorktreeRow(record: overview, busy: model.busy.contains(overview.path), compact: false)
                     } else {
-                    Text("\(model.records.count) worktrees · \(model.safeCount) safely removable · \(model.protectedCount) protected · \(model.branchCount) branches without a worktree"
+                    Text("\(model.records.count) worktree\(model.records.count == 1 ? "" : "s") · \(model.safeCount) safely removable · \(model.protectedCount) protected · \(model.branchCount) branch\(model.branchCount == 1 ? "" : "es") without a worktree"
                          + (model.openPullCount > 0 ? " · \(model.openPullCount) open pull request\(model.openPullCount == 1 ? "" : "s")" : ""))
                         .foregroundStyle(.secondary)
                     }
