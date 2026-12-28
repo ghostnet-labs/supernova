@@ -50,7 +50,7 @@ esac
         # The spinner would hide the question.
         read_until("brew update · enter your password".encode())
         os.write(terminal, b"secret\n")
-        read_until("brew upgrade · ==> Downloading".encode())
+        read_until("brew upgrade · Downloading".encode())
         os.write(terminal, b"\x03")
         read_until(b"READY> ")
         stopped = len(output)

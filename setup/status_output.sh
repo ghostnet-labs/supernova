@@ -61,7 +61,7 @@ setup_status_read_width() {
 # first character can be cut in half.
 setup_status_latest_line() {
   tail -c 400 "$1" 2>/dev/null | LC_ALL=C tr '\r' '\n' |
-    LC_ALL=C sed -e $'s/\033\\[[0-9;?]*[A-Za-z]//g' -e '/^[[:space:]]*$/d' | tail -n 1
+    LC_ALL=C sed -e $'s/\033\\[[0-9;?]*[A-Za-z]//g' -e 's/^==> //' -e '/^[[:space:]]*$/d' | tail -n 1
 }
 
 # One transient line naming the current step; the next status line replaces it.

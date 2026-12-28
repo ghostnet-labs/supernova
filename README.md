@@ -203,7 +203,8 @@ exactly those:
   terminal to type it.
 - Codex and Claude settings you changed on a machine stay, unless the release
   changes `dotfiles/codex/config.toml` or `dotfiles/.claude/settings.managed.json`.
-- A failed update shows a macOS notification.
+- A failed update shows a macOS notification. Three days without a connection to
+  GitHub count as one.
 - After `--undo`, the machine stays on that release until there is a newer one than
   the one you left. `--now` in a terminal takes the one you left after all.
 - To see every machine in one place, create a private GitHub repository named

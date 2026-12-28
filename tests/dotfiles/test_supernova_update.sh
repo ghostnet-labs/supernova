@@ -53,6 +53,11 @@ echo "neovim is missing" >"$HOME/failures"
 output="$(/bin/bash "$supernova")"
 assert_contains "$output" '1 of the checks found something to repair. To repair it: supernova fix'
 rm "$HOME/failures"
+echo "~/.zshrc link is missing" >"$HOME/warnings"
+output="$(/bin/bash "$supernova")"
+assert_contains "$output" $'!  The checks have 1 warning(s). To see all of it: supernova check
+   ~/.zshrc link is missing'
+rm "$HOME/warnings"
 
 # --undo goes back one release. The scheduled run stays there until a newer one.
 status=0
@@ -130,5 +135,16 @@ rm "$HOME/die-in-fix"
 run_update 0
 assert_contains "$output" 'Updated to supernova v0.14.0'
 assert_contains "$(cat "$CALLS")" 'setup --fix --unattended at v0.14.0'
+
+# An undo that was cut off is finished, not undone.
+touch "$HOME/die-in-fix"
+{ /bin/bash "$updater" --undo </dev/null || true; } >/dev/null 2>&1
+assert_equals "$(version "$machine")" v0.13.0
+rm "$HOME/die-in-fix"
+run_update 0
+assert_contains "$output" 'Went back from v0.14.0 to v0.13.0'
+assert_contains "$(cat "$CALLS")" 'setup --fix --unattended at v0.13.0'
+run_update 0
+assert_contains "$output" 'Nothing newer than v0.14.0, which was undone here'
 
 printf 'PASS: Update from releases\n'

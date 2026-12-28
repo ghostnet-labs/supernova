@@ -36,6 +36,15 @@ mv "$origin" "$origin.away"
 run_update 1
 assert_contains "$output" 'supernova could not be fetched'
 mv "$origin.away" "$origin"
+# Without a connection the next run tries again, which is a failure after three days.
+git -C "$machine" config remote.origin.url https://localhost:1/me/supernova.git
+run_update 0
+assert_contains "$output" 'Not updated. No connection to GitHub'
+assert_not_contains "$(cat "$CALLS")" 'osascript'
+echo $(($(date +%s) - 4 * 86400)) >"$machine/.local/update/offline-since"
+run_update 1
+assert_contains "$output" 'No connection to GitHub for 4 days'
+git -C "$machine" config remote.origin.url "$origin"
 
 # An app that doesn't build is reported, and the update stays.
 if [[ "$macos" == true ]]; then
@@ -57,8 +66,15 @@ run_update 0
 assert_contains "$output" 'Waiting for your work: supernova is on topic, not main'
 git -C "$machine" checkout -q main
 
-# A work overlay with no releases follows its main, and holds up only itself.
+# A work machine that has no work tools yet has an empty folder for them.
+[[ ! -e "$machine/.local/update/offline-since" ]] || fail_test 'the days without a connection go on'
 add_overlay
+mkdir "$tmp/dev/none"
+printf '%s\n' 'WORK_ENV=true' 'JOB=acme' "WORK_ROOT=$tmp/dev/none" >"$tmp/none.zsh"
+SETUP_LOCAL_ENV_FILE="$tmp/none.zsh" run_update 0
+assert_contains "$output" 'Nothing newer'
+
+# A work overlay with no releases follows its main, and holds up only itself.
 echo tool >"$tmp/origin/overlay/tool"
 release "$tmp/origin/overlay" -
 run_update 0

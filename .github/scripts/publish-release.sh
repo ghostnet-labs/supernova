@@ -163,7 +163,7 @@ publish() {
   mkdir -p "$state_dir"
   previous="$(cat "$state_dir/last-release" 2>/dev/null)" || true
   setup_status_section "publish-release $(date '+%Y-%m-%d %H:%M')"
-  fetch || { report failed "" "Not published: GitHub could not be reached"; return 1; }
+  fetch || { report failed - "Not published: GitHub could not be reached"; return 1; }
   sha="$(git -C "$repo_dir" rev-parse origin/main)"
   last="$(git -C "$repo_dir" tag --list 'v[0-9]*' --merged "$sha" --sort=-v:refname | awk '!/-/ && !found++')"
   next="${last%.*}.$((${last##*.} + 1))"
@@ -208,7 +208,7 @@ publish() {
 }
 
 on_exit() {
-  [[ "$reported" == true ]] || report failed "" "Not published: it stopped early; see $state_dir/publish.log" || true
+  [[ "$reported" == true ]] || report failed - "Not published: it stopped early; see $state_dir/publish.log" || true
 }
 
 install() {
