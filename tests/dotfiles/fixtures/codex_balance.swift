@@ -184,8 +184,9 @@ import Foundation
         var last = snapshot
         last.meters = [meter("primary", -60), meter("secondary", 3600), meter("credits", nil)]
         try SavedReadings(codex: last, claude: ClaudeAccount(usage: [:], planName: "Max"), claudeUsage: saved).save(to: readings)
-        let restored = SavedReadings.load(from: readings, now: now)
-        check(restored.codex?.meters.map(\.id) == ["secondary", "credits"], "a saved limit that has reset since is not shown")
+        let restored = SavedReadings.load(from: readings)
+        check(restored.codex?.meters.map { $0.usedText(at: now) } == ["--", "60%", "60%"] && restored.codex?.headline?.id == "primary",
+              "a limit that has reset since shows no percentage, nor another limit's")
         check(restored.codex?.fetchedAt == last.fetchedAt && restored.claude?.planName == "Max" && restored.claudeUsage?.monthTokens == saved?.monthTokens,
               "the last readings survive a restart")
         check(SavedReadings.load(from: scratch.appendingPathComponent("none.json")).codex == nil, "a first launch has no readings")

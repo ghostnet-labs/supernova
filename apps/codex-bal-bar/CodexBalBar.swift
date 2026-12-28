@@ -30,6 +30,10 @@ struct LimitMeter: Identifiable, Codable {
     // grows toward the limit.
     var usedPercent: Int { min(100, max(0, 100 - remainingPercent)) }
     var usedFraction: Double { Double(usedPercent) / 100 }
+
+    /// Once a limit has reset, its last percentage says nothing about now.
+    func hasReset(at now: Date = Date()) -> Bool { resetsAt.map { $0 <= now } ?? false }
+    func usedText(at now: Date = Date()) -> String { hasReset(at: now) ? "--" : "\(usedPercent)%" }
 }
 
 private func headlineMeter(in meters: [LimitMeter]) -> LimitMeter? {
@@ -572,7 +576,7 @@ enum CodexClient {
         candidates += (environment["PATH"] ?? "").split(separator: ":").map { "\($0)/codex" }
         candidates += ["/opt/homebrew/bin/codex", "/usr/local/bin/codex", "\(NSHomeDirectory())/.local/bin/codex"]
         guard let path = candidates.first(where: FileManager.default.isExecutableFile(atPath:)) else {
-            throw FetchError("codex is not installed or not in PATH (set CODEX_BIN)")
+            throw FetchError("Codex isn't installed on this Mac")
         }
         return URL(fileURLWithPath: path)
     }
@@ -660,13 +664,8 @@ struct SavedReadings: Codable {
     var claude: ClaudeAccount?
     var claudeUsage: ClaudeUsage?
 
-    /// Leaves out limits that have reset since, whose percentage says nothing about now.
-    static func load(from url: URL, now: Date = Date()) -> SavedReadings {
-        guard let data = try? Data(contentsOf: url), var saved = try? JSONDecoder().decode(Self.self, from: data) else { return SavedReadings() }
-        func current(_ meter: LimitMeter) -> Bool { meter.resetsAt.map { $0 > now } ?? true }
-        saved.codex?.meters.removeAll { !current($0) }
-        saved.claude?.meters.removeAll { !current($0) }
-        return saved
+    static func load(from url: URL) -> SavedReadings {
+        (try? JSONDecoder().decode(Self.self, from: Data(contentsOf: url))) ?? SavedReadings()
     }
 
     func save(to url: URL) throws {
@@ -726,9 +725,10 @@ final class BalanceModel: ObservableObject {
     }
 
     func refreshIfStale() {
+        func isStale(_ fetchedAt: Date?) -> Bool { fetchedAt.map { Date().timeIntervalSince($0) >= 60 } ?? true }
         scanClaude(age: 60)
-        if let snapshot, Date().timeIntervalSince(snapshot.fetchedAt) < 60 { return }
-        refresh()
+        if isStale(claudeAccount?.fetchedAt) { refreshClaude() }
+        if isStale(snapshot?.fetchedAt) { refreshCodex() }
     }
 
     // As with Codex, a failed fetch keeps the last reading and shows why.
@@ -763,6 +763,10 @@ final class BalanceModel: ObservableObject {
     func refresh(scanAge: TimeInterval = 3_600) {
         refreshClaude()
         scanClaude(age: scanAge)
+        refreshCodex()
+    }
+
+    private func refreshCodex() {
         guard !isRefreshing else { return }
         isRefreshing = true
         Task {
@@ -931,11 +935,28 @@ func menuBarImage(_ parts: [(logo: NSImage, text: String)]) -> NSImage {
 // Codex first, then Claude when it has reported a plan limit or usage credits.
 @MainActor
 func menuBarImage(model: BalanceModel) -> NSImage {
-    let codex = model.snapshot?.headline.map { "\($0.usedPercent)%" } ?? "--"
-    let claude = model.claudeSnapshot?.headline.map { "\($0.usedPercent)%" }
+    let codex = model.snapshot?.headline?.usedText() ?? "--"
+    let claude = model.claudeSnapshot?.headline?.usedText()
     var parts = [(logo: Logo.codex, text: codex)]
     if let claude { parts.append((logo: Logo.claude, text: claude)) }
     return menuBarImage(parts)
+}
+
+// The same in words, for the tooltip and VoiceOver, with why the numbers may be old.
+@MainActor
+func menuBarDescription(model: BalanceModel) -> String {
+    func line(_ name: String, _ meter: LimitMeter?, _ error: String?) -> String {
+        var text = "\(name): " + (meter.map { $0.title + ($0.hasReset() ? " has reset, no new numbers yet" : " \($0.usedText()) used") } ?? "no usage limit to show")
+        if let meter, !meter.hasReset(), let date = meter.resetsAt {
+            let time = Calendar.current.isDateInToday(date) ? "at " + date.formatted(date: .omitted, time: .shortened)
+                : date.formatted(.dateTime.month(.abbreviated).day())
+            text += ", resets \(time)"
+        }
+        return text + (error.map { ". \($0)" } ?? "")
+    }
+    let codex = line("Codex", model.snapshot?.headline, model.errorMessage)
+    guard let claude = model.claudeSnapshot?.headline else { return codex }
+    return codex + "\n" + line("Claude", claude, model.claudeError)
 }
 
 // MARK: - Panel
@@ -1143,10 +1164,12 @@ struct LimitsSummary: View {
             let severity = Severity(remainingPercent: headline.remainingPercent)
             VStack(alignment: .leading, spacing: 12) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text("\(headline.usedPercent)%").font(.system(size: 48, weight: .semibold))
+                    Text(headline.usedText(at: now)).font(.system(size: 48, weight: .semibold))
                     Text("used").font(.title3).foregroundStyle(.secondary)
                     Spacer()
-                    if let limitReached {
+                    if headline.hasReset(at: now) {
+                        EmptyView()
+                    } else if let limitReached {
                         statusLabel(limitReached, symbol: "xmark.octagon.fill", color: Palette.critical)
                     } else if let label = severity.label {
                         statusLabel(label.text, symbol: label.symbol, color: severity.color)
@@ -1199,12 +1222,12 @@ struct MeterRow: View {
             HStack(alignment: .firstTextBaseline) {
                 Text(meter.title).font(.subheadline.weight(.medium))
                 Spacer()
-                Text(meter.detail).font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                Text(meter.hasReset(at: now) ? "" : meter.detail).font(.caption).foregroundStyle(.secondary).monospacedDigit()
             }
-            Meter(fraction: meter.usedFraction, color: Severity(remainingPercent: meter.remainingPercent).color)
+            Meter(fraction: meter.hasReset(at: now) ? 0 : meter.usedFraction, color: Severity(remainingPercent: meter.remainingPercent).color)
                 .accessibilityElement()
                 .accessibilityLabel("\(meter.title) used")
-                .accessibilityValue("\(meter.usedPercent) percent")
+                .accessibilityValue(meter.hasReset(at: now) ? "unknown" : "\(meter.usedPercent) percent")
             if let resetsAt = meter.resetsAt {
                 Text(resetText(resetsAt))
                     .font(.caption)
@@ -1217,7 +1240,7 @@ struct MeterRow: View {
     // Short windows count down in hours and minutes; long ones show a date.
     private func resetText(_ date: Date) -> String {
         let seconds = Int(date.timeIntervalSince(now))
-        guard seconds > 0 else { return "Reset pending" }
+        guard seconds > 0 else { return "Has reset · no new numbers yet" }
         if seconds < 86_400 {
             let hours = seconds / 3_600
             let minutes = max(1, seconds % 3_600 / 60)
@@ -1345,9 +1368,7 @@ final class CodexBalanceDelegate: NSObject, NSApplicationDelegate, NSPopoverDele
     func applicationDidFinishLaunching(_ notification: Notification) {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         statusItem = item
-        item.button?.image = menuBarImage(model: model)
-        item.button?.toolTip = "Codex and Claude usage"
-        item.button?.setAccessibilityLabel("Codex and Claude usage")
+        updateStatusItem()
         item.button?.target = self
         item.button?.action = #selector(togglePopover(_:))
 
@@ -1402,7 +1423,12 @@ final class CodexBalanceDelegate: NSObject, NSApplicationDelegate, NSPopoverDele
     }
 
     private func updateStatusItem() {
-        statusItem?.button?.image = menuBarImage(model: model)
+        // Everything the image shows is in the description too.
+        let description = menuBarDescription(model: model)
+        guard let button = statusItem?.button, button.toolTip != description else { return }
+        button.image = menuBarImage(model: model)
+        button.toolTip = description
+        button.setAccessibilityLabel(description)
     }
 }
 
