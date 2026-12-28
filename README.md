@@ -161,7 +161,7 @@ setup turns it on; `supernova setup` changes that. By hand:
 supernova-update --install   # update every day at 5:00 and 17:00, or at the next wake or start
 supernova-update --now       # update right away; the same as supernova update
 supernova-update --undo      # go back one release; the same as supernova undo
-supernova-update             # show the last result
+supernova-update             # show how your computers are doing
 ```
 
 Each update moves the checkout to the release's tag, runs
@@ -559,9 +559,9 @@ rehearsal passes. The rehearsal needs [Tart](https://tart.run): it updates a new
 virtual Mac from the last release to the next one, with the newest version of every
 tool and app, and then uses them together (`tests/compatibility.py`). A workflow does
 the same on Ubuntu. The versions that passed go into the message of the release's tag.
-`supernova-update` shows the last result as `releases`. Nobody reads a change between
-its merge and the release, all machines take it within hours, and the rehearsal
-covers neither a work overlay nor what needs a sign-in.
+`supernova-update` shows the newest release, and why the next one failed. Nobody reads
+a change between its merge and the release, all machines take it within hours, and the
+rehearsal covers neither a work overlay nor what needs a sign-in.
 
 When a rehearsal or a check on GitHub fails, that Mac has Claude Code fix it, up to
 three times a day (`.github/scripts/maintain-release.py`). A fix is merged once it

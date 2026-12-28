@@ -18,11 +18,11 @@ assert_equals "$(git -C "$tmp/reports" for-each-ref --format='%(refname)')" refs
 assert_equals "$(git -C "$tmp/reports" rev-list --count machines/test-mac)" 1
 git clone -q "$origin" "$tmp/other/supernova"
 git -C "$tmp/other/supernova" config supernova.reportRemote "$tmp/reports"
-assert_contains "$(/bin/bash "$tmp/other/supernova/dotfiles/.bin/supernova-update" --status)" '✓  test-mac             v0.1.0'
+assert_contains "$(/bin/bash "$tmp/other/supernova/dotfiles/.bin/supernova-update" --status)" '✓  test-mac (this one)   up to date   v0.1.0   checked today at '
 # When it can't be read, a machine still shows its own.
 git -C "$machine" config supernova.reportRemote "$tmp/gone"
 rm -rf "$machine/.local/update/reports.git"
-assert_contains "$(/bin/bash "$updater" 2>&1)" '✓  test-mac             v0.1.0'
+assert_contains "$(/bin/bash "$updater" 2>&1)" '✓  test-mac (this one)   up to date   v0.1.0'
 git -C "$machine" config supernova.reportRemote "$tmp/reports"
 
 # Without --report, a personal machine connects to the private repository named
@@ -102,7 +102,7 @@ git -C "$machine" config remote.origin.url "$origin"
 /bin/bash "$updater" --uninstall >/dev/null
 : >"$CALLS"
 /bin/bash "$updater" --install >/dev/null
-assert_contains "$(/bin/bash "$updater")" 'updates every day at 5:00 and 17:00'
+assert_contains "$(/bin/bash "$updater")" 'then every day at 5:00 and 17:00'
 job="$(job update)"
 if [[ "$macos" == true ]]; then
   assert_equals "$(plutil -extract ProgramArguments json -o - "$job")" "[\"${updater//\//\\/}\",\"--now\"]"
@@ -153,12 +153,33 @@ release "$origin" v1.0.0
 run_update 0
 assert_contains "$output" 'Updated to supernova v1.0.0, with fzf 0.75.0; the plugins. Updated once you close it: tmux'
 assert_contains "$(cat "$CALLS")" 'update-tools at v1.0.0'
-assert_contains "$(/bin/bash "$updater")" 'Updated once you close it: tmux'
+assert_contains "$(/bin/bash "$updater")" 'Gets updated once you close it: tmux'
 printf 'problem\tfzf could not be updated to 0.76.0\n' >"$HOME/tools"
 run_update 1
 assert_contains "$output" 'Nothing newer, but fzf could not be updated to 0.76.0'
 assert_equals "$(version "$machine")" v1.0.0
-assert_contains "$(/bin/bash "$updater")" ': fzf 0.75.0; the plugins'
+shown="$(/bin/bash "$updater")"
+assert_contains "$shown" '✗  test-mac (this one)   has a problem   v1.0.0'
+assert_contains "$shown" $'\n   fzf could not be updated to 0.76.0\n'
+assert_contains "$shown" $'\n   fzf 0.75.0   the plugins'
+# A person gets a line for each thing that happened.
+printf 'updated\tfzf\t0.76.0\nupdated\tbat\t0.27.0\nproblem\tgh could not be updated\nproblem\tan app did not rebuild\nopen\ttmux\n' >"$HOME/tools"
+export SETUP_STATUS_FORCE_TTY=true NO_COLOR=1
+run_update 1
+assert_contains "$output" $'✓  Already on the newest version, v1.0.0\n✓  Updated fzf 0.76.0, bat 0.27.0\n✗  gh could not be updated\n✗  an app did not rebuild\n•  Gets updated once you close it: tmux'
+unset SETUP_STATUS_FORCE_TTY NO_COLOR
+# The releases aren't a computer, and a computer that is behind or silent says so.
+report() { git -C "$tmp/reports" update-ref "refs/heads/machines/$1" "$(printf '%s\t' "$@" | git -C "$tmp/reports" commit-tree "$(git -C "$tmp/reports" mktree </dev/null)")"; }
+today="$(date +%F)"
+report other ok v0.9.0 "$today 05:00" 'Updated to supernova v0.9.0, with a 1; b 2; c 3; d 4'
+report quiet ok v0.9.0 '2026-01-02 05:00' 'Nothing newer'
+report releases ok v1.0.0 "$today 04:20" 'Published v1.0.0: https://example.com'
+git -C "$machine" config supernova.reportRemote "$tmp/reports"
+shown="$(/bin/bash "$updater")"
+git -C "$machine" config --unset supernova.reportRemote
+assert_contains "$shown" $'•  other                 gets v1.0.0 next   v0.9.0   checked today at 5:00\n   Updated 4 tools and apps\n!  quiet                 may be off '
+assert_contains "$shown" '•  Newest release: v1.0.0, published today at 4:20'
+assert_not_contains "$shown" '  releases '
 /bin/bash "$updater" --tools off >/dev/null
 run_update 0
 assert_not_contains "$(cat "$CALLS")" 'update-tools'

@@ -41,7 +41,7 @@ assert_equals "$(version "$machine")" v0.10.0
 assert_equals "$(git -C "$machine" branch --show-current)" main
 assert_contains "$(cat "$CALLS")" 'setup --fix --unattended at v0.10.0 skip=claude'
 [[ "$macos" == false ]] || assert_contains "$(cat "$CALLS")" 'reinstall-apps --stale'
-assert_contains "$(/bin/bash "$updater")" '✓  test-mac             v0.10.0   today at '
+assert_contains "$(/bin/bash "$updater")" '✓  test-mac (this one)   up to date   v0.10.0   checked today at '
 
 # supernova shows that too, and what the check says about this computer.
 supernova="$machine/dotfiles/.bin/supernova"
