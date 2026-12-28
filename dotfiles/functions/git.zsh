@@ -29,6 +29,16 @@ _next_in_parallel() {
   shift _parallel_fds
 }
 
+# Set REPLY to the full name of the default branch: origin's, or else a local one.
+_git_default_branch() {
+  REPLY="$(command git symbolic-ref --quiet refs/remotes/origin/HEAD 2>/dev/null)" && return
+  for REPLY in refs/{remotes/origin,heads}/{main,master}; do
+    command git show-ref --verify --quiet "$REPLY" 2>/dev/null && return
+  done
+  REPLY=""
+  return 1
+}
+
 # Run Git in the repository at $1 without ever asking for a password or a key,
 # because several run at the same time.
 _git_unattended() {
@@ -382,15 +392,9 @@ branches() {
     esac
   done < <(command git worktree list --porcelain -z 2>/dev/null)
 
-  local main_ref="" main_name=""
-  main_ref="$(command git symbolic-ref --quiet refs/remotes/origin/HEAD 2>/dev/null)"
-  if [[ -z "$main_ref" ]] && command git show-ref --verify --quiet refs/remotes/origin/main; then
-    main_ref="refs/remotes/origin/main"
-  elif [[ -z "$main_ref" ]] && command git show-ref --verify --quiet refs/heads/main; then
-    main_ref="refs/heads/main"
-  elif [[ -z "$main_ref" ]] && command git show-ref --verify --quiet refs/heads/master; then
-    main_ref="refs/heads/master"
-  fi
+  local main_ref main_name="" REPLY
+  _git_default_branch
+  main_ref="$REPLY"
   [[ -n "$main_ref" ]] && main_name="${main_ref:t}"
 
   local merged_branch
@@ -487,8 +491,9 @@ Usage:
 Description:
   Report the state of every worktree registered to the current Git repository.
   CHANGES uses compact counts: M for changed tracked paths, S for the staged
-  subset, U for untracked paths, and C for the conflicted subset. Stashes are
-  shared by the repository and reported once. By default, origin is fetched
+  subset, U for untracked paths, and C for the conflicted subset. MAIN shows
+  whether each worktree is merged into the repository's main branch. Stashes
+  are shared by the repository and reported once. By default, origin is fetched
   once so ORIGIN and MAIN reflect its current state. Fetching updates Git
   metadata, but does not change local branches, staged changes, or working
   files. --prune previews and confirms removal of stale registrations, not
@@ -527,9 +532,9 @@ _worktrees_row() {
 
   if [[ "$origin_state" == "fetch-failed" ]]; then
     print -rn -- $'\0'"unavailable"
-  elif [[ "$main_exists" == false ]]; then
+  elif [[ -z "$main_ref" ]]; then
     print -rn -- $'\0'"no-ref"
-  elif command git merge-base --is-ancestor "$head" origin/main; then
+  elif command git merge-base --is-ancestor "$head" "$main_ref"; then
     print -rn -- $'\0'"merged"
   else
     print -rn -- $'\0'"unique"
@@ -614,7 +619,7 @@ worktrees() {
   fi
   print
 
-  local field head branch state changes origin main_relation stash_count main_exists=false
+  local field head branch state changes origin main_relation stash_count main_ref REPLY
   local -i worktree_index=0
   local -i state_width=5 changes_width=7 origin_width=6 main_width=4 branch_width=6
   local -a paths heads branches prunable_flags locked_flags
@@ -649,7 +654,8 @@ worktrees() {
   print -r -- "Stashes: $stash_count (shared by repository)"
   print
 
-  command git show-ref --verify --quiet refs/remotes/origin/main && main_exists=true
+  _git_default_branch
+  main_ref="$REPLY"
   for (( worktree_index = 1; worktree_index <= ${#paths}; worktree_index++ )); do
     head="${heads[$worktree_index]}"
     branch="${branches[$worktree_index]:-@${head[1,12]}}"
