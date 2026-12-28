@@ -161,6 +161,7 @@ setup turns it on; `supernova setup` changes that. By hand:
 supernova                    # show how your computers are doing
 supernova update             # update right away
 supernova undo               # go back one release
+supernova release            # test and publish what is on main now, on the Mac that makes the releases
 supernova update --install   # update every day at 5 AM and 5 PM, or at the next wake or start
 ```
 
@@ -381,7 +382,7 @@ no option, each shows whether its app is installed; `--install` builds it from
 | Keep the Mac and displays awake; optional mouse jiggle | `awake --install` |
 | Cloned GitHub repo activity menu bar app | `gh-activity-bar --install` |
 | Rebuild and restart every macOS app, including a work overlay's | `reinstall-apps`, `reinstall-apps --list` |
-| See how your computers are doing; update, repair, change or undo this one | `supernova`, `supernova update`, `supernova fix`, `supernova setup`, `supernova undo` |
+| See how your computers are doing; update, repair, change or undo this one; make a release | `supernova`, `supernova update`, `supernova fix`, `supernova setup`, `supernova undo`, `supernova release` |
 | Update this machine by itself, or stop that; leave its tools alone | `supernova update --install`, `supernova update --uninstall`, `supernova update --tools off` |
 | Rebuild only the apps whose source changed since they were installed | `reinstall-apps --stale`, `reinstall-apps --stale --list` |
 | Find available helpers and commands; insert an editable example | `toolbox`, `toolbox --pick` |
@@ -546,11 +547,13 @@ what changed in each. A release sends what is on `main` to every machine that
 runs [`supernova update`](#keeping-machines-up-to-date).
 
 A Mac can publish them by itself, every day at 4 AM and 4 PM, an hour before the
-machines update:
+machines update. `supernova release` on that Mac publishes one right away:
 
 ```sh
 .github/scripts/publish-release.sh --install     # --uninstall stops it
 .github/scripts/publish-release.sh --dry-run     # say whether main is ready
+supernova release                                # don't wait for 4 o'clock
+supernova update                                 # then get it on this computer
 ```
 
 It publishes only when `main` has a change that reaches a machine or the last release

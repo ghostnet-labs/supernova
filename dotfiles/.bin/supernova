@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # toolbox: setup update | See how your computers are doing, and update, repair, change or undo this one.
-# toolbox-args: [update [--status|--install [--report URL]|--uninstall|--tools on|off]|fix|setup|undo|check|tour]
+# toolbox-args: [update [--status|--install [--report URL]|--uninstall|--tools on|off]|release|fix|setup|undo|check|tour]
 # toolbox-example: supernova
 # toolbox-example: supernova update
+# toolbox-example: supernova release
 # The one command for everything about supernova.
 set -euo pipefail
 
@@ -14,12 +15,14 @@ Description:
   Without a command, show how this computer and your others are doing.
 
 Commands:
-  update  Get the newest release now. More options: supernova update --help
-  fix     Repair what is broken, after showing you the plan.
-  setup   Change your answers: work or personal, sign-ins, look, updates, apps.
-  undo    Go back to the release before this one.
-  check   Run every check and show each result.
-  tour    Show the short tour of your terminal again.
+  update   Get the newest release now. More options: supernova update --help
+  release  Test what is on main and publish it now, on the Mac that makes the
+           releases. It takes about 20 minutes, and goes on without the terminal.
+  fix      Repair what is broken, after showing you the plan.
+  setup    Change your answers: work or personal, sign-ins, look, updates, apps.
+  undo     Go back to the release before this one.
+  check    Run every check and show each result.
+  tour     Show the short tour of your terminal again.
 
 Options:
   -h, --help  Show this help.
@@ -87,6 +90,7 @@ main() {
     -h | --help | help) usage ;;
     "") status ;;
     update) shift; exec "$updater" "${@:---now}" ;;
+    release) exec "$repo_dir/.github/scripts/publish-release.sh" --start ;;
     fix) "$repo_dir/setup.sh" --fix ;;
     setup) "$repo_dir/setup/guide.sh" ;;
     undo) exec "$updater" --undo ;;

@@ -30,6 +30,7 @@ stub diskutil 'case "$1 $2" in' \
 stub df 'touch "$HOME/seen"' 'printf "Filesystem 1G-blocks Used Available\ndisk 460 0 %s\n" "$(cat "$HOME/free")"'
 stub sleep 'exec /bin/sleep 0.02'
 stub plutil
+stub lockf
 
 cp "$root/.github/scripts/rehearse-release.sh" "$tmp/supernova/.github/scripts/"
 cp "$root/setup/status_output.sh" "$tmp/supernova/setup/"

@@ -73,6 +73,8 @@ with_disk() {
   "$@" || status=$?
   diskutil unmount "$volume" >/dev/null
   diskutil eject "$disk" >/dev/null
+  # macOS can hold on to the disk for a moment, and the virtual Mac doesn't start then.
+  lockf -k -s -t 60 "$HOME/.tart/vms/$vm/disk.img" true || true
   return "$status"
 }
 

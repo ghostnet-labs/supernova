@@ -34,7 +34,9 @@ Description:
   results.
 
 Options:
-  --now        Publish now, if all of that holds.
+  --start      Do that now, in the background, and show how far it is, as
+               supernova release does. Needs --install.
+  --now        Do that now, in this terminal.
   --dry-run    Check all of that, and publish and record nothing.
   --install    Publish by itself at 4 AM and 4 PM, an hour before the updates.
   --uninstall  Stop that.
@@ -51,8 +53,8 @@ readonly repo_dir
 main_dir="$(git -C "$repo_dir" worktree list --porcelain | sed -n '1s/^worktree //p')"
 readonly main_dir
 readonly state_dir="$main_dir/.local/update"
-readonly label=local.supernova-publish
-readonly agent_plist="$HOME/Library/LaunchAgents/$label.plist"
+readonly publish_job=local.supernova-publish
+readonly agent_plist="$HOME/Library/LaunchAgents/$publish_job.plist"
 source "$repo_dir/setup/status_output.sh"
 source "$repo_dir/setup/nightly_job.sh"
 
@@ -95,10 +97,52 @@ nothing_new() {
   (($(date +%s) - published < 7 * 86400)) && git -C "$repo_dir" diff --quiet "$1" "$2" -- . ':!.github' ':!docs' ':!infra' ':!tests' ':(exclude,glob)*.md'
 }
 
+# The process of the job of --install, while it runs.
+running() { launchctl print "gui/$(id -u)/$publish_job" 2>/dev/null | awk '$1 == "pid" && !found++ { print $3 }' || true; }
+
+# Have the job of --install make a release now, and follow it. It goes on without this
+# terminal.
+start() {
+  local pid minutes stage shown="" result message
+  if [[ ! -e "$agent_plist" ]]; then
+    setup_status_fail "This computer doesn't make releases"
+    setup_status_detail "Run supernova release on the Mac that does. To make them here: .github/scripts/publish-release.sh --install"
+    return 1
+  fi
+  setup_status_title "A new release"
+  if [[ -n "$(running)" ]]; then
+    setup_status_info "One is being made already"
+  else
+    launchctl kickstart "gui/$(id -u)/$publish_job"
+  fi
+  trap 'setup_status_clear; printf "\n"; setup_status_info "The release goes on without this window. To see how it went: supernova"; exit 130' INT
+  while pid="$(running)" && [[ -n "$pid" ]]; do
+    # It can end at any moment.
+    minutes="$(ps -o etime= -p "$pid" | awk -F '[-:]' '{ print $(NF - 1) + (NF > 2 ? 60 * $(NF - 2) : 0) }')" || break
+    # Its newest line, without the mark.
+    stage="$(setup_status_latest_line "$state_dir/publish.log")" || true
+    stage="${stage#*  }"
+    [[ "$stage" != "── "* ]] || stage="Looking at what is on main"
+    if [[ "$minutes min · $stage" != "$shown" ]]; then
+      shown="$minutes min · $stage"
+      setup_status_start "$shown"
+    fi
+    sleep 1
+  done
+  trap - INT
+  IFS=$'\t' read -r _ result _ _ message <"$state_dir/last-release"
+  case "$result:$message" in
+    ok:Published*) setup_status_pass "$message"; setup_status_detail "To get it on a computer now, run there: supernova update" ;;
+    ok:"Nothing new"*) setup_status_info "$message" ;;
+    *) setup_status_fail "$message"; setup_status_detail "To try again: supernova release"; return 1 ;;
+  esac
+}
+
 # Rehearse release $1 of commit $2, with that commit's own rehearsal: the one installed
 # here can be what is wrong. A failure counts once it happened twice.
 rehearse() {
   local status _ tree="$state_dir/worktrees/rehearsal"
+  setup_status_info "Testing $1 on a new virtual Mac, which takes about 20 minutes"
   rm -f -- "$state_dir/versions"
   # --force twice also replaces one that was cut off.
   git -C "$repo_dir" worktree remove --force "$tree" 2>/dev/null || true
@@ -159,7 +203,7 @@ update_pins() {
 }
 
 publish() {
-  local last sha next result message runs failed url status previous
+  local last sha next result message runs failed url status previous i
   mkdir -p "$state_dir"
   previous="$(cat "$state_dir/last-release" 2>/dev/null)" || true
   setup_status_section "publish-release $(date '+%Y-%m-%d %H:%M')"
@@ -178,17 +222,21 @@ publish() {
     return 1
   fi
 
-  runs="$(cd "$repo_dir" && gh run list --commit "$sha" --limit 100 --json workflowName,status,conclusion,createdAt \
-    --jq 'group_by(.workflowName)[] | max_by(.createdAt) | [.workflowName, .status, .conclusion] | @tsv')" ||
-    { report failed "$last" "Not published: GitHub did not say whether the checks passed"; return 1; }
-  failed="$(awk -F '\t' '$2 == "completed" && $3 !~ /^(success|skipped|neutral)$/ && !found++ { print $1 }' <<<"$runs")"
-  if [[ -n "$failed" ]]; then
-    repair "$next" "$sha" "$failed did not pass on GitHub"
-    return
-  elif ! grep -qx $'CI\tcompleted\tsuccess' <<<"$runs" || grep -qv $'\tcompleted\t' <<<"$runs"; then
-    report ok "$last" "CI is not done on GitHub; the next run tries again"
-    return
-  fi
+  # Right after a merge they still run, for a few minutes.
+  for ((i = 0; ; i++)); do
+    runs="$(cd "$repo_dir" && gh run list --commit "$sha" --limit 100 --json workflowName,status,conclusion,createdAt \
+      --jq 'group_by(.workflowName)[] | max_by(.createdAt) | [.workflowName, .status, .conclusion] | @tsv')" ||
+      { report failed "$last" "Not published: GitHub did not say whether the checks passed"; return 1; }
+    failed="$(awk -F '\t' '$2 == "completed" && $3 !~ /^(success|skipped|neutral)$/ && !found++ { print $1 }' <<<"$runs")"
+    if [[ -n "$failed" ]]; then
+      repair "$next" "$sha" "$failed did not pass on GitHub"
+      return
+    fi
+    if grep -qx $'CI\tcompleted\tsuccess' <<<"$runs" && ! grep -qv $'\tcompleted\t' <<<"$runs"; then break; fi
+    ((i < 30)) || { report ok "$last" "CI is not done on GitHub; the next run tries again"; return; }
+    ((i > 0)) || setup_status_info "Waiting for the checks on GitHub"
+    sleep 30
+  done
 
   status=0
   rehearse "$next" "$sha" || status=$?
@@ -216,7 +264,7 @@ install() {
   mkdir -p "${agent_plist%/*}" "$state_dir"
   rm -f -- "$agent_plist"
   plutil -create xml1 "$agent_plist"
-  plutil -insert Label -string "$label" "$agent_plist"
+  plutil -insert Label -string "$publish_job" "$agent_plist"
   plutil -insert ProgramArguments -array "$agent_plist"
   for argument in /bin/bash "$main_dir/.github/scripts/publish-release.sh" --now; do
     plutil -insert "ProgramArguments.$((i++))" -string "$argument" "$agent_plist"
@@ -224,13 +272,13 @@ install() {
   plutil -insert StartCalendarInterval -json '[{"Hour": 4, "Minute": 0}, {"Hour": 16, "Minute": 0}]' "$agent_plist"
   plutil -insert StandardOutPath -string "$state_dir/publish.log" "$agent_plist"
   plutil -insert StandardErrorPath -string "$state_dir/publish.log" "$agent_plist"
-  unload_agent "$label"
+  unload_agent "$publish_job"
   launchctl bootstrap "gui/$(id -u)" "$agent_plist"
   setup_status_pass "This Mac publishes what is ready every day at 4 AM and 4 PM"
 }
 
 uninstall() {
-  unload_agent "$label"
+  unload_agent "$publish_job"
   rm -f -- "$agent_plist"
   setup_status_pass "This Mac no longer publishes by itself"
 }
@@ -239,6 +287,7 @@ main() {
   case "$#:${1:-}" in
     1:-h | 1:--help) usage ;;
     1:--dry-run) dry_run=true; trap on_exit EXIT; publish ;;
+    1:--start) start ;;
     1:--now) trap on_exit EXIT; publish; update_pins ;;
     1:--install) install ;;
     1:--uninstall) uninstall ;;
