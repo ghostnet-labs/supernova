@@ -264,7 +264,7 @@ struct SummaryCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Image(systemName: symbol).font(.title2)
+            Image(systemName: symbol).font(.title2).frame(height: 20)
             Text(value).font(.system(size: 28, weight: .bold, design: .rounded))
             Text(title).font(.caption).foregroundStyle(.secondary)
         }
