@@ -207,7 +207,12 @@ assert_not_contains "$toolbox_git" "mounts"
 
 toolbox_network="$(toolbox network)" || fail_test "toolbox network filter failed"
 assert_contains "$toolbox_network" "netcheck"
-assert_contains "$toolbox_network" "netrate"
+# macOS doesn't have the counters netrate reads.
+if [[ "$OSTYPE" == darwin* ]]; then
+  assert_not_contains "$toolbox_network" "netrate"
+else
+  assert_contains "$toolbox_network" "netrate"
+fi
 assert_contains "$toolbox_network" "ports"
 assert_contains "$toolbox_network" "sshcheck"
 
