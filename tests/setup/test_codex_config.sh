@@ -199,7 +199,7 @@ TEST_CODEX_PROJECT="$merge_home/another-local-project" yq -i -p=toml -o=toml \
    del(.service_tier) |
    .notify = ["/mac-only/notifier", "turn-ended"] |
    .tui.status_line = ["git-branch"] |
-   .developer_instructions |= sub("supernova", "nova") |
+   .developer_instructions |= sub("supernova", "another tool") |
    .projects[strenv(TEST_CODEX_PROJECT)].trust_level = "trusted"' \
   "$comparison_actual"
 comparison_output="$(/bin/bash -c '
