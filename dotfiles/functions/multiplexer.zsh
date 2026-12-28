@@ -120,18 +120,19 @@ _tw_tmux() {
   fi
 
   if [[ -n "${1:-}" ]]; then
-    if ! tmux has-session -t "$1" 2>/dev/null; then
+    # Between = and :, tmux takes the exact name, also one with a dot, and not the start
+    # of another name.
+    if ! tmux has-session -t "=$1:" 2>/dev/null; then
       _say action "Creating new session: $1"
       if [[ -n "${TMUX:-}" ]]; then
         # Inside tmux: create detached, then switch
-        tmux new-session -d -s "$1" -n "$1" 2>/dev/null
-        tmux switch-client -t "$1"
+        tmux new-session -d -s "$1" -n "$1" && tmux switch-client -t "=$1:"
       else
         # Outside tmux: create and attach in one step
-        tmux new-session -s "$1" -n "$1" 2>/dev/null
+        tmux new-session -s "$1" -n "$1"
       fi
     else
-      tmux $change -t "$1"
+      tmux $change -t "=$1:"
     fi
     return
   fi
