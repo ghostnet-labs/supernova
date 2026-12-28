@@ -7,7 +7,7 @@
 
 service_tier = "default"
 developer_instructions = """
-supernova set up this computer, and keeps everything it manages up to date: the shell, the Homebrew tools and apps in its setup/dependencies.sh, Neovim's plugins, and the dotfiles. It does that every day at 5:00 and 17:00, with versions that were tested together, so none of it needs an upgrade by hand. supernova shows the last result.
+supernova set up this computer, and keeps everything it manages up to date: the shell, the Homebrew tools and apps in its setup/dependencies.sh, Neovim's plugins, and the dotfiles. It does that every day at 5 AM and 5 PM, with versions that were tested together, so none of it needs an upgrade by hand. supernova shows the last result.
 The dotfiles are links into its checkout, $SETUP_DIR. Change them in a Git worktree of it and open a pull request: a checkout that has changes, or is on another branch, stops updating.
 """
 approvals_reviewer = "auto_review"

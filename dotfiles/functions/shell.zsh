@@ -159,6 +159,8 @@ if command -v eza &>/dev/null; then
         # Without a path, eza reads paths from an input that is no terminal, such as
         # the rest of a loop that uses cd.
         [[ -n "${(M)@:#[^-]*}" ]] || set -- "$@" .
+        # The first format is for files older than half a year.
+        set -- --time-style=$'+%b %e     %Y\n%b %e %l:%M %p' "$@"
         if [[ "$PWD" == "$HOME" ]]; then
             eza -almh --icons=always --no-user --git --git-repos "$@"
         else
@@ -906,7 +908,7 @@ Examples:
   when 1788460200
   when 1788460200000
   when 2026-09-03T18:30:00Z
-  when "2026-09-03 12:30 MDT"
+  when "2026-09-03 12:30 PM MDT"
   when now
 EOF
 }
@@ -914,7 +916,7 @@ EOF
 # toolbox: shell time | Convert timestamps and show their relative age.
 # toolbox-args: TIME
 # toolbox-example: when now
-# toolbox-example: when '2026-10-07 12:30 MDT'
+# toolbox-example: when '2026-10-07 12:30 PM MDT'
 when() {
   emulate -L zsh
 
@@ -979,6 +981,11 @@ def parse_time(text):
             value /= 1000
         return value
 
+    clock = re.search(r"\b(1[0-2]|0?[1-9])(:[0-5]\d)?(:[0-5]\d)?\s*([ap])m\b", text, re.IGNORECASE)
+    if clock:
+        hour = int(clock[1]) % 12 + (12 if clock[4] in "pP" else 0)
+        text = f"{text[:clock.start()]}{hour:02}{clock[2] or ':00'}{clock[3] or ''}{text[clock.end():]}"
+
     timezone_match = re.fullmatch(r"(.+?)\s+([A-Za-z]{2,4})", text)
     if timezone_match and timezone_match.group(2).upper() in TIMEZONES:
         date_text, abbreviation = timezone_match.groups()
@@ -1035,8 +1042,8 @@ except (OverflowError, OSError, TypeError, ValueError):
     raise SystemExit(f"could not parse time: {text}")
 
 epoch_text = f"{epoch:.6f}".rstrip("0").rstrip(".")
-print(f"Mountain: {mountain_time:%Y-%m-%d %H:%M:%S %Z}")
-print(f"UTC:      {utc_time:%Y-%m-%d %H:%M:%S UTC}")
+print(f"Mountain: {mountain_time:%Y-%m-%d %-I:%M:%S %p %Z}")
+print(f"UTC:      {utc_time:%Y-%m-%d %-I:%M:%S %p UTC}")
 print(f"Relative: {relative_time(epoch - now_epoch)}")
 print(f"Epoch:    {epoch_text}")
 PY

@@ -84,7 +84,7 @@ connect https://github.com/me/supernova.git
 assert_equals "$remote" none
 [[ ! -e "$(job asked)" ]] || fail_test 'a machine without a report repository takes requests'
 assert_contains "$output" "can't write to me/machines"
-assert_contains "$output" 'updates every day at 5:00 and 17:00'
+assert_contains "$output" 'updates every day at 5 AM and 5 PM'
 # With a GitHub sign-in, Git gets in.
 git init -q --bare "$hub/signed-in/me/machines.git"
 printf '[url "%s/signed-in/"]\n\tpushInsteadOf = https://github.com/\n' "$hub" >>"$tmp/gitconfig"
@@ -102,7 +102,7 @@ git -C "$machine" config remote.origin.url "$origin"
 /bin/bash "$updater" --uninstall >/dev/null
 : >"$CALLS"
 /bin/bash "$updater" --install >/dev/null
-assert_contains "$(/bin/bash "$updater")" 'then every day at 5:00 and 17:00'
+assert_contains "$(/bin/bash "$updater")" 'then every day at 5 AM and 5 PM'
 job="$(job update)"
 command="$machine/dotfiles/.bin/supernova"
 if [[ "$macos" == true ]]; then
@@ -198,8 +198,8 @@ report releases ok v1.0.0 "$today 04:20" 'Published v1.0.0: https://example.com'
 git -C "$machine" config supernova.reportRemote "$tmp/reports"
 shown="$(/bin/bash "$updater")"
 git -C "$machine" config --unset supernova.reportRemote
-assert_contains "$shown" $'•  other                 gets v1.0.0 next   v0.9.0   checked today at 5:00\n   Updated 4 tools and apps\n!  quiet                 may be off '
-assert_contains "$shown" '•  Newest release: v1.0.0, published today at 4:20'
+assert_contains "$shown" $'•  other                 gets v1.0.0 next   v0.9.0   checked today at 5 AM\n   Updated 4 tools and apps\n!  quiet                 may be off '
+assert_contains "$shown" '•  Newest release: v1.0.0, published today at 4:20 AM'
 assert_not_contains "$shown" '  releases '
 /bin/bash "$updater" --tools off >/dev/null
 run_update 0

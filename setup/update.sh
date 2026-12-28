@@ -39,7 +39,7 @@ Options:
                 than the undone one.
   --asked       Do what another computer asked of this one in the report
                 repository, if anything: update, or go back one release.
-  --install     Update every day at 5:00 and 17:00, or once the machine is
+  --install     Update every day at 5 AM and 5 PM, or once the machine is
                 awake again. Results also go to a private GitHub repository
                 named machines with the same owner as supernova, if this
                 machine can write to it. It then runs --asked every five
@@ -342,7 +342,7 @@ finish() {
 next_run() {
   local hour
   hour="$(date +%k)"
-  if ((hour < 5)); then printf 'at 5:00'; elif ((hour < 17)); then printf 'at 17:00'; else printf 'tomorrow at 5:00'; fi
+  if ((hour < 5)); then printf 'at 5 AM'; elif ((hour < 17)); then printf 'at 5 PM'; else printf 'tomorrow at 5 AM'; fi
 }
 
 update() {
@@ -661,7 +661,7 @@ show_status() {
 
   setup_status_section "This computer"
   if updates_by_itself; then
-    setup_status_info "Next update $(next_run), then every day at 5:00 and 17:00"
+    setup_status_info "Next update $(next_run), then every day at 5 AM and 5 PM"
   else
     setup_status_info "It doesn't update by itself. To turn that on: supernova setup"
   fi
@@ -830,7 +830,7 @@ install() {
   for job in $(scheduled); do
     if is_macos; then install_agent "$job"; else install_timer "$job"; fi
   done
-  setup_status_pass "This machine updates every day at 5:00 and 17:00"
+  setup_status_pass "This machine updates every day at 5 AM and 5 PM"
 }
 
 uninstall() {

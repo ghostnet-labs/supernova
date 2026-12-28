@@ -193,10 +193,17 @@ token_usage() {
 
   local summary_query="
     select
-      count(*) as threads,
-      coalesce(sum(tokens_used), 0) as total_tokens,
-      coalesce(datetime(max(updated_at), 'unixepoch', 'localtime'), 'n/a') as latest_update
-    from threads;
+      threads,
+      total_tokens,
+      coalesce(date(latest) || ' ' || ((strftime('%H', latest) + 11) % 12 + 1) || strftime(':%M ', latest)
+        || case when strftime('%H', latest) < '12' then 'AM' else 'PM' end, 'n/a') as latest_update
+    from (
+      select
+        count(*) as threads,
+        coalesce(sum(tokens_used), 0) as total_tokens,
+        datetime(max(updated_at), 'unixepoch', 'localtime') as latest
+      from threads
+    );
   "
   local comma_awk='
     function comma(n, s) {

@@ -151,7 +151,7 @@ ghactivity() {
       --argjson summary "$summary" --rawfile search "$tmp_dir/titles.json" '
       def pad($n): tostring | . + (" " * ([$n - length, 0] | max));
       def clean: tostring | gsub("[\\t\\r\\n]+"; " ");
-      def when: .created_at | fromdateiso8601 | strflocaltime("%m-%d %H:%M");
+      def when: .created_at | fromdateiso8601 | strflocaltime("%m-%d %l:%M %p");
       # "[https://bugs.example.com/123][fix] Restore X" reads as "Restore X".
       def untagged: sub("^(\\s*\\[[^\\]]*\\])+[\\s:-]*"; "") as $t | if $t == "" then . else $t end;
       def titled($t): if $t then ": \($t | clean | untagged)" else "" end;
@@ -196,7 +196,7 @@ ghactivity() {
       })) as $events
       | if ($events | length) == 0 then empty
         elif $summary then
-          "\($org): \($events | length) public events, \($events[-1] | when) to \($events[0] | when)",
+          "\($org): \($events | length) public events, \($events[-1] | when | gsub(" +"; " ")) to \($events[0] | when | gsub(" +"; " "))",
           ($events | top("REPO"; .repo_name)),
           ($events | top("ACTOR"; .actor_name)),
           ($events | top("TYPE"; .type | sub("Event$"; "")))
@@ -204,7 +204,7 @@ ghactivity() {
           ([$events[].actor_name | length, 5] | max) as $aw
           | ([$events[].repo_name | length, 4] | max) as $rw
           | ("TIME         \("ACTOR" | pad($aw))  \("REPO" | pad($rw))  EVENT"),
-            ($events[] | "\(when)  \(.actor_name | pad($aw))  \(.repo_name | pad($rw))  \(fit(describe; 17 + $aw + $rw))")
+            ($events[] | "\(when)  \(.actor_name | pad($aw))  \(.repo_name | pad($rw))  \(fit(describe; 20 + $aw + $rw))")
         end
     ' "${files[@]}")" || return
     if [[ -z "$report" ]]; then

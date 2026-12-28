@@ -85,13 +85,13 @@ assert_contains "$ghactivity_help" $'\n\nEnvironment:'
 listing="$(ghactivity acme)" || fail_test "ghactivity listing failed"
 listing_lines=("${(@f)listing}")
 assert_equals "${listing_lines[1]}" "TIME         ACTOR  REPO     EVENT"
-assert_equals "${listing_lines[2]}" "10-02 12:00  bob    rocket   opened PR #7: Retry failed uploads"
-assert_equals "${listing_lines[3]}" "10-02 11:00  carol  website  commented on PR #3: Broken link"
-assert_equals "${listing_lines[4]}" "10-02 10:00  alice  rocket   pushed to main"
-assert_equals "${listing_lines[5]}" "10-01 09:00  bob    rocket   approved PR #7: Retry failed uploads"
-assert_equals "${listing_lines[6]}" "10-01 08:00  alice  rocket   created tag v1.0"
-assert_equals "${listing_lines[7]}" "10-01 07:00  dave   website  starred"
-assert_equals "${listing_lines[8]}" "10-01 06:00  erin   rocket   Sponsorship"
+assert_equals "${listing_lines[2]}" "10-02 12:00 PM  bob    rocket   opened PR #7: Retry failed uploads"
+assert_equals "${listing_lines[3]}" "10-02 11:00 AM  carol  website  commented on PR #3: Broken link"
+assert_equals "${listing_lines[4]}" "10-02 10:00 AM  alice  rocket   pushed to main"
+assert_equals "${listing_lines[5]}" "10-01  9:00 AM  bob    rocket   approved PR #7: Retry failed uploads"
+assert_equals "${listing_lines[6]}" "10-01  8:00 AM  alice  rocket   created tag v1.0"
+assert_equals "${listing_lines[7]}" "10-01  7:00 AM  dave   website  starred"
+assert_equals "${listing_lines[8]}" "10-01  6:00 AM  erin   rocket   Sponsorship"
 assert_contains "$(<"$tmp_root/curl.log")" "https://api.github.com/orgs/acme/events?per_page=30&page=1"
 assert_contains "$(<"$tmp_root/curl.log")" "https://api.github.com/search/issues?q=org:acme+is:pr&sort=updated&order=desc&per_page=100"
 
@@ -101,7 +101,7 @@ assert_contains "$(<"$tmp_root/curl.log")" "orgs/acme/events?per_page=2&page=1"
 
 rm -f -- "$tmp_root/curl.log"
 summary="$(ghactivity acme --summary)" || fail_test "ghactivity summary failed"
-assert_contains "$summary" "acme: 7 public events, 10-01 06:00 to 10-02 12:00"
+assert_contains "$summary" "acme: 7 public events, 10-01 6:00 AM to 10-02 12:00 PM"
 assert_contains "$summary" $'REPO     EVENTS\nrocket   5\nwebsite  2'
 assert_contains "$summary" $'ACTOR  EVENTS\nalice  2\nbob    2'
 assert_contains "$summary" "PullRequestReview  1"

@@ -40,7 +40,16 @@ tested_with() {
   git -C "$repo_dir" for-each-ref --format='%(contents)' "refs/tags/${release:-none}" | grep -E '^(formula|cask) [^ ]+ [^ ]+$' || true
 }
 
-# Say when WHEN, "YYYY-MM-DD HH:MM", was, such as "today at 5:00".
+# Say HH:MM, as files have it, the way people here read a clock: "5 AM", "10:54 PM".
+clock_time() {
+  local hour=$((10#${1%%:*})) minute=":${1#*:}" half=AM
+  ((hour < 12)) || half=PM
+  hour=$(((hour + 11) % 12 + 1))
+  [[ "$minute" != :00 ]] || minute=""
+  printf '%s%s %s' "$hour" "$minute" "$half"
+}
+
+# Say when WHEN, "YYYY-MM-DD HH:MM", was, such as "today at 5 AM".
 days_ago() {
   local day="${1%% *}" time="${1##* }" then days
   if ! then="$(date -j -f '%Y-%m-%d %H:%M' "$day 00:00" +%s 2>/dev/null)" && ! then="$(date -d "$day" +%s 2>/dev/null)"; then
@@ -49,8 +58,8 @@ days_ago() {
   fi
   days=$(((${EPOCHSECONDS:-$(date +%s)} - then) / 86400))
   case "$days" in
-    0) printf 'today at %s' "${time#0}" ;;
-    1) printf 'yesterday at %s' "${time#0}" ;;
+    0) printf 'today at %s' "$(clock_time "$time")" ;;
+    1) printf 'yesterday at %s' "$(clock_time "$time")" ;;
     *) printf '%s days ago' "$days" ;;
   esac
 }

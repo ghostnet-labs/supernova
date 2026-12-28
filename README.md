@@ -18,7 +18,7 @@ It asks a few questions, shows what it will install, and then runs by itself. Mo
 about it is in [First machine setup](#first-machine-setup). On a computer that has
 it already, `supernova` shows how all your computers are doing.
 
-Every day at 5:00 and 17:00, supernova brings a computer to the newest
+Every day at 5 AM and 5 PM, supernova brings a computer to the newest
 release, and with it everything supernova manages: the settings, the Homebrew tools,
 the apps, and Neovim's plugins, at the versions that were tested together. More is in
 [Keeping machines up to date](#keeping-machines-up-to-date).
@@ -161,7 +161,7 @@ setup turns it on; `supernova setup` changes that. By hand:
 supernova                    # show how your computers are doing
 supernova update             # update right away
 supernova undo               # go back one release
-supernova update --install   # update every day at 5:00 and 17:00, or at the next wake or start
+supernova update --install   # update every day at 5 AM and 5 PM, or at the next wake or start
 ```
 
 Each update moves the checkout to the release's tag, runs
@@ -545,7 +545,7 @@ the [Releases page](https://github.com/ghostnet-labs/supernova/releases) says
 what changed in each. A release sends what is on `main` to every machine that
 runs [`supernova update`](#keeping-machines-up-to-date).
 
-A Mac can publish them by itself, every day at 4:00 and 16:00, an hour before the
+A Mac can publish them by itself, every day at 4 AM and 4 PM, an hour before the
 machines update:
 
 ```sh

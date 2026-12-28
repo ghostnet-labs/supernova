@@ -8,7 +8,7 @@ usage() {
 
 Description:
   Publish main as the next vX.Y.Z release, which every machine with
-  supernova update installs at 5:00 or 17:00. The message of its tag lists the
+  supernova update installs at 5 AM or 5 PM. The message of its tag lists the
   versions of the tools and apps that it was tested with, which the machines
   update to. Nothing is published unless:
     - main has a change that reaches a machine, so not only docs, tests or CI,
@@ -36,7 +36,7 @@ Description:
 Options:
   --now        Publish now, if all of that holds.
   --dry-run    Check all of that, and publish and record nothing.
-  --install    Publish by itself at 4:00 and 16:00, an hour before the updates.
+  --install    Publish by itself at 4 AM and 4 PM, an hour before the updates.
   --uninstall  Stop that.
   -h, --help   Show this help.
 
@@ -226,7 +226,7 @@ install() {
   plutil -insert StandardErrorPath -string "$state_dir/publish.log" "$agent_plist"
   unload_agent "$label"
   launchctl bootstrap "gui/$(id -u)" "$agent_plist"
-  setup_status_pass "This Mac publishes what is ready every day at 4:00 and 16:00"
+  setup_status_pass "This Mac publishes what is ready every day at 4 AM and 4 PM"
 }
 
 uninstall() {
