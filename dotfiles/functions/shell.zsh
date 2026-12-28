@@ -109,9 +109,37 @@ _normalize_setup_path() {
   path=("${normalized_path[@]}")
 }
 
+# Answer a command that takes no arguments but got some: its help, or an error.
+_help_only() {
+  if [[ $# == 2 && ( "$2" == -h || "$2" == --help ) ]]; then
+    "_${1}_help"
+    return
+  fi
+  _say usage "$1" "this command does not accept arguments"
+  return 2
+}
+
+_source_zsh_help() {
+  _say help <<'EOF'
+Usage:
+  source_zsh
+
+Description:
+  Load ~/.zshrc and the functions of supernova again, so that a change to them
+  works in this shell.
+
+Options:
+  -h, --help  Show this help.
+
+Examples:
+  source_zsh
+EOF
+}
+
 # toolbox: shell | Reload managed Zsh configuration and functions.
 # toolbox-example: source_zsh
 source_zsh() {
+  (( $# == 0 )) || { _help_only source_zsh "$@"; return }
   local helper_path function_name
   local -a managed_helpers stale_functions
 
@@ -899,7 +927,8 @@ Usage:
 Description:
   Convert epoch seconds, epoch milliseconds, ISO-8601 timestamps, and common
   date strings into Mountain time (America/Denver), UTC, relative age, and
-  epoch seconds. Times without a timezone are interpreted as Mountain time.
+  epoch seconds. Times without a timezone are interpreted as Mountain time, and
+  a time without a date as today.
 
 Options:
   -h, --help  Show this help.
@@ -909,6 +938,8 @@ Examples:
   when 1788460200000
   when 2026-09-03T18:30:00Z
   when "2026-09-03 12:30 PM MDT"
+  when 9/3/2026 12:30 PM
+  when tomorrow 5pm
   when now
 EOF
 }
@@ -985,6 +1016,19 @@ def parse_time(text):
     if clock:
         hour = int(clock[1]) % 12 + (12 if clock[4] in "pP" else 0)
         text = f"{text[:clock.start()]}{hour:02}{clock[2] or ':00'}{clock[3] or ''}{text[clock.end():]}"
+
+    # 9/3/2026, 9/3, a word for the day, or only a time.
+    day = re.match(
+        r"(?:(\d\d?)/(\d\d?)(?:/(\d{4}|\d\d))?|(yesterday|today|tomorrow))(?:,?\s+(?:at\s+)?|$)|(?=\d\d:)",
+        text, re.IGNORECASE)
+    if day:
+        date = datetime.fromtimestamp(now_epoch, MOUNTAIN).date()
+        if day[1]:
+            year = int(day[3] or date.year)
+            date = date.replace(year if year > 99 else 2000 + year, int(day[1]), int(day[2]))
+        elif day[4]:
+            date += timedelta(days=("yesterday", "today", "tomorrow").index(day[4].lower()) - 1)
+        text = f"{date} {text[day.end():]}".strip()
 
     timezone_match = re.fullmatch(r"(.+?)\s+([A-Za-z]{2,4})", text)
     if timezone_match and timezone_match.group(2).upper() in TIMEZONES:

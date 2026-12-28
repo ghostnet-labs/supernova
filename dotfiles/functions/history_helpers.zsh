@@ -54,6 +54,10 @@ _history_helpers_require() {
       return 127
     fi
   done
+  if [[ "$*" == git ]] && ! command git rev-parse --git-dir &>/dev/null; then
+    _say error "$name: not inside a Git repository"
+    return 1
+  fi
 }
 
 _history_helpers_ref() {
@@ -369,16 +373,17 @@ _httpjson_help() {
 # toolbox-example: httpjson https://api.github.com
 httpjson() {
   emulate -L zsh
-  setopt localoptions pipefail
   _history_helpers_help_requested httpjson "$@" && return 0
-  local -a reply results
+  local -a reply
+  local body
   _history_helpers_prepare httpjson 1 1 "$@" || return $?
   _history_helpers_require httpjson curl python3 || return $?
-  command curl --disable --fail --silent --show-error --max-time 30 \
-    --proto '=http,https' -- "$reply[1]" | command python3 -I -S -m json.tool
-  results=("${pipestatus[@]}")
-  (( results[1] == 0 )) || return "${results[1]}"
-  return "${results[2]}"
+  body="$(command curl --disable --fail --silent --show-error --max-time 30 \
+    --proto '=http,https' -- "$reply[1]")" || return
+  command python3 -I -S -m json.tool <<<"$body" 2>/dev/null || {
+    _say error "httpjson: the answer is not JSON"
+    return 1
+  }
 }
 
 _history_helpers_port() {

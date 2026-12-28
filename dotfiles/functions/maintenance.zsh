@@ -95,9 +95,27 @@ _newdev_homebrew() {
   _say info "supernova's own tools and apps — left to supernova update"
 }
 
+_homebrew_update_help() {
+  _say help <<'EOF'
+Usage:
+  homebrew_update
+
+Description:
+  Update the Homebrew packages that you installed yourself, and remove their old
+  versions. supernova update takes care of its own.
+
+Options:
+  -h, --help  Show this help.
+
+Examples:
+  homebrew_update
+EOF
+}
+
 # toolbox: maintenance | Update your own Homebrew packages and clean up old versions.
 # toolbox-example: homebrew_update
 homebrew_update() {
+  (( $# == 0 )) || { _help_only homebrew_update "$@"; return }
   _newdev_run _newdev_homebrew
 }
 
@@ -197,9 +215,27 @@ _newdev_repositories() {
   done
 }
 
+_pull_repos_help() {
+  _say help <<'EOF'
+Usage:
+  pull_repos
+
+Description:
+  Get the newest commits of the Git repositories in ~/dev that have no changes
+  of your own and can move forward without a merge. The others stay as they are.
+
+Options:
+  -h, --help  Show this help.
+
+Examples:
+  pull_repos
+EOF
+}
+
 # toolbox: maintenance git | Update safe Git repositories.
 # toolbox-example: pull_repos
 pull_repos() {
+  (( $# == 0 )) || { _help_only pull_repos "$@"; return }
   _newdev_run _newdev_repositories
 }
 

@@ -17,6 +17,7 @@ printf '%s\n' \
   "#!$real_python" \
   'import json, os, pathlib, sys' \
   'name = pathlib.Path(sys.argv[0]).name' \
+  'if sys.argv[1:] == ["rev-parse", "--git-dir"]: sys.exit()' \
   'pathlib.Path(os.environ["HISTORY_HELPER_TRACE"]).write_text(json.dumps([name, *sys.argv[1:]]))' \
   'if name == "curl": print(os.environ.get("HISTORY_HELPER_CURL_BODY", "{\"ok\": true}"))' \
   'sys.exit(int(os.environ.get("HISTORY_HELPER_EXIT", "0")))' \
@@ -113,6 +114,7 @@ expect_status 23 sshproxy example-host
 HISTORY_HELPER_EXIT=0
 export HISTORY_HELPER_CURL_BODY='not json'
 expect_status 1 httpjson https://example.com/status
+assert_equals "$(<"$tmp_root/output")" "✗  httpjson: the answer is not JSON"
 unset HISTORY_HELPER_CURL_BODY
 
 # Reject invalid input before calling a dependency.
@@ -143,6 +145,12 @@ expect_status 127 httpstatus https://example.com
 expect_status 127 httpjson https://example.com
 expect_status 127 sshproxy example-host
 path=("${original_path[@]}")
+
+# Git itself would print its whole usage.
+for helper in gdiff gstaged glog gahead gbehind gfiles; do
+  (cd "$tmp_root" && expect_status 1 "$helper") || exit 1
+  assert_equals "$(<"$tmp_root/output")" "✗  $helper: not inside a Git repository"
+done
 
 # A real Git fixture verifies that -- does not accidentally leave glob pathspecs.
 (

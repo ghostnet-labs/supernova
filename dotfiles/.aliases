@@ -15,10 +15,10 @@ fi
 alias bat='bat --style=plain --theme=ansi'
 
 # git aliases
-alias gl='git log --oneline --decorate --stat origin/main..HEAD'
+alias gl='_git_default_branch; git log --oneline --decorate --stat "${REPLY:-origin/main}..HEAD"'
 alias gs='git status -sb'
 alias gdnc='git diff --stat'
-alias gdnp='git diff --stat origin/main..HEAD'
+alias gdnp='_git_default_branch; git diff --stat "${REPLY:-origin/main}..HEAD"'
 
 #alternatives
 #find

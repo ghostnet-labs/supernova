@@ -29,6 +29,9 @@ _next_in_parallel() {
   shift _parallel_fds
 }
 
+# Count the commits of $1 that are not on $2. A rebase merge gives them new ids there.
+_new_commits() { command git rev-list --count --cherry-pick --right-only "$2...$1" 2>/dev/null | tr -d '\n' }
+
 # Set REPLY to the full name of the default branch: origin's, or else a local one.
 _git_default_branch() {
   REPLY="$(command git symbolic-ref --quiet refs/remotes/origin/HEAD 2>/dev/null)" && return
@@ -100,13 +103,26 @@ _origin_relation() {
   fi
 }
 
+_groot_help() {
+  _say help <<'EOF'
+Usage:
+  groot
+
+Description:
+  Go to the top folder of the Git worktree that you are in.
+
+Options:
+  -h, --help  Show this help.
+
+Examples:
+  groot
+EOF
+}
+
 # toolbox: git navigation | Jump to the root of the current Git worktree.
 # toolbox-example: groot
 groot() {
-  (( $# == 0 )) || {
-    _say error "groot: this command does not accept arguments"
-    return 2
-  }
+  (( $# == 0 )) || { _help_only groot "$@"; return }
 
   local root
   root="$(command git rev-parse --show-toplevel 2>/dev/null)" || {
@@ -320,6 +336,9 @@ Examples:
 EOF
 }
 
+# For _next_in_parallel in branches.
+_branches_new_commits() { _new_commits "${open_branches[$1]}" "$main_ref" }
+
 # toolbox: git | Audit local branches against origin and the main branch.
 # toolbox-args: [--cached]
 # toolbox-example: branches
@@ -399,10 +418,17 @@ branches() {
 
   local merged_branch
   local -A merged_branches
+  local -a open_branches
+  local -i open_index=0
   if [[ -n "$main_ref" ]]; then
     while IFS= read -r merged_branch; do
       [[ -n "$merged_branch" ]] && merged_branches[$merged_branch]=1
     done < <(command git for-each-ref --merged="$main_ref" --format='%(refname:short)' refs/heads 2>/dev/null)
+    open_branches=(${(f)"$(command git for-each-ref --no-merged="$main_ref" --format='%(refname:short)' refs/heads 2>/dev/null)"})
+    for merged_branch in $open_branches; do
+      _next_in_parallel _branches_new_commits $(( ++open_index )) ${#open_branches}
+      [[ "$REPLY" == 0 ]] && merged_branches[$merged_branch]=1
+    done
   fi
 
   local branch head upstream_ref age track state main_relation origin display_worktree
@@ -534,7 +560,7 @@ _worktrees_row() {
     print -rn -- $'\0'"unavailable"
   elif [[ -z "$main_ref" ]]; then
     print -rn -- $'\0'"no-ref"
-  elif command git merge-base --is-ancestor "$head" "$main_ref"; then
+  elif [[ "$(_new_commits "$head" "$main_ref")" == 0 ]]; then
     print -rn -- $'\0'"merged"
   else
     print -rn -- $'\0'"unique"
@@ -824,6 +850,7 @@ repos() {
     command find "$root" -mindepth 1 -maxdepth 3 -name .git \
       \( -type d -o -type f \) -print0 2>/dev/null
   )
+  seeds=("${(@o)seeds}")
 
   for (( seed_number = 1; seed_number <= ${#seeds}; seed_number++ )); do
     seed="${seeds[$seed_number]}"
@@ -1025,6 +1052,7 @@ stashes() {
     command find "$root" -mindepth 1 -maxdepth 3 -name .git \
       \( -type d -o -type f \) -print0 2>/dev/null
   )
+  seeds=("${(@o)seeds}")
 
   for (( seed_number = 1; seed_number <= ${#seeds}; seed_number++ )); do
     _next_in_parallel _stashes_seed $seed_number ${#seeds}

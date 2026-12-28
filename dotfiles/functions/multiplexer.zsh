@@ -237,9 +237,13 @@ tw () {
     -H|--herdr) requested_backend="herdr"; shift ;;
   esac
 
-  if [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
+  if (( ${argv[(I)(-h|--help)]} )); then
     _tw_help
     return 0
+  fi
+  if (( $# > 1 )); then
+    _say usage tw "wrong number of arguments"
+    return 2
   fi
 
   local backend current="$(_tw_current)"
