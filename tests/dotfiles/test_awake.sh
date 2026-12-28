@@ -36,8 +36,10 @@ if [[ "$(uname -s)" == Darwin ]]; then
   plutil -lint "$root/apps/awake/Info.plist" >/dev/null
   sdk_version="$(xcrun --sdk macosx --show-sdk-version)"
   if [[ "${sdk_version%%.*}" -ge 15 ]]; then
-    xcrun swiftc -typecheck -parse-as-library -swift-version 5 -target arm64-apple-macosx15.0 \
-      -sdk "$(xcrun --sdk macosx --show-sdk-path)" "$root/apps/awake/Sources/Awake.swift"
+    awk '/^@main$/ { exit } { print }' "$root/apps/awake/Sources/Awake.swift" >"$tmp/AwakeApp.swift"
+    xcrun swiftc -parse-as-library -swift-version 5 -target arm64-apple-macosx15.0 \
+      -sdk "$(xcrun --sdk macosx --show-sdk-path)" "$tmp/AwakeApp.swift" "$root/tests/dotfiles/fixtures/awake.swift" -o "$tmp/check-awake"
+    "$tmp/check-awake"
     AWAKE_BUILD_DIR="$tmp/compiled" bash "$root/apps/awake/build.sh" >/dev/null
   else
     printf 'SKIP: Awake Swift build requires macOS SDK 15 (found %s)\n' "$sdk_version"
