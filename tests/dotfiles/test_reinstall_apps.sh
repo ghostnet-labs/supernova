@@ -46,18 +46,18 @@ run="$tmp/dotfiles/.bin/reinstall-apps"
 status=0
 output="$("$run")" || status=$?
 assert_equals "$status" 1
-assert_contains "$output" "→  Rebuilding 3 app(s) in parallel"
+assert_contains "$output" "→  Rebuilding 3 app(s)"
 assert_contains "$output" "✓  alpha ("
 assert_contains "$output" "✓  beta ("
 assert_contains "$output" "✗  gamma ("
 assert_contains "$output" "error: gamma build broke"
-assert_contains "$output" "✗  1 of 3 apps failed: gamma"
+assert_contains "$output" "✗  1 of 3 app(s) failed: gamma"
 assert_not_contains "$output" $'\e['
 assert_equals "$(sort "$CALLS")" $'alpha --install\nbeta-app --install'
 
 : >"$CALLS"
 output="$("$run" beta alpha)"
-assert_contains "$output" "✓  Reinstalled 2 app(s) in"
+assert_contains "$output" "✓  Rebuilt 2 app(s) in"
 assert_equals "$(sort "$CALLS")" $'alpha --install\nbeta-app --install'
 
 status=0
@@ -75,7 +75,7 @@ git -C "$tmp" add -A
 git -C "$tmp" -c user.name=test -c user.email=test@example.com commit -qm "test: fixture"
 : >"$CALLS"
 output="$("$run" --stale alpha beta)"
-assert_contains "$output" "✓  Reinstalled 2 app(s) in"
+assert_contains "$output" "✓  Rebuilt 2 app(s) in"
 assert_equals "$(sort "$CALLS")" $'alpha --install\nbeta-app --install'
 [[ -s "$tmp/.local/app-builds/alpha" && -s "$tmp/.local/app-builds/beta" ]] || fail_test "installs were not recorded"
 
@@ -136,7 +136,7 @@ printf '#!/usr/bin/env bash\necho "error: codex not found" >&2\nexit 3\n' >"$tmp
 chmod +x "$tmp/dotfiles/.bin/alpha"
 output="$("$run" --stale alpha beta)" || fail_test "an app waiting for a tool failed --stale"
 assert_contains "$output" '•  alpha skipped: codex not found'
-assert_contains "$output" '✓  Reinstalled 1 app(s) in'
+assert_contains "$output" '✓  Rebuilt 1 app(s) in'
 [[ ! -e "$tmp/.local/app-builds/alpha" ]] || fail_test "a skipped app was recorded"
 status=0
 "$run" alpha >/dev/null || status=$?
