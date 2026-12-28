@@ -184,7 +184,7 @@ case "${1:-}" in
   --git-is-ready) git_is_ready; exit ;;
 esac
 
-real_gh || { printf 'gh is not installed; run ./setup.sh --fix in the supernova checkout\n' >&2; exit 127; }
+real_gh || { printf 'gh is not installed; run supernova fix\n' >&2; exit 127; }
 case "${1:-} ${2:-}" in
   # The account that owns or can write to repository or address $2.
   '--account-for '*) name="$(repository "$2")" && account_for "$name" 3< <(chosen); exit ;;
