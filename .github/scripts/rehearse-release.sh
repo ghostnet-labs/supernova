@@ -144,6 +144,8 @@ mac_rehearse() {
   # Everything here gets supernova from the copy in this folder.
   export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="url.$PWD/supernova.git.insteadOf"
   export GIT_CONFIG_VALUE_0=https://github.com/ghostnet-labs/supernova.git
+  # The next rehearsal uses them again (keep_downloads).
+  export SUPERNOVA_KEEP_DOWNLOADS=true
   updater="$HOME/dev/supernova/dotfiles/.bin/supernova-update"
 
   echo 'bootstrap.sh of the last release failed' >stopped

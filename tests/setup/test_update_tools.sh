@@ -25,6 +25,7 @@ printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' \
   '"info --json=v2 --cask"*) printf "{\"casks\":[{\"artifacts\":[{\"app\":[\"%s.app\"]}]}]}" "$4" ;;' \
   '"list --formula --versions --multiple") cat "$HOME/multiple" 2>/dev/null || true ;;' \
   '"deps --union --formula"*) echo library ;;' \
+  '--cache) echo "$HOME/cache" ;;' \
   '*) echo "brew $*" >>"$CALLS" ;;' \
   'esac' \
   '[[ "$1" != upgrade ]] || for name in "$@"; do' \
@@ -150,6 +151,18 @@ assert_equals "$(<"$LOCK")" "$lock"
 printf '%s\n' 'fzf 2.0 3.0' 'library 1.0 2.0' 'own 1.0 2.0' >"$HOME/multiple"
 update_tools
 assert_equals "$(calls)" 'brew cleanup fzf library'
+
+# So does the installer of an app that supernova manages, except in a rehearsal.
+rm "$HOME/multiple"
+mkdir -p "$HOME/cache/Cask"
+touch "$HOME/cache/Cask/app--1.0.zip" "$HOME/cache/Cask/own--1.0.zip"
+tested 'formula fzf 3.0' 'cask app 2.0' 'cask self 2.0'
+SUPERNOVA_KEEP_DOWNLOADS=true update_tools
+assert_equals "$(calls)" ''
+update_tools
+assert_equals "$(calls)" 'brew cleanup --prune=all app'
+rm "$HOME/cache/Cask/app--1.0.zip"
+printf '%s\n' 'fzf 2.0 3.0' 'library 1.0 2.0' >"$HOME/multiple"
 
 if [[ "$(uname -s)" == Darwin ]]; then
   printf '/opt/homebrew/Cellar/%s\n' fzf/3.0/bin/fzf library/1.0/lib/library.dylib >"$HOME/files"

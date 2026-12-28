@@ -175,9 +175,19 @@ managed_formulas() {
   "$SETUP_BREW_BIN" deps --union --formula $names
 }
 
-# Remove the old versions that nothing uses anymore.
+# Remove the installers of the apps, up to 750 MB each, and the old versions that
+# nothing uses anymore.
 clean_up() {
-  local several running installed name versions version old=()
+  local several running installed kind name versions version old=() installers=() cache
+  # A rehearsal of a release keeps them for the next one.
+  if [[ -z "${SUPERNOVA_KEEP_DOWNLOADS:-}" ]]; then
+    cache="$("$SETUP_BREW_BIN" --cache)"
+    while read -r kind name version; do
+      [[ "$kind" == cask ]] && compgen -G "$cache/Cask/$name--*" >/dev/null || continue
+      installers+=("$name")
+    done < <(tested_versions)
+    ((${#installers[@]} == 0)) || "$SETUP_BREW_BIN" cleanup --prune=all "${installers[@]}"
+  fi
   several="$("$SETUP_BREW_BIN" list --formula --versions --multiple |
     awk 'NR == FNR { managed[$1]; next } $1 in managed' <(managed_formulas) -)"
   [[ -n "$several" ]] || return 0
