@@ -113,6 +113,8 @@ else
     print -r -- '  "map auto_home 0B 0B 0B 100% /home" \'
     print -r -- '  "shared disk 9G 4G 5G 44% /mnt" \'
     print -r -- '  "devfs 205K 205K 0B 100% /dev" \'
+    print -r -- '  "/dev/disk3s6 460G 12G 35G 26% /System/Volumes/VM" \'
+    print -r -- '  "/dev/disk3s5 460G 389G 35G 92% /System/Volumes/Data" \'
     print -r -- '  "server:/volume 15T 8.7T 5.5T 62% /net/shared data"'
   } >"$mounts_bin/df"
 fi
@@ -124,11 +126,11 @@ mounts_output="$({
   rehash
   mounts
 })" || fail_test "mounts report failed"
-print -r -- "$mounts_output" | command grep -Eq '^DEVICE +TYPE +SIZE +USED +AVAIL +USE +MOUNT$' || fail_test "mounts table header is missing"
+print -r -- "$mounts_output" | command grep -Eq '^MOUNT +(TYPE +)?SIZE +USED +AVAIL +USE  DEVICE$' || fail_test "mounts table header is missing"
 assert_contains "$mounts_output" "/dev/root"
 assert_contains "$mounts_output" "server:/volume"
 assert_contains "$mounts_output" "/net/shared data"
-print -r -- "$mounts_output" | command grep -Eq '^shared disk +(-|ext4) +9G +4G +5G +44%  /mnt$' || fail_test "mounts moved the columns of a device with a space in its name"
+print -r -- "$mounts_output" | command grep -Eq '^/mnt +(ext4 +)?9G +4G +5G +44%  shared disk$' || fail_test "mounts moved the columns of a device with a space in its name"
 if [[ "$OSTYPE" == linux* ]]; then
   assert_contains "$(<$mounts_call_log)" "-x tmpfs"
   assert_contains "$(<$mounts_call_log)" "-x overlay"
@@ -136,6 +138,9 @@ else
   [[ "$(<$mounts_call_log)" == "-Ph" ]] || fail_test "mounts passed unexpected df arguments on $OSTYPE"
   assert_not_contains "$mounts_output" "devfs"
   assert_not_contains "$mounts_output" "auto_home"
+  assert_not_contains "$mounts_output" "TYPE"
+  assert_not_contains "$mounts_output" "/System/Volumes/VM"
+  assert_contains "$mounts_output" "/System/Volumes/Data"
 fi
 
 mounts_status=0

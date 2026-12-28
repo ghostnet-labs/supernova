@@ -144,7 +144,7 @@ Usage:
 Description:
   Show capacity and utilization for mounted filesystems. Physical, network,
   and user filesystems are retained; temporary, kernel, and container-layer
-  filesystems are omitted.
+  filesystems are omitted, and so are the volumes macOS keeps for itself.
 
 Options:
   -h, --help  Show this help.
@@ -198,12 +198,18 @@ mounts() {
   local table
   table="$(command awk -v has_type="$has_type" '
     BEGIN {
-      device_width = 6
+      mount_width = 5
       type_width = 4
       size_width = 4
       used_width = 4
       avail_width = 5
       use_width = 3
+    }
+    function row(mount, type, size, used, avail, use, device) {
+      printf "%-*s  ", mount_width, mount
+      if (has_type == "true") printf "%-*s  ", type_width, type
+      printf "%*s  %*s  %*s  %*s  %s\n", size_width, size, used_width, used,
+        avail_width, avail, use_width, use, device
     }
     NR == 1 { next }
     {
@@ -211,17 +217,19 @@ mounts() {
       device = $1
       first = has_type == "true" ? 6 : 5
       for (at = first; at < NF && $at !~ /^([0-9]+%|-)$/; at++) device = device " " $(at - first + 2)
-      type = has_type == "true" ? $(at - 4) : "-"
+      type = $(at - 4)
       size = $(at - 3)
       used = $(at - 2)
       avail = $(at - 1)
       use = $at
-      if (has_type != "true" && device ~ /^(devfs$|map )/) next
 
       mount = $(at + 1)
       for (field_index = at + 2; field_index <= NF; field_index++) {
         mount = mount " " $field_index
       }
+      # The volumes macOS keeps for itself, next to the one with your files.
+      if (has_type != "true" && mount != "/System/Volumes/Data" &&
+          (device ~ /^(devfs$|devices |map )/ || mount ~ /^\/(System|private\/var\/run|Volumes\/Recovery)(\/|$)/)) next
       row_count++
       devices[row_count] = device
       types[row_count] = type
@@ -230,7 +238,7 @@ mounts() {
       available[row_count] = avail
       uses[row_count] = use
       mounts[row_count] = mount
-      if (length(device) > device_width) device_width = length(device)
+      if (length(mount) > mount_width) mount_width = length(mount)
       if (length(type) > type_width) type_width = length(type)
       if (length(size) > size_width) size_width = length(size)
       if (length(used) > used_width) used_width = length(used)
@@ -239,14 +247,10 @@ mounts() {
     }
     END {
       if (row_count == 0) exit
-      printf "%-*s  %-*s  %*s  %*s  %*s  %*s  %s\n", device_width, "DEVICE",
-        type_width, "TYPE", size_width, "SIZE", used_width, "USED",
-        avail_width, "AVAIL", use_width, "USE", "MOUNT"
+      row("MOUNT", "TYPE", "SIZE", "USED", "AVAIL", "USE", "DEVICE")
       for (row_index = 1; row_index <= row_count; row_index++) {
-        printf "%-*s  %-*s  %*s  %*s  %*s  %*s  %s\n", device_width,
-          devices[row_index], type_width, types[row_index], size_width,
-          sizes[row_index], used_width, used_values[row_index], avail_width,
-          available[row_index], use_width, uses[row_index], mounts[row_index]
+        row(mounts[row_index], types[row_index], sizes[row_index], used_values[row_index],
+          available[row_index], uses[row_index], devices[row_index])
       }
     }
   ' <<<"$df_output")"
