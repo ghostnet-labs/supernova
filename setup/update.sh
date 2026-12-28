@@ -759,10 +759,12 @@ scheduled() { printf 'update\n'; ! takes_requests || printf 'asked\n'; }
 # Take over the schedule of a release that changed it, on a machine that updates by
 # itself. launchd ends a job that it unloads, so that waits until the running update is
 # over, in a process group of its own. That update can have gone back to a release
-# without this file, which keeps its schedule.
+# without this file, which keeps its schedule. A copy of the checkout, such as one that
+# runs the tests, leaves the schedule of the real one alone.
 refresh_schedule() {
   local job run
-  updates_by_itself || return 0
+  grep -qsF -e ">$(xml_escape "$repo_dir")/dotfiles/" -e "\"$repo_dir/dotfiles/" \
+    "$agents_dir/local.supernova-update.plist" "$units_dir/supernova-update.service" || return 0
   run="$(cat "$state_dir/lock/pid" 2>/dev/null)" || run=""
   for job in $(scheduled); do
     if is_macos; then

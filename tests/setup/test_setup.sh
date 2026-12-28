@@ -8,6 +8,9 @@ REPO_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
 SETUP="$REPO_DIR/setup.sh"
 TMP_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/setup-command-test.XXXXXX")"
 ENV_FILE="$TMP_ROOT/env.zsh"
+# --fix also renews the schedule of the updates, which is in the home folder.
+export HOME="$TMP_ROOT/home"
+mkdir "$HOME"
 
 cleanup() {
   rm -rf -- "$TMP_ROOT"
