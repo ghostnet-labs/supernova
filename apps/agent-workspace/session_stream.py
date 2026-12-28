@@ -86,6 +86,14 @@ class JsonlCache:
             directory.mkdir(parents=True, exist_ok=True, mode=0o700)
         except OSError:
             directory = None
+        else:
+            # A conversation that is deleted leaves its file here.
+            for file in directory.glob("*.json"):
+                try:
+                    if time.time() - file.stat().st_mtime > 30 * 86400:
+                        file.unlink()
+                except OSError:
+                    pass
         return cls(directory, version=version)
 
     def disk_path(self, path):

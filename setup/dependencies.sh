@@ -167,6 +167,8 @@ SETUP_RETIRED_FILES=(
   "|Library/HTTPStorages/local.worktree-manager"
   "|Library/Preferences/local.worktree-manager.plist"
   "|Library/Preferences/local.agent-control-center.plist"
+  "|Library/Caches/ghostnet-swiftc-cache"
+  "|.local/state/setup-bootstrap"
 )
 # Tools and apps that were dropped too, but stay where they are installed, because
 # people may use them themselves.
