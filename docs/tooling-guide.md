@@ -245,7 +245,7 @@ records its own new commands through Atuin. `toolbox --history` sees them on its
 next use.
 Automatic Atuin cloud synchronization is disabled in this setup.
 
-A computer that keeps itself up to date does so every day at 5:00 and 17:00, or at the
+A computer that keeps itself up to date does so every day at 5 AM and 5 PM, or at the
 next wake or start. It gets the newest release of this repository, its macOS apps, and
 the tools and apps that supernova installs, in versions that were tested together. In a
 terminal:

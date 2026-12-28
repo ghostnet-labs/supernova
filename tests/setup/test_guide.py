@@ -465,7 +465,7 @@ class GuideTest(unittest.TestCase):
     def test_already_set_up(self) -> None:
         checkout = self.set_up()
         t = self.start("again")
-        self.assertIn("Everything works. Last updated today at 5:00.", t.wait("nothing to do"))
+        self.assertIn("Everything works. Last updated today at 5 AM.", t.wait("nothing to do"))
         t.press(ENTER)
         self.assertEqual(t.end()[0], 0)
         self.assertNotIn("--fix", self.calls())

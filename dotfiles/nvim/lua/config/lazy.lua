@@ -36,6 +36,14 @@ require("lazy").setup({
     -- Load the language servers right after a file shows instead of before. A
     -- function, because a table would only be added to LazyVim's own events.
     { "neovim/nvim-lspconfig", event = function() return { "VeryLazy" } end },
+    -- LazyVim's clocks with AM and PM
+    {
+      "nvim-lualine/lualine.nvim",
+      opts = function(_, opts)
+        opts.sections.lualine_z = { function() return " " .. os.date("%-I:%M %p") end }
+      end,
+    },
+    { "folke/snacks.nvim", opts = { notifier = { date_format = "%-I:%M %p" } } },
   },
   defaults = {
     -- By default, only LazyVim plugins will be lazy-loaded. Your custom plugins will load during startup.

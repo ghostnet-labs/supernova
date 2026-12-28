@@ -17,6 +17,9 @@
 	autoStash = true
 [merge]
 	conflictStyle = diff3
+[log]
+	# Times with AM and PM in a terminal. Programs that read the log get Git's own format.
+	date = auto:format-local:%a %b %-d, %Y %-I:%M %p
 [diff]
 	algorithm = histogram
 	colorMoved = default

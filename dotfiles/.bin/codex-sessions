@@ -455,12 +455,12 @@ def session_title(row: dict[str, object]) -> str:
 
 
 def local_time(timestamp: float) -> str:
-    return datetime.fromtimestamp(timestamp).astimezone().strftime("%Y-%m-%d %H:%M")
+    return datetime.fromtimestamp(timestamp).astimezone().strftime("%Y-%m-%d %-I:%M %p")
 
 
 def compact_local_time(timestamp: float) -> str:
     local = datetime.fromtimestamp(timestamp).astimezone()
-    return f"{local.month}/{local.day} {local:%H:%M}"
+    return f"{local.month}/{local.day} {local:%-I:%M %p}"
 
 
 def parse_start_timestamp(value: object, fallback: float) -> float:
@@ -1068,41 +1068,41 @@ def render_table(rows: list[dict[str, object]], links_enabled: bool, color_enabl
     if terminal_width >= 180:
         columns = [
             ("ID", 14, lambda row: row.get("display_id", str(row["session_id"])[:8])), ("TYPE", 5, lambda row: row["client_type"]),
-            ("CREATED", 11, lambda row: row["started_at_compact"]), ("STATUS", 8, lambda row: row["status"]),
+            ("CREATED", 14, lambda row: row["started_at_compact"]), ("STATUS", 8, lambda row: row["status"]),
             ("ELAPSED", 11, lambda row: row["state_elapsed"]),
             ("CWD", 24, lambda row: relative_cwd(row["cwd"])), ("GIT", 22, lambda row: row["git_summary"]),
             ("MODEL", 15, lambda row: row["model"]), ("U/A", 9, lambda row: metric_pair(row, "user_turns", "assistant_messages")),
             ("C/S/A", 11, lambda row: metric_triplet(row, ("task_completes", "task_starts", "aborted_turns"))),
             ("TOKENS", 10, lambda row: number_text(row["tokens_total"])),
-            ("TASK / LAST REQUEST", max(19, terminal_width - 151), lambda row: row.get("table_detail", row["last_user_request"])),
+            ("TASK / LAST REQUEST", max(19, terminal_width - 154), lambda row: row.get("table_detail", row["last_user_request"])),
         ]
     elif terminal_width >= 160:
         columns = [
             ("ID", 14, lambda row: row.get("display_id", str(row["session_id"])[:8])), ("TYPE", 5, lambda row: row["client_type"]),
-            ("CREATED", 11, lambda row: row["started_at_compact"]), ("STATUS", 8, lambda row: row["status"]),
+            ("CREATED", 14, lambda row: row["started_at_compact"]), ("STATUS", 8, lambda row: row["status"]),
             ("ELAPSED", 11, lambda row: row["state_elapsed"]),
             ("CWD", 19, lambda row: relative_cwd(row["cwd"])), ("GIT", 20, lambda row: row["git_summary"]),
             ("MODEL", 15, lambda row: row["model"]),
             ("C/S/A", 11, lambda row: metric_triplet(row, ("task_completes", "task_starts", "aborted_turns"))),
             ("TOKENS", 10, lambda row: number_text(row["tokens_total"])),
-            ("TASK / LAST REQUEST", max(19, terminal_width - 134), lambda row: row.get("table_detail", row["last_user_request"])),
+            ("TASK / LAST REQUEST", max(19, terminal_width - 137), lambda row: row.get("table_detail", row["last_user_request"])),
         ]
     elif terminal_width >= 140:
         columns = [
-            ("ID", 14, lambda row: row.get("display_id", str(row["session_id"])[:8])), ("CREATED", 11, lambda row: row["started_at_compact"]),
+            ("ID", 14, lambda row: row.get("display_id", str(row["session_id"])[:8])), ("CREATED", 14, lambda row: row["started_at_compact"]),
             ("STATUS", 8, lambda row: row["status"]), ("ELAPSED", 11, lambda row: row["state_elapsed"]),
-            ("CWD", 26, lambda row: relative_cwd(row["cwd"])),
+            ("CWD", 25, lambda row: relative_cwd(row["cwd"])),
             ("GIT", 20, lambda row: row["git_summary"]),
             ("C/S/A", 11, lambda row: metric_triplet(row, ("task_completes", "task_starts", "aborted_turns"))),
             ("TOKENS", 10, lambda row: number_text(row["tokens_total"])),
-            ("TASK / LAST REQUEST", max(19, terminal_width - 119), lambda row: row.get("table_detail", row["last_user_request"])),
+            ("TASK / LAST REQUEST", max(19, terminal_width - 121), lambda row: row.get("table_detail", row["last_user_request"])),
         ]
     else:
         columns = [
-            ("ID", 14, lambda row: row.get("display_id", str(row["session_id"])[:8])), ("CREATED", 11, lambda row: row["started_at_compact"]),
+            ("ID", 14, lambda row: row.get("display_id", str(row["session_id"])[:8])), ("CREATED", 14, lambda row: row["started_at_compact"]),
             ("STATUS", 8, lambda row: row["status"]),
             ("CWD", 20, lambda row: relative_cwd(row["cwd"])),
-            ("TASK / LAST REQUEST", max(20, terminal_width - 57), lambda row: row.get("table_detail", row["last_user_request"])),
+            ("TASK / LAST REQUEST", max(20, terminal_width - 60), lambda row: row.get("table_detail", row["last_user_request"])),
         ]
     rendered_rows = [[compact_text(getter(row), width) for _, width, getter in columns] for row in rows]
     widths = [max(len(header), *(len(row[index]) for row in rendered_rows)) for index, (header, _, _) in enumerate(columns)]
@@ -1266,7 +1266,7 @@ def watch(options: argparse.Namespace, arguments: str) -> int:
             last_size = size
             captured = io.StringIO()
             report(options, captured, captured, True, cache=cache)
-            lines = [f"Every {interval}s: codex-sessions {arguments}    {time.ctime()}", "", *captured.getvalue().splitlines()]
+            lines = [f"Every {interval}s: codex-sessions {arguments}    {time.strftime('%a %b %-d %-I:%M:%S %p')}", "", *captured.getvalue().splitlines()]
             if size.lines and len(lines) >= size.lines:
                 lines[size.lines - 2:] = [f"… {len(lines) - size.lines + 2} more lines"]
             prefix = "\033[?2026h\033[H" + ("\033[2J\033[3J" if resized else "")

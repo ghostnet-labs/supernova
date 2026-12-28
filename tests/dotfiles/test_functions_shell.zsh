@@ -367,8 +367,8 @@ assert_contains "$when_help" $'\n\nOptions:'
 assert_contains "$when_help" $'\n\nExamples:'
 
 when_epoch="$(TZ=UTC _WHEN_NOW_EPOCH=1788467400 when 1788460200)" || fail_test "when epoch conversion failed"
-assert_contains "$when_epoch" "Mountain: 2026-09-03 12:30:00 MDT"
-assert_contains "$when_epoch" "UTC:      2026-09-03 18:30:00 UTC"
+assert_contains "$when_epoch" "Mountain: 2026-09-03 12:30:00 PM MDT"
+assert_contains "$when_epoch" "UTC:      2026-09-03 6:30:00 PM UTC"
 assert_contains "$when_epoch" "Relative: 2 hours ago"
 assert_contains "$when_epoch" "Epoch:    1788460200"
 
@@ -396,6 +396,11 @@ when_rfc2822_est="$(TZ=UTC _WHEN_NOW_EPOCH=1788467400 when "Mon, 07 Dec 2026 10:
 
 when_mountain="$(TZ=UTC _WHEN_NOW_EPOCH=1788467400 when "2026-09-03 12:30")" || fail_test "when implicit Mountain conversion failed"
 [[ "$when_mountain" == "$when_epoch" ]] || fail_test "when implicit Mountain time differs from epoch"
+
+for when_text in "2026-09-03 12:30 PM MDT" "2026-09-03 12:30pm" "2026-09-03 6:30 PM UTC" "Thu, 03 Sep 2026 6:30:00 PM GMT"; do
+  [[ "$(TZ=UTC _WHEN_NOW_EPOCH=1788467400 when "$when_text")" == "$when_epoch" ]] || fail_test "when read $when_text wrong"
+done
+assert_contains "$(when "2026-09-03 12 AM")" "Mountain: 2026-09-03 12:00:00 AM MDT"
 
 when_future="$(TZ=UTC _WHEN_NOW_EPOCH=1788201000 when 1788460200)" || fail_test "when future conversion failed"
 assert_contains "$when_future" "Relative: in 3 days"
