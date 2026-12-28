@@ -3,7 +3,7 @@
 set -euo pipefail
 
 usage() {
-  printf '%s\n' 'Usage:
+  setup_status_help 'Usage:
   .github/scripts/publish-release.sh ACTION
 
 Description:
@@ -11,32 +11,34 @@ Description:
   supernova-update installs at 5:00 or 17:00. The message of its tag lists the
   versions of the tools and apps that it was tested with, which the machines
   update to. Nothing is published unless:
-    - main has a change that reaches a machine, so not only docs, tests or CI, or
-      the last release is a week old, so that new versions of the tools go out
+    - main has a change that reaches a machine, so not only docs, tests or CI,
+      or the last release is a week old, so that new versions of the tools go
+      out
     - all its checks passed on GitHub
     - the last update of this Mac went well
     - rehearse-release.sh passes with it, which takes about 20 minutes
 
-  A rehearsal that fails is done once more. One that could not start, such as for
-  lack of disk space, is only worth a notification the second time.
+  A rehearsal that fails is done once more. One that could not start, such as
+  for lack of disk space, is only worth a notification the second time.
 
-  maintain-release.py then has Claude Code fix what failed in a rehearsal or on
-  GitHub, up to three times a day. It merges a fix that passes a rehearsal and all
-  checks, and asks you about one that changes a test, a setting or a rule. Once a
-  week it also updates the versions that supernova pins itself.
+  maintain-release.py then has Claude Code fix what failed in a rehearsal or
+  on GitHub, up to three times a day. It merges a fix that passes a rehearsal
+  and all checks, and asks you about one that changes a test, a setting or a
+  rule. Once a week it also updates the versions that supernova pins itself.
 
-  After a release that broke this Mac, the one that fixes it is made by hand, with
-  gh release create.
+  After a release that broke this Mac, the one that fixes it is made by hand,
+  with gh release create.
 
-  The result shows as a notification when a release was published or stopped, and
-  as "releases" in supernova-update on every machine that shares its results.
+  The result shows as a notification when a release was published or stopped,
+  and as "releases" in supernova-update on every machine that shares its
+  results.
 
 Options:
   --now        Publish now, if all of that holds.
   --dry-run    Check all of that, and publish and record nothing.
   --install    Publish by itself at 4:00 and 16:00, an hour before the updates.
   --uninstall  Stop that.
-  -h, --help   Show this help message and exit.
+  -h, --help   Show this help.
 
 Examples:
   .github/scripts/publish-release.sh --dry-run
