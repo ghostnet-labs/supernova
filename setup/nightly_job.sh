@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Sourced by update.sh, update-tools.sh and .github/scripts/publish-release.sh,
-# the jobs that launchd or systemd runs.
+# Sourced by update.sh, update-tools.sh, live.sh and
+# .github/scripts/publish-release.sh, the jobs that launchd or systemd runs.
 
 # Save what setup.sh --check of the checkout in repo_dir prints as file $1, and
 # print its number of failures. A check that can't finish counts as more than any
@@ -81,3 +81,13 @@ unload_agent() {
     sleep 0.1
   done
 }
+
+xml_escape() { sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g' <<<"$1"; }
+
+# Whether env_file says that this is a work machine.
+is_work_machine() (
+  unset WORK_ENV
+  # shellcheck disable=SC1090
+  [[ ! -r "$env_file" ]] || source "$env_file"
+  [[ "${WORK_ENV:-false}" == true ]]
+)
