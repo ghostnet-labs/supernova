@@ -55,7 +55,7 @@ printf '%s\n' '#!/bin/sh' 'echo "✗  the old rehearsal"' 'exit 1' >"$tmp/supern
 script="$tmp/supernova/.github/scripts/publish-release.sh"
 state="$tmp/supernova/.local/update"
 mkdir -p "$state"
-# updated RESULT VERSION is the last result of supernova-update here.
+# updated RESULT VERSION is the last result of supernova update here.
 updated() { printf 'test-mac\t%s\t%s\t2026-01-01 05:00\tmessage of the update\n' "$1" "$2" >"$state/last"; }
 updated ok v0.1.9
 

@@ -299,7 +299,7 @@ def commands(home):
         "type": "user", "sessionId": session.stem, "uuid": "1", "cwd": str(home.work), "timestamp": "2026-01-01T00:00:00.000Z",
         "message": {"role": "user", "content": "a compatibility question"}}) + "\n")
     home.run("claude-sessions", expect="a compatibility question")
-    home.run("supernova-update", "--status", expect="This computer")
+    home.run("supernova", "update", "--status", expect="This computer")
     if MACOS:
         home.run("reinstall-apps", "--list", expect="awake\t")
 
@@ -392,7 +392,7 @@ def neovim(home):
         missing = set(json.loads(locked)) - installed
         if missing:
             raise Failed(f"plugins are missing: {', '.join(sorted(missing))}")
-        # Otherwise supernova-update would find changes here and leave the computer alone.
+        # Otherwise supernova update would find changes here and leave the computer alone.
         if lock.read_bytes() != locked:
             raise Failed("starting Neovim changes lazy-lock.json")
     finally:
@@ -611,7 +611,7 @@ def main():
 
 
 def write_versions(path, tools):
-    """The Homebrew version of each tool, which supernova-update brings the other computers to."""
+    """The Homebrew version of each tool, which supernova update brings the other computers to."""
     installed = json.loads(subprocess.run([str(PREFIX / "bin/brew"), "info", "--json=v2", "--installed"],
                                           text=True, stdout=subprocess.PIPE, check=True).stdout)
     # python is another name for python@3.15.

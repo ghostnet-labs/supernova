@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # setup-test: Update reports, schedule and tools
 # setup-test-order: first
-# supernova-update sends its results, installs its schedule, and updates tools.
+# supernova update sends its results, installs its schedule, and updates tools.
 set -euo pipefail
 
 root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -18,7 +18,7 @@ assert_equals "$(git -C "$tmp/reports" for-each-ref --format='%(refname)')" refs
 assert_equals "$(git -C "$tmp/reports" rev-list --count machines/test-mac)" 1
 git clone -q "$origin" "$tmp/other/supernova"
 git -C "$tmp/other/supernova" config supernova.reportRemote "$tmp/reports"
-assert_contains "$(/bin/bash "$tmp/other/supernova/dotfiles/.bin/supernova-update" --status)" '✓  test-mac (this one)   up to date   v0.1.0   checked today at '
+assert_contains "$(/bin/bash "$tmp/other/supernova/dotfiles/.bin/supernova" update --status)" '✓  test-mac (this one)   up to date   v0.1.0   checked today at '
 # When it can't be read, a machine still shows its own.
 git -C "$machine" config supernova.reportRemote "$tmp/gone"
 rm -rf "$machine/.local/update/reports.git"
@@ -104,15 +104,36 @@ git -C "$machine" config remote.origin.url "$origin"
 /bin/bash "$updater" --install >/dev/null
 assert_contains "$(/bin/bash "$updater")" 'then every day at 5:00 and 17:00'
 job="$(job update)"
+command="$machine/dotfiles/.bin/supernova"
 if [[ "$macos" == true ]]; then
-  assert_equals "$(plutil -extract ProgramArguments json -o - "$job")" "[\"${updater//\//\\/}\",\"--now\"]"
+  assert_equals "$(plutil -extract ProgramArguments json -o - "$job")" "[\"${command//\//\\/}\",\"update\"]"
   assert_equals "$(plutil -extract StartCalendarInterval.0.Hour raw "$job")" 5
   assert_equals "$(plutil -extract StartCalendarInterval.1.Hour raw "$job")" 17
   assert_contains "$(cat "$CALLS")" "launchctl bootstrap gui/$(id -u) $job"
 else
-  assert_contains "$(cat "${job%.timer}.service")" "ExecStart=\"$updater\" --now"
+  assert_contains "$(cat "${job%.timer}.service")" "ExecStart=\"$command\" update"
   assert_contains "$(cat "$CALLS")" 'systemctl --user enable --now supernova-update.timer'
 fi
+# setup.sh --fix, which the update of an older release runs from the new one, replaces
+# a schedule that starts a file which is gone, once that update is over.
+grep -qF '"$REPO_DIR/setup/update.sh" --refresh' "$root/setup.sh" || fail_test 'setup.sh --fix leaves the old schedule'
+cp "$job" "$tmp/schedule"
+sed 's|dotfiles/.bin/supernova|&-update|' "$job" >"$tmp/old"
+cp "$tmp/old" "$job"
+: >"$CALLS"
+/usr/bin/tail -f /dev/null &
+mkdir "$machine/.local/update/lock"
+echo "$!" >"$machine/.local/update/lock/pid"
+/bin/bash "$updater" --refresh
+if [[ "$macos" == true ]]; then
+  /bin/sleep 1.5
+  cmp "$job" "$tmp/old" || fail_test 'the schedule changed during an update'
+fi
+kill "$!"
+rm -r "$machine/.local/update/lock"
+for _ in {1..100}; do ! grep -qE 'launchctl bootstrap|enable --now' "$CALLS" || break; /bin/sleep 0.1; done
+cmp "$job" "$tmp/schedule" || fail_test 'the schedule still starts the old file'
+: >"$CALLS"
 # A schedule from an older release is replaced once the run is over, and only then.
 cp "$job" "$tmp/schedule"
 run_update 0
@@ -129,11 +150,11 @@ git -C "$machine" config supernova.reportRemote "$tmp/reports"
 run_update 0
 for _ in {1..100}; do [[ ! -s "$(job asked)" ]] || break; /bin/sleep 0.1; done
 if [[ "$macos" == true ]]; then
-  assert_equals "$(plutil -extract ProgramArguments json -o - "$(job asked)")" "[\"${updater//\//\\/}\",\"--asked\"]"
+  assert_equals "$(plutil -extract ProgramArguments json -o - "$(job asked)")" "[\"${command//\//\\/}\",\"update\",\"--asked\"]"
   assert_equals "$(plutil -extract StartInterval raw "$(job asked)")" 300
   cmp "$job" "$tmp/schedule" || fail_test 'the update has another schedule'
 else
-  assert_contains "$(cat "$HOME/.config/systemd/user/supernova-asked.service")" "ExecStart=\"$updater\" --asked"
+  assert_contains "$(cat "$HOME/.config/systemd/user/supernova-asked.service")" "ExecStart=\"$command\" update --asked"
   assert_contains "$(cat "$CALLS")" 'systemctl --user enable --now supernova-asked.timer'
 fi
 assert_contains "$(git -C "$tmp/reports" log -1 --format=%b machines/test-mac)" $'asks\tyes'

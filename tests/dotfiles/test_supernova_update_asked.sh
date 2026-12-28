@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # setup-test: Update when asked
-# supernova-update --asked does what a request in the report repository says, once.
+# supernova update --asked does what a request in the report repository says, once.
 set -euo pipefail
 
 root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"

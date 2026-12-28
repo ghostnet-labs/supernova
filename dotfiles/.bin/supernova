@@ -31,7 +31,7 @@ Examples:
 
 repo_dir="$(cd -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../.." && pwd)"
 readonly repo_dir
-readonly updater="$repo_dir/dotfiles/.bin/supernova-update"
+readonly updater="$repo_dir/setup/update.sh"
 source "$repo_dir/setup/ui.sh"
 
 row() { printf '   %s%s%s %s\n' "$UI_BOLD" "$(ui_pad "$1" 18)" "$UI_END" "$2"; }
@@ -86,10 +86,10 @@ main() {
   case "${1:-}" in
     -h | --help | help) usage ;;
     "") status ;;
-    update) shift; "$updater" "${@:---now}" ;;
+    update) shift; exec "$updater" "${@:---now}" ;;
     fix) "$repo_dir/setup.sh" --fix ;;
     setup) "$repo_dir/setup/guide.sh" ;;
-    undo) "$updater" --undo ;;
+    undo) exec "$updater" --undo ;;
     check) "$repo_dir/setup.sh" --check ;;
     tour) tour ;;
     *) setup_status_usage_error supernova "unknown command: $1" ;;

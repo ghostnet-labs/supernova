@@ -10,7 +10,7 @@ Description:
   Show what a release will do before any machine gets it. In a new virtual Mac,
   this runs bootstrap.sh at the last release, installs the apps, closes one of
   them, and then updates to REF as VERSION, unattended and without a password,
-  as supernova-update does. It fails when the update goes back, when
+  as supernova update does. It fails when the update goes back, when
   ./setup.sh --check has a new failure, or when an app that was open is closed
   or the other way around. Then it runs ./setup.sh --test and
   tests/compatibility.py there, with the newest version of every tool and app.
@@ -146,7 +146,7 @@ mac_rehearse() {
   export GIT_CONFIG_VALUE_0=https://github.com/ghostnet-labs/supernova.git
   # The next rehearsal uses them again (keep_downloads).
   export SUPERNOVA_KEEP_DOWNLOADS=true
-  updater="$HOME/dev/supernova/dotfiles/.bin/supernova-update"
+  supernova="$HOME/dev/supernova/dotfiles/.bin/supernova"
 
   echo 'bootstrap.sh of the last release failed' >stopped
   # A login agent can start before the network is up.
@@ -200,7 +200,7 @@ mac_bootstrap() {
 # The first run finds nothing newer and installs the apps. From then on sudo asks
 # for a password, as on any other Mac.
 mac_install_apps() {
-  "$updater" --now </dev/null
+  "$supernova" update </dev/null
   sudo sh -c 'grep -rl NOPASSWD /etc/sudoers.d | xargs rm -f'
   ! sudo -kn true 2>/dev/null
 }
@@ -235,7 +235,7 @@ mac_update() {
   # As publish-release.sh does it: git names a commit after its newest tag like this.
   git -C supernova.git -c user.name=rehearsal -c user.email=rehearsal@localhost tag -a -m "$1" "$1" candidate
   # The last release does the update, and this one the run after it.
-  "$updater" --now </dev/null && "$updater" --now </dev/null
+  "$supernova" update </dev/null && "$supernova" update </dev/null
 }
 
 free_space() { df -g "$HOME" | awk 'NR == 2 { print $4 }'; }
