@@ -10,7 +10,8 @@ exec </dev/null
 
 REPO_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
 source "$REPO_DIR/tests/lib/assert.sh"
-TMP_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/overlay-test.XXXXXX")"
+# The path of a tmux socket has to be short.
+TMP_ROOT="$(mktemp -d /tmp/overlay-test.XXXXXX)"
 TMP_ROOT="$(cd -- "$TMP_ROOT" && pwd -P)"
 trap 'rm -rf -- "$TMP_ROOT"' EXIT INT TERM
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_PREFIX

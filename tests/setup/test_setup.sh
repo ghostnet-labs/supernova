@@ -571,4 +571,14 @@ stdin_output="$(printf 'runner input\n' | (
 assert_contains "$stdin_output" 'failures=0'
 assert_not_contains "$stdin_output" 'runner input'
 
+# What a check leaves in its temporary folder goes with the run.
+mkdir "$TMP_ROOT/checks"
+(
+  export TMPDIR="$TMP_ROOT/checks"
+  FAILED_CHECK_LABELS=()
+  queue_check "untidy check" sh -c 'touch "$TMPDIR/left" && ls "$TMPDIR" >"$1"' sh "$TMP_ROOT/seen"
+  run_queued_test_checks
+) >/dev/null 2>&1
+assert_equals "$(<"$TMP_ROOT/seen") $(ls -A "$TMP_ROOT/checks")" 'left '
+
 printf '[PASS] unified setup command checks\n'
