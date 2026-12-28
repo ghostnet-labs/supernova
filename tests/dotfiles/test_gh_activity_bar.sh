@@ -70,6 +70,8 @@ final class EventPages: URLProtocol {
         preconditionFailure("Unexpected network request: \(request.url!)")
     }
     private func finish(_ reply: Reply) {
+        // Status 0 stands for no network.
+        if reply.status == 0 { client!.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet)); return }
         let finalURL = reply.headers["Test-Redirect"].flatMap(URL.init(string:)) ?? request.url!
         let response = HTTPURLResponse(url: finalURL, statusCode: reply.status, httpVersion: nil,
                                        headerFields: reply.headers)!
@@ -446,6 +448,78 @@ func checkBackgroundPulls(root: String) async throws {
     precondition(elsewhere.events.isEmpty && elsewhere.fetchedAt == nil, "Another clone folder must not show the feed of this one")
     try await settled(next)
     try await settled(elsewhere)
+
+    // Hidden bots must not take the 50 places of the feed from people.
+    let events: [[String: Any]] = (0..<70).map { index in
+        ["id": "\(index)", "type": "PushEvent", "created_at": Date(timeIntervalSince1970: 1_800_000_000 - Double(index)).ISO8601Format(),
+         "actor": ["login": index < 50 ? "helper[bot]" : "alice"], "repo": ["name": "acme/rocket"], "payload": [:]]
+    }
+    EventPages.stub { request in
+        guard request.url!.path.hasSuffix("/events") else { return (200, [:], Data(#"{"total_count":0,"items":[]}"#.utf8)) }
+        return (200, [:], try! JSONSerialization.data(withJSONObject: events))
+    }
+    defaults.set(true, forKey: "hideBots")
+    let busy = launch(root)
+    try await settled(busy)
+    for _ in 0..<2 {
+        precondition(busy.visibleEvents.map(\.actor) == Array(repeating: "alice", count: 20) && busy.newCount == 20 && busy.events.count == 50,
+                     "People below 50 newer bot events must show, and count as new: \(busy.visibleEvents.count), \(busy.newCount)")
+        busy.hideBots = false
+        precondition(busy.visibleEvents.map(\.id) == busy.events.map(\.id) && busy.newCount == 50, "Showing bots must take effect at once")
+        busy.hideBots = true
+    }
+    busy.markSeen()
+    precondition(busy.newCount == 0 && EventPages.count == 2, "Seen events are not new, and the setting needs no request")
+
+    // Without a login, GitHub answers for a private repository as if there were none.
+    EventPages.stub { ($0.url!.path == "/search/issues" ? 422 : 404, [:], Data("{}".utf8)) }
+    let signedOut = launch(root)
+    try await settled(signedOut)
+    for error in [signedOut.feedError, signedOut.pullsError] {
+        precondition(error?.localizedDescription == "acme/rocket: gh isn'"'"'t signed in; run gh auth login", "Say what to do without a login: \(error as Any)")
+    }
+
+    // A refresh without a network is repeated when it comes back, also when that is while the refresh runs.
+    var requests = 0, failures = 2, reply = 200
+    EventPages.stub { request in
+        requests += 1
+        if requests <= failures { return (0, [:], Data()) }
+        return (reply, ["X-RateLimit-Remaining": reply == 403 ? "0" : "9"],
+                Data((request.url!.path.hasSuffix("/events") ? "[]" : #"{"total_count":0,"items":[]}"#).utf8))
+    }
+    /// Waits for what the network'"'"'s return starts, and longer than it takes to start.
+    func returned(_ model: ActivityModel, requests expected: Int, _ message: String) async throws {
+        model.networkIsBack()
+        for _ in 0..<500 where EventPages.count < expected { try await Task.sleep(for: .milliseconds(10)) }
+        try await Task.sleep(for: .milliseconds(50))
+        try await settled(model)
+        precondition(EventPages.count == expected, "\(message): \(EventPages.count) requests, not \(expected)")
+    }
+    now = now.addingTimeInterval(3_600)
+    let away = ActivityModel(repositoryRoot: root, defaults: defaults, client: GitHubClient(now: { now }, token: { _ in nil }), now: { now })
+    try await returned(away, requests: 4, "Repeat a refresh that began without the network")
+    precondition(away.fetchedAt != nil && away.feedError == nil && away.pullsError == nil)
+    try await returned(away, requests: 4, "Repeat nothing that worked")
+    now = now.addingTimeInterval(3_600)
+    failures = 8
+    away.refresh()
+    try await settled(away)
+    precondition(EventPages.count == 6 && away.feedError != nil && away.pullsError != nil)
+    try await returned(away, requests: 8, "Repeat a failed refresh once, whatever its age")
+    try await returned(away, requests: 10, "Repeat it again at the next return")
+    precondition(away.feedError == nil && away.pullsError == nil)
+    for refusal in [500, 403] {
+        now = now.addingTimeInterval(3_600)
+        reply = refusal
+        away.refresh()
+        try await settled(away)
+        precondition(away.feedError != nil)
+        try await returned(away, requests: EventPages.count, "Repeat nothing that GitHub answered with \(refusal)")
+    }
+    var returns = 0
+    let network = NetworkReturn { returns += 1 }
+    for isUp in [true, true, false, false, true, true, false, true] { network.changed(isUp: isUp) }
+    precondition(returns == 2, "Only a network that was away can come back: \(returns)")
 }
 
 @MainActor
@@ -490,7 +564,7 @@ func checkFeeds() async throws {
     let repos = ["acme/rocket", "acme/website", "acme/missing", "acme/empty", "acme/quiet", "acme/rocket"]
     let result = try await client.fetch(repos: repos)
     precondition(result.events.map(\.id) == (26...75).reversed().map(String.init), "Sort and cap the combined feed at 50")
-    precondition(Array(result.failures.keys) == ["acme/missing"])
+    precondition(result.failures == ["acme/missing": "Not found or inaccessible with the saved gh login"])
     let offline = RepositoryFailures(messages: ["acme/c": "Offline", "acme/a": "Offline", "acme/b": "Not found"])
     precondition(offline.localizedDescription == "Offline · 2 repositories\nacme/b: Not found", "A problem that several repositories have is one line")
     precondition(EventPages.count == 5, "One request per unique repository")
@@ -624,7 +698,7 @@ func checkFeeds() async throws {
             ? (403, ["X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "4000000000"], Data("{}".utf8)) : (200, [:], Data("[]".utf8))
     }
     let late = GitHubClient(token: { _ in login })
-    _ = try? await late.fetch(repos: ["acme/rocket"])
+    for _ in 0..<2 { _ = try? await late.fetch(repos: ["acme/rocket"]) }
     login = "fixture"
     let loggedIn = try? await late.fetch(repos: ["acme/rocket"])
     precondition(loggedIn != nil, "A login saved once the requests without one are used up must be found")
@@ -684,9 +758,9 @@ func checkPolling() async throws {
     cooldown.reset()
     precondition(cooldown.begin(at: start.addingTimeInterval(901)))
 
-    func paused(_ client: GitHubClient) async {
+    func paused(_ client: GitHubClient, says: String = "gh isn'"'"'t signed in; run gh auth login") async {
         do { _ = try await client.fetch(repos: ["acme/rocket"]); preconditionFailure("Expected rate limit") }
-        catch { precondition(error.localizedDescription.contains("paused")) }
+        catch { precondition(error.localizedDescription.contains(says), error.localizedDescription) }
     }
     var now = start
     let exhausted = ["X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "1700000060"]
@@ -713,7 +787,7 @@ func checkPolling() async throws {
     let secondary = GitHubClient(now: { now }, token: { _ in "fixture" })
     _ = await secondary.pullTitles(repos: ["acme/rocket"])
     _ = await secondary.pullTitles(repos: ["acme/rocket"])
-    await paused(secondary)
+    await paused(secondary, says: "GitHub'"'"'s login requests are paused until")
     precondition(EventPages.count == 1, "Secondary limits pause core and search requests")
     now = start.addingTimeInterval(121)
     _ = await secondary.pullTitles(repos: ["acme/rocket"])
@@ -761,7 +835,7 @@ printf '%s\n' '[
   {"type":"PushEvent"}
 ]' >"$TMP_ROOT/events.json"
 swiftc -j4 -O -parse-as-library -swift-version 5 -target "$(uname -m)-apple-macos14.0" \
-  -o "$TMP_ROOT/check-gh-activity-bar" "$TMP_ROOT/App.swift" "$REPO_DIR/apps/lib/GitStatus.swift" "$REPO_DIR/apps/lib/octicons/Octicons.swift" "$TMP_ROOT/Check.swift" 2>"$TMP_ROOT/build.log" ||
+  -o "$TMP_ROOT/check-gh-activity-bar" "$TMP_ROOT/App.swift" "$REPO_DIR/apps/lib/"{GitStatus,NetworkReturn}.swift "$REPO_DIR/apps/lib/octicons/Octicons.swift" "$TMP_ROOT/Check.swift" 2>"$TMP_ROOT/build.log" ||
   fail_test "GitHub Activity app does not build: $(cat "$TMP_ROOT/build.log")"
 # Repository case differs on purpose: search and events name repos alike, but keys ignore case.
 printf '%s\n' '{"total_count":3,"items":[
