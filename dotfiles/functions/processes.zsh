@@ -2,15 +2,52 @@
 # Processes and ports: ports, killport, psg, hot, pinfo, vitals, and port.
 # .zshrc sources every file in dotfiles/functions/.
 
+# Print the listening sockets, of port $1 if given, as Linux's ss does. macOS has lsof
+# instead.
+_listeners() {
+  if (( $+commands[ss] )); then
+    command ss -H -lntup ${1:+"sport = :$1"}
+    return
+  fi
+  (( $+commands[lsof] )) || { print -r -- "ss or lsof is required"; return 1; }
+  local sockets
+  # Its status is also 1 when it finds nothing.
+  sockets="$(command lsof +c0 -nPw "-iTCP${1:+:$1}" -sTCP:LISTEN "-iUDP${1:+:$1}" -F pcPn 2>&1)"
+  [[ -z "$sockets" || "$sockets" == p<->$'\n'* ]] || { print -r -- "$sockets"; return 1; }
+  print -r -- "$sockets" | command awk '
+    { value = substr($0, 2) }
+    /^p/ { pid = value }
+    /^c/ { gsub(/\\x20/, " ", value); name = value }
+    /^P/ { protocol = tolower(value) }
+    /^n/ && value !~ /->|:\*$/ && !seen[pid, protocol, value]++ {
+      print protocol, (protocol == "tcp" ? "LISTEN" : "UNCONN"), 0, 0, value, "*:*",
+        "users:((\"" name "\",pid=" pid ",fd=0))"
+    }
+  '
+}
+
+# Say what _listeners leaves out with lsof.
+_listeners_note() {
+  (( $+commands[ss] || EUID == 0 )) ||
+    _say info "Only your own processes are listed; port PORT finds the others with sudo."
+}
+
+# Set reply to the ps options for the columns $1. The ps of macOS takes no width for a
+# column, and cuts a line at the width of the terminal without -ww.
+_ps_columns() {
+  reply=(-o "$1")
+  [[ "$OSTYPE" != darwin* ]] || reply=(-wwo "${1/user:32/user}")
+}
+
 _ports_help() {
   _say help <<'EOF'
 Usage:
   ports [PORT]
 
 Description:
-  List listening TCP and UDP sockets on this Linux system. PORT limits the
-  report to one exact local port. Process details unavailable to the current
-  user are shown as dashes; this command never invokes sudo automatically.
+  List listening TCP and UDP sockets. PORT limits the report to one exact local
+  port. Linux shows dashes for processes of other users, and macOS leaves them
+  out; this command never invokes sudo automatically.
 
 Options:
   -h, --help  Show this help.
@@ -60,16 +97,10 @@ ports() {
     port_filter="$port_number"
   fi
 
-  (( $+commands[ss] )) || {
-    _say error "ports: ss is required"
-    return 1
-  }
-
-  local ss_output ss_error
-  if ! ss_output="$(command ss -H -lntup 2>&1)"; then
-    ss_error="${ss_output%%$'\n'*}"
-    [[ -n "$ss_error" ]] || ss_error="unknown error"
-    _say error "ports: ss failed: $ss_error"
+  local listeners listeners_error
+  if ! listeners="$(_listeners 2>&1)"; then
+    listeners_error="${listeners%%$'\n'*}"
+    _say error "ports: could not list the sockets: ${listeners_error:-unknown error}"
     return 1
   fi
 
@@ -104,7 +135,7 @@ ports() {
     (( ${#port} > port_width )) && port_width=${#port}
     (( ${#pid} > pid_width )) && pid_width=${#pid}
     (( ${#process} > process_width )) && process_width=${#process}
-  done <<<"$ss_output"
+  done <<<"$listeners"
 
   if (( row_index == 0 )); then
     if [[ -n "$port_filter" ]]; then
@@ -112,6 +143,7 @@ ports() {
     else
       _say info "No listening TCP or UDP sockets found."
     fi
+    _listeners_note
     return 0
   fi
 
@@ -123,6 +155,7 @@ ports() {
       "${ports_found[$row_index]}" "${pids[$row_index]}" \
       "${processes[$row_index]}"
   done
+  _listeners_note
 }
 
 _killport_help() {
@@ -195,22 +228,22 @@ killport() {
   port="$port_number"
 
   local tool
-  for tool in ss kill sleep; do
+  for tool in kill sleep; do
     if (( ! $+commands[$tool] )); then
       _say error "killport: $tool is required"
       return 1
     fi
   done
 
-  local ss_output ss_error
-  if ! ss_output="$("$commands[ss]" -H -lntup "sport = :$port" 2>&1)"; then
-    ss_error="${ss_output%%$'\n'*}"
-    [[ -n "$ss_error" ]] || ss_error="unknown error"
-    _say error "killport: ss failed: $ss_error"
+  local listeners listeners_error
+  if ! listeners="$(_listeners "$port" 2>&1)"; then
+    listeners_error="${listeners%%$'\n'*}"
+    _say error "killport: could not list the sockets: ${listeners_error:-unknown error}"
     return 1
   fi
-  if [[ -z "$ss_output" ]]; then
+  if [[ -z "$listeners" ]]; then
     _say info "No listeners found on port $port."
+    _listeners_note
     return 0
   fi
 
@@ -225,7 +258,7 @@ killport() {
     seen_pids[$pid]=1
     pids+=("$pid")
     processes+=("$process")
-  done < <(print -rn -- "$ss_output" | command grep -oE '"[^"]+",pid=[0-9]+')
+  done < <(print -rn -- "$listeners" | command grep -oE '"[^"]+",pid=[0-9]+')
 
   if (( ${#pids} == 0 )); then
     _say error "killport: a listener exists on port $port, but its process details are unavailable"
@@ -271,7 +304,7 @@ killport() {
   local remaining
   local -i attempt
   for (( attempt = 1; attempt <= 10; attempt++ )); do
-    if ! remaining="$("$commands[ss]" -H -lntup "sport = :$port" 2>/dev/null)"; then
+    if ! remaining="$(_listeners "$port" 2>/dev/null)"; then
       _say error "killport: could not verify whether port $port was released"
       return 1
     fi
@@ -341,7 +374,9 @@ psg() {
   local query="$*"
   local query_lower="${query:l}"
   local ps_output ps_error
-  if ! ps_output="$(command ps -eo pid=,ppid=,user:32=,%cpu=,%mem=,etime=,args= 2>&1)"; then
+  local -a reply
+  _ps_columns pid=,ppid=,user:32=,%cpu=,%mem=,etime=,args=
+  if ! ps_output="$(command ps -e "${reply[@]}" 2>&1)"; then
     ps_error="${ps_output%%$'\n'*}"
     [[ -n "$ps_error" ]] || ps_error="unknown error"
     _say error "psg: ps failed: $ps_error"
@@ -444,15 +479,21 @@ hot() {
   }
 
   local mode="${1:-mem}"
-  local sort_field="%mem"
-  [[ "$mode" == cpu ]] && sort_field="%cpu"
-
   local ps_output ps_error
-  if ! ps_output="$(command ps -eo pid=,ppid=,user:32=,%cpu=,%mem=,etime=,args= --sort="-$sort_field" 2>&1)"; then
+  local -a reply sort_options
+  [[ "$OSTYPE" == darwin* ]] || sort_options=(--sort="-%$mode")
+  _ps_columns pid=,ppid=,user:32=,%cpu=,%mem=,etime=,args=
+  if ! ps_output="$(command ps -e "${reply[@]}" "${sort_options[@]}" 2>&1)"; then
     ps_error="${ps_output%%$'\n'*}"
     [[ -n "$ps_error" ]] || ps_error="unknown error"
     _say error "hot: ps failed: $ps_error"
     return 1
+  fi
+  # The ps of macOS sorts by another kind of memory than the one it shows.
+  if (( ! ${#sort_options} )); then
+    local sort_field=5
+    [[ "$mode" == cpu ]] && sort_field=4
+    ps_output="$(command sort -k "$sort_field,${sort_field}nr" <<<"$ps_output")"
   fi
 
   local pid ppid user cpu mem elapsed command_line executable
@@ -502,9 +543,9 @@ Usage:
   pinfo PID
 
 Description:
-  Show detailed, read-only information about one Linux process: identity,
-  resource usage, timing, command, executable, working directory, open-file
-  count, and visible listening sockets. Details hidden from the current user
+  Show detailed, read-only information about one process: identity, resource
+  usage, timing, command, executable, working directory, open-file count, and
+  visible listening sockets. Details hidden from the current user
   are marked unavailable; this command never invokes sudo automatically.
 
 Options:
@@ -547,8 +588,9 @@ pinfo() {
   fi
   requested_pid="$pid_number"
 
-  local tool
-  for tool in ps readlink; do
+  local tool files_tool=readlink
+  [[ "$OSTYPE" == darwin* ]] && files_tool=lsof
+  for tool in ps "$files_tool"; do
     if (( ! $+commands[$tool] )); then
       _say error "pinfo: $tool is required"
       return 1
@@ -556,7 +598,9 @@ pinfo() {
   done
 
   local ps_output ps_error
-  if ! ps_output="$(command ps -p "$requested_pid" -o pid=,ppid=,user:32=,stat=,%cpu=,%mem=,etime=,lstart=,args= 2>&1)" ||
+  local -a reply
+  _ps_columns pid=,ppid=,user:32=,stat=,%cpu=,%mem=,etime=,lstart=,args=
+  if ! ps_output="$(command ps -p "$requested_pid" "${reply[@]}" 2>&1)" ||
       [[ -z "$ps_output" ]]; then
     ps_error="${ps_output%%$'\n'*}"
     if [[ -n "$ps_error" ]]; then
@@ -575,40 +619,54 @@ pinfo() {
     return 1
   fi
 
-  local proc_dir="/proc/$requested_pid"
-  local executable working_directory
-  executable="$(command readlink "$proc_dir/exe" 2>/dev/null)" ||
-    executable="unavailable"
-  working_directory="$(command readlink "$proc_dir/cwd" 2>/dev/null)" ||
-    working_directory="unavailable"
-
-  local open_files="unavailable"
-  local -a fd_entries
-  if [[ -r "$proc_dir/fd" && -x "$proc_dir/fd" ]]; then
-    fd_entries=("$proc_dir"/fd/*(N))
-    open_files="${#fd_entries}"
+  local executable="unavailable" working_directory="unavailable" open_files="unavailable"
+  if [[ "$files_tool" == lsof ]]; then
+    local record descriptor
+    local -i open_count=0
+    local -A files
+    # The first txt is the program itself; the others are its libraries.
+    for record in "${(@f)$(command lsof -nPwa -p "$requested_pid" -F fn 2>/dev/null)}"; do
+      case "$record" in
+        f*)
+          descriptor="${record#f}"
+          [[ "$descriptor" != <-> ]] || (( ++open_count ))
+          ;;
+        n*) [[ -n "${files[$descriptor]:-}" ]] || files[$descriptor]="${record#n}" ;;
+      esac
+    done
+    if (( ${#files} )); then
+      executable="${files[txt]:-unavailable}"
+      working_directory="${files[cwd]:-unavailable}"
+      open_files="$open_count"
+    fi
+  else
+    local proc_dir="/proc/$requested_pid"
+    executable="$(command readlink "$proc_dir/exe" 2>/dev/null)" || executable="unavailable"
+    working_directory="$(command readlink "$proc_dir/cwd" 2>/dev/null)" ||
+      working_directory="unavailable"
+    local -a fd_entries
+    if [[ -r "$proc_dir/fd" && -x "$proc_dir/fd" ]]; then
+      fd_entries=("$proc_dir"/fd/*(N))
+      open_files="${#fd_entries}"
+    fi
   fi
 
   local listening="none visible"
-  if (( $+commands[ss] )); then
-    local ss_output proto socket_state recvq sendq local_endpoint peer_endpoint details
-    local listener
-    local -a listeners
-    local -A seen_listeners
-    if ss_output="$(command ss -H -lntup 2>/dev/null)"; then
-      while read -r proto socket_state recvq sendq local_endpoint peer_endpoint details; do
-        [[ "$details" == *"pid=$requested_pid,"* ]] || continue
-        listener="$proto $local_endpoint"
-        [[ -z "${seen_listeners[$listener]:-}" ]] || continue
-        seen_listeners[$listener]=1
-        listeners+=("$listener")
-      done <<<"$ss_output"
-      (( ${#listeners} )) && listening="${(j:, :)listeners}"
-    else
-      listening="unavailable (ss failed)"
-    fi
+  local listeners_output proto socket_state recvq sendq local_endpoint peer_endpoint details
+  local listener
+  local -a listeners
+  local -A seen_listeners
+  if listeners_output="$(_listeners 2>/dev/null)"; then
+    while read -r proto socket_state recvq sendq local_endpoint peer_endpoint details; do
+      [[ "$details" == *"pid=$requested_pid,"* ]] || continue
+      listener="$proto $local_endpoint"
+      [[ -z "${seen_listeners[$listener]:-}" ]] || continue
+      seen_listeners[$listener]=1
+      listeners+=("$listener")
+    done <<<"$listeners_output"
+    (( ${#listeners} )) && listening="${(j:, :)listeners}"
   else
-    listening="unavailable (ss not installed)"
+    listening="unavailable (ss or lsof failed)"
   fi
 
   local started="$start_day_name $start_month $start_day $start_time $start_year"
@@ -634,7 +692,7 @@ Usage:
   vitals
 
 Description:
-  Show a fast, read-only health snapshot for this Linux system: uptime, load
+  Show a fast, read-only health snapshot of this computer: uptime, load
   averages, online CPUs, memory and swap utilization, root-disk usage, and
   process counts.
 
@@ -646,24 +704,8 @@ Examples:
 EOF
 }
 
-# toolbox: system | Show VM health at a glance.
-# toolbox-example: vitals
-vitals() {
-  emulate -L zsh
-
-  case "${1:-}" in
-    -h|--help)
-      _vitals_help
-      return 0
-      ;;
-    '')
-      ;;
-    *)
-      _say usage vitals "does not accept arguments"
-      return 2
-      ;;
-  esac
-
+# Set the variables of vitals from the tools of Linux.
+_vitals_linux() {
   local tool
   for tool in uptime nproc free df ps numfmt; do
     if (( ! $+commands[$tool] )); then
@@ -676,11 +718,12 @@ vitals() {
     return 1
   }
 
-  local uptime_output cpu_count free_output df_output ps_output
+  local free_output df_output
   uptime_output="$(command uptime -p 2>/dev/null)" || {
     _say error "vitals: could not read system uptime"
     return 1
   }
+  uptime_output="${uptime_output#up }"
   cpu_count="$(command nproc 2>/dev/null)" || {
     _say error "vitals: could not read online CPU count"
     return 1
@@ -700,9 +743,9 @@ vitals() {
 
   local load_one load_five load_fifteen load_tasks ignored
   read -r load_one load_five load_fifteen load_tasks ignored </proc/loadavg
+  load="$load_one $load_five $load_fifteen"
 
   local label total_bytes used_bytes free_bytes shared buffers available
-  local mem_total mem_used swap_total swap_used
   while read -r label total_bytes used_bytes free_bytes shared buffers available; do
     case "$label" in
       Mem:)
@@ -721,7 +764,6 @@ vitals() {
     return 1
   fi
 
-  local disk_total disk_used disk_percent
   while read -r total_bytes used_bytes label; do
     if [[ "$total_bytes" == <-> && "$used_bytes" == <-> ]]; then
       disk_total="$total_bytes"
@@ -734,6 +776,93 @@ vitals() {
     return 1
   fi
 
+  sizes=("${(@f)$(printf '%s\n' "$mem_total" "$mem_used" "$swap_total" "$swap_used" "$disk_total" "$disk_used" |
+    command numfmt --to=iec-i --suffix=B --format='%.1f')}")
+  if (( ${#sizes} != 6 )); then
+    _say error "vitals: could not format utilization values"
+    return 1
+  fi
+}
+
+# Set the variables of vitals from the tools of macOS.
+_vitals_macos() {
+  local system memory disk
+  if ! { system="$(command sysctl -n kern.boottime vm.loadavg hw.logicalcpu hw.memsize vm.swapusage hw.pagesize)" &&
+      memory="$(command vm_stat)" && disk="$(command df -k /)" &&
+      ps_output="$(command ps -A -o stat=)"; } 2>/dev/null; then
+    _say error "vitals: could not read the state of this Mac"
+    return 1
+  fi
+
+  local unit key value
+  local -a lines=("${(@f)system}") words parts
+  local -i minutes pages=0 amount
+  words=(${=lines[1]})
+  minutes=$(( (${(%):-%D{%s\}} - ${words[4]%,}) / 60 ))
+  for unit amount in week 10080 day 1440 hour 60 minute 1; do
+    value=$(( minutes / amount ))
+    (( minutes %= amount ))
+    (( value == 0 )) || parts+=("$value $unit${${value:#1}:+s}")
+  done
+  uptime_output="${(j:, :)parts}"
+  uptime_output="${uptime_output:-0 minutes}"
+  load="${${lines[2]#\{ }% \}}"
+  cpu_count="${lines[3]}"
+
+  # What Activity Monitor calls used: the memory of apps, wired, and compressed.
+  while IFS=: read -r key value; do
+    value="${${value// /}%.}"
+    case "$key" in
+      "Anonymous pages"|"Pages wired down"|"Pages occupied by compressor") (( pages += value )) ;;
+      "Pages purgeable") (( pages -= value )) ;;
+    esac
+  done <<<"$memory"
+  mem_total="${lines[4]}"
+  mem_used=$(( pages * lines[6] ))
+  words=(${=lines[5]})
+  swap_total=$(( ${words[3]%M} * 1048576 ))
+  swap_used=$(( ${words[6]%M} * 1048576 ))
+
+  # df counts only the system's own volume as used, but the others share its space.
+  words=(${=${(f)disk}[2]})
+  disk_total=$(( words[2] * 1024 ))
+  disk_used=$(( disk_total - words[4] * 1024 ))
+  disk_percent="$(( disk_used * 100 / disk_total ))%"
+
+  local -F size
+  for size in "$mem_total" "$mem_used" "$swap_total" "$swap_used" "$disk_total" "$disk_used"; do
+    for unit in B KiB MiB GiB TiB; do
+      (( size < 1024 )) && break
+      (( size /= 1024 ))
+    done
+    printf -v value '%.1f%s' "$size" "$unit"
+    sizes+=("$value")
+  done
+}
+
+# toolbox: system | Show system health at a glance.
+# toolbox-example: vitals
+vitals() {
+  emulate -L zsh
+
+  case "${1:-}" in
+    -h|--help)
+      _vitals_help
+      return 0
+      ;;
+    '')
+      ;;
+    *)
+      _say usage vitals "does not accept arguments"
+      return 2
+      ;;
+  esac
+
+  local uptime_output load cpu_count ps_output
+  local mem_total mem_used swap_total swap_used disk_total disk_used disk_percent
+  local -a sizes
+  if [[ "$OSTYPE" == darwin* ]]; then _vitals_macos; else _vitals_linux; fi || return
+
   local state
   local -i process_total=0 process_running=0
   while read -r state; do
@@ -741,14 +870,6 @@ vitals() {
     (( process_total++ ))
     [[ "${state[1]}" == R ]] && (( process_running++ ))
   done <<<"$ps_output"
-
-  local -a sizes
-  sizes=("${(@f)$(printf '%s\n' "$mem_total" "$mem_used" "$swap_total" "$swap_used" "$disk_total" "$disk_used" |
-    command numfmt --to=iec-i --suffix=B --format='%.1f')}")
-  if (( ${#sizes} != 6 )); then
-    _say error "vitals: could not format utilization values"
-    return 1
-  fi
 
   local -i mem_percent=0 swap_percent=0
   (( mem_total > 0 )) && mem_percent=$(( mem_used * 100 / mem_total ))
@@ -758,10 +879,9 @@ vitals() {
     swap_detail="${sizes[4]} / ${sizes[3]} (${swap_percent}%)"
   fi
 
-  uptime_output="${uptime_output#up }"
   _say head '%-9s  %s\n' "METRIC" "VALUE"
   printf '%-9s  %s\n' "UPTIME" "$uptime_output"
-  printf '%-9s  %s\n' "LOAD" "$load_one $load_five $load_fifteen"
+  printf '%-9s  %s\n' "LOAD" "$load"
   printf '%-9s  %s\n' "CPUS" "$cpu_count online"
   printf '%-9s  %s\n' "MEMORY" "${sizes[2]} / ${sizes[1]} (${mem_percent}%)"
   printf '%-9s  %s\n' "SWAP" "$swap_detail"

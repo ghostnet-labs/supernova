@@ -56,6 +56,26 @@ ports_error="$(ports 70000 2>&1)" || ports_status=$?
 [[ "$ports_status" == 2 ]] || fail_test "ports invalid port returned $ports_status"
 assert_contains "$ports_error" "between 1 and 65535"
 
+# Without ss, ports reads lsof, as on macOS. It has fields on lines of their own.
+if (( ! $+commands[ss] )); then
+  lsof_bin="$tmp_root/lsof-bin"
+  mkdir -p "$lsof_bin"
+  {
+    print -r -- '#!/bin/sh'
+    print -r -- 'printf "%s\n" p12 "cMy\\x20Server" f3 PTCP "n127.0.0.1:8080" f4 PTCP "n[::1]:8080" f5 PTCP "n[::1]:8080"'
+    print -r -- 'printf "%s\n" p13 cresolver f3 PUDP "n*:5353" f4 PUDP "n*:*" f5 PUDP "n10.0.0.2:61000->10.0.0.1:443"'
+    # What lsof returns when it finds TCP sockets but no UDP ones, too.
+    print -r -- 'exit 1'
+  } >"$lsof_bin/lsof"
+  chmod +x "$lsof_bin/lsof"
+  lsof_output="$(path=("$lsof_bin" "${original_path[@]}"); rehash; ports | command sed 's/ *$//')" || fail_test "ports with lsof failed"
+  assert_equals "$lsof_output" "PROTO  ADDRESS    PORT  PID  PROCESS
+tcp    127.0.0.1  8080   12  My Server
+tcp    ::1        8080   12  My Server
+udp    *          5353   13  resolver
+•  Only your own processes are listed; port PORT finds the others with sudo."
+fi
+
 killport_help="$(killport --help)" || fail_test "killport help failed"
 [[ "${killport_help%%$'\n'*}" == "Usage:" ]] || fail_test "killport help does not begin with Usage"
 assert_contains "$killport_help" $'\n\nDescription:'
@@ -178,13 +198,12 @@ hot_bin="$tmp_root/hot-bin"
 mkdir -p "$hot_bin"
 {
   print -r -- '#!/bin/sh'
-  print -r -- 'case "$*" in'
-  print -r -- '  *--sort=-%cpu*) printf "%s\n" "201 1 alice 99.0 1.0 00:10 cpu-heavy" ;;'
-  print -r -- '  *) printf "%s\n" "202 1 bob 1.0 50.0 01:20 mem-heavy" ;;'
-  print -r -- 'esac'
+  # On macOS, where hot sorts them itself, it gets both.
+  print -r -- 'case "$*" in *--sort=-%mem*) ;; *) printf "%s\n" "201 1 alice 99.0 1.0 00:10 cpu-heavy" ;; esac'
+  print -r -- 'case "$*" in *--sort=-%cpu*) ;; *) printf "%s\n" "202 1 bob 1.0 50.0 01:20 mem-heavy" ;; esac'
   print -r -- 'i=1'
   print -r -- 'while [ "$i" -le 15 ]; do'
-  print -r -- '  printf "%s\n" "$((300 + i)) 1 user 0.$i 0.$i 02:00 process-$i"'
+  print -r -- '  printf "%s\n" "$((300 + i)) 1 user 0.$((40 - i)) 0.$((40 - i)) 02:00 process-$i"'
   print -r -- '  i=$((i + 1))'
   print -r -- 'done'
 } >"$hot_bin/ps"
@@ -229,10 +248,14 @@ mkdir -p "$pinfo_bin"
 } >"$pinfo_bin/readlink"
 {
   print -r -- '#!/bin/sh'
+  print -r -- 'printf "%s\n" "p$PINFO_TEST_PID" fcwd n/srv/example ftxt n/usr/bin/python3 ftxt n/usr/lib/dyld f0 n/dev/null f1 n/dev/null'
+} >"$pinfo_bin/lsof"
+{
+  print -r -- '#!/bin/sh'
   print -r -- 'printf "%s\n" "tcp LISTEN 0 128 127.0.0.1:8080 0.0.0.0:* users:((\"python3\",pid=$PINFO_TEST_PID,fd=3))"'
   print -r -- 'printf "%s\n" "tcp LISTEN 0 128 [::1]:9090 [::]:* users:((\"python3\",pid=$PINFO_TEST_PID,fd=4))"'
 } >"$pinfo_bin/ss"
-chmod +x "$pinfo_bin/ps" "$pinfo_bin/readlink" "$pinfo_bin/ss"
+chmod +x "$pinfo_bin/ps" "$pinfo_bin/readlink" "$pinfo_bin/lsof" "$pinfo_bin/ss"
 
 pinfo_test_pid="$$"
 pinfo_output="$({
@@ -249,6 +272,7 @@ assert_contains "$pinfo_output" "Mon Sep 2 12:34:56 2026"
 assert_contains "$pinfo_output" "python3 server.py --port 8080"
 assert_contains "$pinfo_output" "/usr/bin/python3"
 assert_contains "$pinfo_output" "/srv/example"
+[[ "$OSTYPE" != darwin* ]] || assert_contains "$pinfo_output" "OPEN FILES  2"
 assert_contains "$pinfo_output" "tcp 127.0.0.1:8080, tcp [::1]:9090"
 
 pinfo_status=0
@@ -301,8 +325,7 @@ mkdir -p "$vitals_bin"
 } >"$vitals_bin/numfmt"
 chmod +x "$vitals_bin/uptime" "$vitals_bin/nproc" "$vitals_bin/free" "$vitals_bin/df" "$vitals_bin/ps" "$vitals_bin/numfmt"
 
-# vitals reads Linux /proc; elsewhere it must say so instead of printing a report.
-if [[ -r /proc/loadavg ]]; then
+if [[ "$OSTYPE" != darwin* ]]; then
   vitals_output="$(path=("$vitals_bin" "${original_path[@]}"); rehash; vitals)" || fail_test "vitals report failed"
   print -r -- "$vitals_output" | command grep -Eq '^METRIC +VALUE$' || fail_test "vitals table header is missing"
   assert_contains "$vitals_output" "2 days, 3 hours"
@@ -312,10 +335,32 @@ if [[ -r /proc/loadavg ]]; then
   assert_contains "$vitals_output" "1500B / 2000B (75%)"
   assert_contains "$vitals_output" "3 total, 2 running"
 else
-  vitals_status=0
-  vitals_error="$(path=("$vitals_bin" "${original_path[@]}"); rehash; vitals 2>&1)" || vitals_status=$?
-  [[ "$vitals_status" == 1 ]] || fail_test "vitals without /proc returned $vitals_status"
-  assert_contains "$vitals_error" "/proc/loadavg is unavailable"
+  {
+    print -r -- '#!/bin/sh'
+    print -r -- "printf '%s\\n' '{ sec = $(( $(date +%s) - 183900 )), usec = 5 } Fri Oct  9 11:03:09 2026' '{ 1.50 2.00 3.25 }' 8"
+    print -r -- "printf '%s\\n' 17179869184 'total = 2048.00M  used = 512.00M  free = 1536.00M  (encrypted)' 16384"
+  } >"$vitals_bin/sysctl"
+  {
+    print -r -- '#!/bin/sh'
+    print -r -- 'printf "%s\n" "Mach Virtual Memory Statistics: (page size of 16384 bytes)" "Pages free:            9." \'
+    print -r -- '  "Pages wired down:      100000." "Pages purgeable:       5000." "Anonymous pages:       200000." \'
+    print -r -- '  "Pages stored in compressor: 900000." "Pages occupied by compressor: 98304."'
+  } >"$vitals_bin/vm_stat"
+  {
+    print -r -- '#!/bin/sh'
+    print -r -- 'printf "%s\n" "Filesystem 1024-blocks Used Available Capacity iused ifree %iused Mounted on" \'
+    print -r -- '  "/dev/disk3s1s1 104857600 10485760 26214400 29% 1 2 0% /"'
+  } >"$vitals_bin/df"
+  chmod +x "$vitals_bin/sysctl" "$vitals_bin/vm_stat"
+  vitals_output="$(path=("$vitals_bin" "${original_path[@]}"); rehash; vitals)" || fail_test "vitals report failed"
+  assert_equals "$vitals_output" "METRIC     VALUE
+UPTIME     2 days, 3 hours, 5 minutes
+LOAD       1.50 2.00 3.25
+CPUS       8 online
+MEMORY     6.0GiB / 16.0GiB (37%)
+SWAP       512.0MiB / 2.0GiB (25%)
+ROOT DISK  75.0GiB / 100.0GiB (75%)
+PROCESSES  3 total, 2 running"
 fi
 
 vitals_status=0
