@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # toolbox: setup update | See how your computers are doing, and update, repair, change or undo this one.
-# toolbox-args: [update [--status|--install [--report URL]|--uninstall|--tools on|off]|release|fix|setup|undo|check|tour]
+# toolbox-args: [update [--status|--install [--report URL]|--uninstall|--tools on|off]|release|fix [--dry-run]|setup|undo|check [--work]|tour]
 # toolbox-example: supernova
 # toolbox-example: supernova update
 # toolbox-example: supernova release
@@ -18,10 +18,12 @@ Commands:
   update   Get the newest release now. More options: supernova update --help
   release  Test what is on main and publish it now, on the Mac that makes the
            releases. It takes about 20 minutes, and goes on without the terminal.
-  fix      Repair what is broken, after showing you the plan.
+  fix      Repair what is broken, after showing you the plan. With --dry-run it
+           only shows the plan. For a work setup: --work --job NAME
+           --work-root PATH
   setup    Change your answers: work or personal, sign-ins, look, updates, apps.
   undo     Go back to the release before this one.
-  check    Run every check and show each result.
+  check    Run every check and show each result. --work includes work setup.
   tour     Show the short tour of your terminal again.
 
 Options:
@@ -84,17 +86,17 @@ tour() {
 }
 
 main() {
-  (($# <= 1)) || [[ "$1" == update ]] || setup_status_usage_error supernova "wrong number of arguments" || return
+  (($# <= 1)) || [[ "$1" =~ ^(update|fix|check)$ ]] || setup_status_usage_error supernova "wrong number of arguments" || return
   ui_colors
   case "${1:-}" in
     -h | --help | help) usage ;;
     "") status ;;
     update) shift; exec "$updater" "${@:---now}" ;;
     release) exec "$repo_dir/.github/scripts/publish-release.sh" --start ;;
-    fix) "$repo_dir/setup.sh" --fix ;;
+    fix) shift; "$repo_dir/setup.sh" --fix "$@" ;;
     setup) "$repo_dir/setup/guide.sh" ;;
     undo) exec "$updater" --undo ;;
-    check) "$repo_dir/setup.sh" --check ;;
+    check) shift; "$repo_dir/setup.sh" --check "$@" ;;
     tour) tour ;;
     *) setup_status_usage_error supernova "unknown command: $1" ;;
   esac

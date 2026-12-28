@@ -1046,7 +1046,7 @@ confirm_repairs() {
 
   if ! is_interactive; then
     setup_status_fail "--fix requires interactive confirmation." >&2
-    setup_status_info "Run './setup.sh --check' for a read-only report or './setup.sh --fix --dry-run' for a preview." >&2
+    setup_status_info "For a read-only report: supernova check. For a preview: supernova fix --dry-run" >&2
     return 2
   fi
   setup_status_prompt "Apply these managed repairs? [y/N] "
