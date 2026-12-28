@@ -26,8 +26,7 @@ SCRIPT = Path(__file__).parents[2] / "dotfiles" / ".bin" / "codex-sessions"
 SCRIPT_GLOBALS = runpy.run_path(str(SCRIPT))
 DISCOVER_SESSIONS = SCRIPT_GLOBALS["discover_transcript_sessions"]
 LIVE_ROLLOUT = SCRIPT_GLOBALS["LiveRollout"]
-PARSE_OPTIONS = SCRIPT_GLOBALS["parse_report_options"]
-USAGE_ERROR = SCRIPT_GLOBALS["UsageError"]
+PARSE_OPTIONS = SCRIPT_GLOBALS["parse_options"]
 
 
 def record(timestamp: str, record_type: str, payload: dict[str, object]) -> bytes:
@@ -366,6 +365,18 @@ class SessionJumpTests(unittest.TestCase):
                     self.assertEqual(Path(output[0]).resolve(), cwd.resolve())
                     self.assertEqual(output[1:], ["resume", "root"])
 
+    def test_the_start_of_an_id_must_name_one_session(self) -> None:
+        jump = SCRIPT_GLOBALS["jump_to_session"]
+        found = [mock.Mock(session_id=name, cwd=f"/{name}", live=LIVE_ROLLOUT(pid=42)) for name in ("aa", "aa1", "bb1")]
+        focus = mock.Mock()
+        with mock.patch.dict(jump.__globals__, discover_transcript_sessions=mock.Mock(return_value=found), show_terminal=focus), \
+             mock.patch.object(jump.__globals__["subprocess"], "run", return_value=mock.Mock(returncode=0, stdout="ttys001\n")), \
+             mock.patch("sys.stderr", io.StringIO()):
+            for start in ("a", "c", ""):
+                self.assertRaises(SystemExit, jump, start)
+            self.assertEqual((jump("aa"), jump("b")), (0, 0))
+        self.assertEqual([call.args[1] for call in focus.call_args_list], ["/aa", "/bb1"])
+
     def test_attached_terminal_is_focused_without_resuming(self) -> None:
         jump = SCRIPT_GLOBALS["jump_to_session"]
         namespace = jump.__globals__
@@ -379,13 +390,9 @@ class SessionJumpTests(unittest.TestCase):
 
 
 class TranscriptCliTests(unittest.TestCase):
-    def test_live_json_mode_is_explicit(self) -> None:
-        options = PARSE_OPTIONS(["--json", "--live", "--all"])
-        self.assertTrue(options.json_output)
-        self.assertTrue(options.live_only)
-        self.assertTrue(options.include_subagents)
-        with self.assertRaises(USAGE_ERROR):
-            PARSE_OPTIONS(["--live"])
+    def test_no_option_hides_the_next_one(self) -> None:
+        options = PARSE_OPTIONS(["--watch", "--limit=20", "--live", "--all", "-n", "5"])
+        self.assertEqual((options.watch, options.limit, options.live, options.all, options.interval), (True, 20, True, True, 5))
 
     def test_live_rollout_carries_multiplexer_targets(self) -> None:
         live = LIVE_ROLLOUT(

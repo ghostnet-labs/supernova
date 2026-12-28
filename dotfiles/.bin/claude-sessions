@@ -14,6 +14,7 @@ import os
 import re
 import shlex
 import shutil
+import signal
 import stat
 import subprocess
 import sys
@@ -93,7 +94,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--stream-json", action="store_true", help="Stream versioned JSON snapshots of all sessions and subagents, including finished children.")
     parser.add_argument("--interval", metavar="SECONDS", type=positive_integer, default=5, help="Stream refresh interval (default: 5).")
     parser.add_argument("--live", action="store_true", help="Include only sessions held by a running Claude Code process.")
-    parser.add_argument("--jump", metavar="SESSION_ID", help="Show a live session's exact Ghostty window, tab, and pane, or resume it.")
+    parser.add_argument("--jump", metavar="SESSION_ID", help="Show a live session's exact Ghostty window, tab, and pane, or resume it. The start of an ID is enough.")
     return parser
 
 
@@ -502,11 +503,11 @@ def collect_rows(home: Path, live_only: bool, include_subagents: bool, limit: Op
 
 
 def render_table(rows: list[dict[str, object]], stream: TextIO) -> None:
-    print(look().heading(f"{'STATUS':<8} {'ELAPSED':>8}  {'PROJECT':<22} {'SESSION':<36}  REQUEST", stream), file=stream)
     width = shutil.get_terminal_size((120, 20)).columns
+    print(look().heading(f"{'STATUS':<8} {'ELAPSED':>8}  {'PROJECT':<22} {'ID':<8}  REQUEST"[:width], stream), file=stream)
     for row in rows:
         project = Path(str(row["cwd"])).name or str(row["cwd"])
-        line = f"{row['status']:<8} {row['state_elapsed']:>8}  {project[:22]:<22} {row['session_id']:<36}  {row['last_user_request']}"
+        line = f"{row['status']:<8} {row['state_elapsed']:>8}  {project[:22]:<22} {row['session_id'][:8]:<8}  {row['last_user_request']}"
         print(line[:width], file=stream)
 
 
@@ -536,20 +537,29 @@ def show_terminal(pid: int, cwd: str) -> None:
 
 
 def resolve_session(home: Path, session_id: str) -> tuple[str, list[Path]]:
-    """Return the root session ID and transcripts for a session or subagent ID."""
-    paths = list((home / "projects").glob(f"*/{session_id}.jsonl"))
-    if paths:
-        return session_id, paths
-    # projects/PROJECT/ROOT_ID/subagents/agent-ID.jsonl belongs to projects/PROJECT/ROOT_ID.jsonl.
-    roots = [path.parents[1].with_suffix(".jsonl") for path in (home / "projects").glob(f"*/*/subagents/agent-{session_id}.jsonl")]
-    return (roots[0].stem, roots) if roots else (session_id, [])
+    """Return the root session ID and transcripts for the ID of a session or subagent, or the start of one."""
+    projects = home / "projects"
+    for end in ("", "*"):
+        paths = [*projects.glob(f"*/{session_id}{end}.jsonl"), *projects.glob(f"*/*/subagents/agent-{session_id}{end}.jsonl")]
+        found = len({path.stem for path in paths})
+        if found > 1:
+            fail(f"{found} sessions start with {session_id}. For whole IDs: claude-sessions --json")
+        if found:
+            # projects/PROJECT/ROOT_ID/subagents/agent-ID.jsonl belongs to projects/PROJECT/ROOT_ID.jsonl.
+            roots = [path.parents[1].with_suffix(".jsonl") if path.parent.name == "subagents" else path for path in paths]
+            return roots[0].stem, roots
+    return session_id, []
 
 
 def jump_to_session(session_id: str) -> int:
     """Focus a live multiplexer pane for SESSION_ID, or resume it in Ghostty."""
     home = claude_home()
     session_id, paths = resolve_session(home, session_id)
-    live = live_sessions(home).get(session_id)
+    running = live_sessions(home)
+    if not paths:  # A new session has no transcript yet.
+        matches = [known for known in running if known.startswith(session_id)]
+        session_id = matches[0] if len(matches) == 1 else session_id
+    live = running.get(session_id)
     if not paths and not live:
         fail(f"session not found: {session_id}")
     if live and live.herdr_pane:
@@ -608,7 +618,7 @@ def main(argv: list[str]) -> int:
     parser.print_help = lambda file=None: look().show_help(parser, file)
     parser.error = lambda message: look().usage_error("claude-sessions", message)
     options = parser.parse_args(argv)
-    if options.jump:
+    if options.jump is not None:
         if len(argv) > 2:
             fail("--jump is a standalone action and cannot be combined with report options")
         if not re.fullmatch(r"[A-Za-z0-9-]+", options.jump):
@@ -642,10 +652,15 @@ def main(argv: list[str]) -> int:
         print()
         return 0
     if not rows:
-        fail(f"no sessions found in {home / 'projects'}")
+        fail("no session is running" if options.live else f"no sessions found in {home / 'projects'}")
     render_table(rows, sys.stdout)
     return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(main(sys.argv[1:]))
+    if "--stream-json" not in sys.argv:
+        signal.signal(signal.SIGPIPE, signal.SIG_DFL)  # End quietly once a reader such as head has enough.
+    try:
+        raise SystemExit(main(sys.argv[1:]))
+    except KeyboardInterrupt:
+        raise SystemExit(130)

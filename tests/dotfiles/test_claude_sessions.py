@@ -11,7 +11,7 @@ import runpy
 import tempfile
 import time
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
@@ -223,6 +223,11 @@ class ClaudeSessionsTests(unittest.TestCase):
             self.assertEqual(RESOLVE_SESSION(claude.home, "abc"), (ROOT_ID, [claude.project / f"{ROOT_ID}.jsonl"]))
             self.assertEqual(RESOLVE_SESSION(claude.home, ROOT_ID), (ROOT_ID, [claude.project / f"{ROOT_ID}.jsonl"]))
             self.assertEqual(RESOLVE_SESSION(claude.home, "missing"), ("missing", []))
+            self.assertEqual(RESOLVE_SESSION(claude.home, "ab")[0], ROOT_ID)
+            self.assertEqual(RESOLVE_SESSION(claude.home, "666")[0], OTHER_ID)
+            (subagents / "agent-abd.jsonl").write_text("")
+            with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                RESOLVE_SESSION(claude.home, "ab")
 
     def test_stream_keeps_idle_and_finished_children_for_both_clients(self) -> None:
         for entrypoint in ("cli", "claude-desktop"):
