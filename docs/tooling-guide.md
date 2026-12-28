@@ -77,7 +77,7 @@ history and turned common patterns into the functions listed below. Future
 commands appear through history automatically; creating more named functions is
 a separate code change.
 
-`./setup.sh --fix` imports the machine's own `~/.zsh_history` into its scope
+`supernova fix` imports the machine's own `~/.zsh_history` into its scope
 once. An older Zsh archive that mixes Personal and Work commands belongs in the
 Work history scope, not Personal. It is a one-time local operation, not an
 import that runs on every shell startup.
@@ -273,7 +273,7 @@ guided setup asks what the computer is for and whether to keep it up to date.
 Functions and tracked Personal recipes travel with Git. Old raw history,
 one-time helper-name imports, and local Work recipes do not. A fresh machine can
 discover functions in Toolbox immediately after loading them; Atuin learns their
-invocations as you use them. Fix mode imports only that machine's own
+invocations as you use them. `supernova fix` imports only that machine's own
 `~/.zsh_history`; history from another machine requires an explicit import into the
 intended scope. Never automatically treat a mixed legacy history file as Personal
 history.

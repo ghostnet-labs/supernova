@@ -32,14 +32,14 @@ Agent Workspace, start with
 
 | Path | Contents |
 | --- | --- |
-| `setup.sh` | The single public setup command (`--test`, `--check`, `--fix`) |
+| `setup.sh` | The tests, and what `supernova check` and `supernova fix` run |
 | `bootstrap.sh` | Downloads the newest release on a new computer and starts `setup/guide.sh`; each release has it as `supernova.sh` |
 | `setup/` | The guided setup (`guide.sh`), and internal modules sourced by `setup.sh` |
 | `tests/` | Tests run by `./setup.sh --test`, grouped as `setup/`, `dotfiles/`, and `github/`; `fixtures/overlay/` is a fake work overlay |
 | `dotfiles/` | Configs symlinked into `$HOME` and `~/.config`, general commands in `.bin/`, and shell functions in `functions/` (one file per topic) |
 | `apps/` | Source for the macOS apps the dotfiles install (Codex Balance, Agent Workspace, Setup Doctor, GitHub Activity, and Awake), and the Swift code they share in `apps/lib/` |
 | `docs/` | The tooling guide |
-| `.githooks/` | Secret scan and commit message checks, enabled by `./setup.sh --fix` |
+| `.githooks/` | Secret scan and commit message checks, enabled by `supernova fix` |
 | `.github/workflows/` | CI: secret scan, lint, the test suite, and pull request format checks |
 
 ## First machine setup
@@ -64,7 +64,7 @@ allow it. The file only downloads that release and starts its guided setup:
    `orchy --install` updates it.
 3. **Installing.** It asks for the computer's password once and then runs by
    itself: Git (with Apple's developer tools on a Mac), this repository in
-   `~/dev/supernova`, and `./setup.sh --fix`. A notification says when it is done.
+   `~/dev/supernova`, and everything that `supernova fix` does. A notification says when it is done.
 4. **The end.** It shows what is there now, and the few things that only you can do.
 
 When something fails, it says what and why, and offers to try again, to skip it, or
@@ -112,18 +112,23 @@ supernova update   # get the newest release now
 supernova fix      # repair what is broken
 supernova setup    # change your answers, and the apps and tools here
 supernova undo     # go back to the release before this one
+supernova check    # run every check and show each result
 ```
 
-The rest of this section is `setup.sh`, which those commands run:
+`supernova --help` lists all of them. Two take options:
+
+```sh
+supernova check --work       # include work setup
+supernova fix --dry-run      # preview repairs
+supernova fix --work --job acme --work-root ~/dev/acme-overlay
+```
+
+`setup.sh` in the checkout does the work behind `check` and `fix`. You only need it
+yourself to test a change to this repository:
 
 ```sh
 ./setup.sh --test               # run all repository tests
 ./setup.sh --test --personal    # skip Work-scope tests
-./setup.sh --check              # read-only health check
-./setup.sh --check --work       # include work setup
-./setup.sh --fix --dry-run      # preview repairs
-./setup.sh --fix                # repair, after showing the plan and asking
-./setup.sh --fix --work --job acme --work-root ~/dev/acme-overlay
 ```
 
 `--test` also lints with Ruff and ShellCheck when they are installed (setup
@@ -133,8 +138,8 @@ pins exact versions of both (`RUFF_VERSION` and `SHELLCHECK_VERSION` in
 `.github/workflows/ci.yml`), so a newer local copy can occasionally disagree
 with CI.
 
-Test and check modes are read-only and never contact remote services or
-telemetry. Fix mode shows the health report and repair plan, requires a typed
+The tests and `supernova check` are read-only and never contact remote services or
+telemetry. `supernova fix` shows the health report and repair plan, requires a typed
 `y` or `yes` in an interactive terminal (`--unattended` skips that, for
 [`supernova update`](#keeping-machines-up-to-date)), and rechecks afterward. It only
 repairs managed state: it installs missing Homebrew or system packages, links
@@ -142,12 +147,12 @@ dotfiles, enables the Git hooks, pins shell plugins, and creates work
 scaffolding. It upgrades a Homebrew package only when the installed one lacks
 what setup needs: gitleaks older than 8.29.0, fzf without `--zsh` (0.48.0 or
 newer), Atuin without `init zsh --disable-ai`, or a yq that cannot round-trip
-the Codex TOML. `--check` fails on each of these. It does not upgrade unrelated
+the Codex TOML. `supernova check` fails on each of these. It does not upgrade unrelated
 software.
 
-`--check` also warns about links in `~`, `~/.config` and `~/.local/bin` that
+`supernova check` also warns about links in `~`, `~/.config` and `~/.local/bin` that
 dangle or point into another setup checkout, and counts the
-`~/.config/NAME.bak.TIMESTAMP` backups `--fix` made of replaced configs. It
+`~/.config/NAME.bak.TIMESTAMP` backups `supernova fix` made of replaced configs. It
 never removes them.
 
 After a repair, open a new shell or run `source_zsh`.
@@ -165,8 +170,8 @@ supernova release            # test and publish what is on main now, on the Mac 
 supernova update --install   # update every day at 5 AM and 5 PM, or at the next wake or start
 ```
 
-Each update moves the checkout to the release's tag, runs
-`./setup.sh --fix --unattended`, and compares `./setup.sh --check` with the
+Each update moves the checkout to the release's tag, repairs what
+`supernova fix` would, without asking, and compares `supernova check` with the
 result from before. If more checks fail, the machine goes back to the version it
 was on; packages the release installed stay. Otherwise the macOS apps whose
 source changed are rebuilt, and those this Mac doesn't have yet are installed. A
@@ -236,8 +241,8 @@ aren't on `main` are ignored.
 ## GitHub accounts
 
 A machine can be signed in to a personal and a work GitHub account at once,
-without `gh auth switch`. The guided setup asks for them, and so does `./setup.sh
---fix` when there is no account, or only one on a work machine; it doesn't ask
+without `gh auth switch`. The guided setup asks for them, and so does `supernova
+fix` when there is no account, or only one on a work machine; it doesn't ask
 again after a no. `supernova setup` adds one at any time; switch the browser
 to that account first. `dotfiles/.bin/gh` then runs the real `gh` as the right
 account for each repository, and Git gets the same one for `https://github.com`
@@ -254,7 +259,7 @@ addresses:
 - SSH addresses, `GH_TOKEN`, and other GitHub hosts work as before. So do programs
   that start Homebrew's `gh` by its full path: they get the active account.
 
-The guided setup asks for the name and email of your commits, and `./setup.sh --fix`
+The guided setup asks for the name and email of your commits, and `supernova fix`
 does when one is missing. A work machine has two emails:
 
 - The personal one is for the repositories of this repository's owner, of your
@@ -283,7 +288,7 @@ does when one is missing. A work machine has two emails:
   goes back on the next fix. It sets global compaction hooks: `compact-hook.py`
   saves the last task list and any `.swarm/` ledger state, brings them back, and
   points the session to the project's `PROGRESS.md`. It does nothing where there's nothing to save.
-- **Rectangle**: fix mode applies `SETUP_RECTANGLE_SETTINGS` from
+- **Rectangle**: `supernova fix` applies `SETUP_RECTANGLE_SETTINGS` from
   `setup/dependencies.sh` and starts the app, which the guided setup does at its
   end. Allow it under Accessibility when it asks; a script can't grant that. Change a setting in that list, not in
   the app, or `--check` reports it and `--fix` puts it back.
@@ -300,8 +305,8 @@ does when one is missing. A work machine has two emails:
   `~/.codex` alone (`true` manages it even before Codex is installed).
 - **Secret scanning**: `.githooks/pre-commit` runs `gitleaks` on staged changes
   and blocks commits that contain credentials. Setup requires gitleaks 8.29.0
-  or newer: `./setup.sh --check` fails when it is missing or older, and
-  `./setup.sh --fix` installs or upgrades it (`brew install gitleaks`).
+  or newer: `supernova check` fails when it is missing or older, and
+  `supernova fix` installs or upgrades it (`brew install gitleaks`).
 - **Commit messages**: `.githooks/commit-msg` and `.githooks/pre-push` check
   each commit's first line with `.github/scripts/check_pr.sh`, the same check
   pull requests get.
@@ -325,12 +330,12 @@ does when one is missing. A work machine has two emails:
 ## Work overlays
 
 Work tools live in a separate checkout, the work overlay, so this repository
-stays free of them. Fix mode writes `.local/.env.zsh` with the selected scope
+stays free of them. `supernova fix` writes `.local/.env.zsh` with the selected scope
 (`WORK_ENV`, `JOB`, and `WORK_ROOT`, the overlay checkout) and platform
 (`SETUP_OS`, `SETUP_PLATFORM`, `SETUP_INSTALL_METHOD`):
 
 ```sh
-./setup.sh --fix --work --job acme --work-root ~/dev/acme-overlay
+supernova fix --work --job acme --work-root ~/dev/acme-overlay
 ```
 
 With work scope, `WORK_DIR` is `$WORK_ROOT/$JOB`, and each shared config also
@@ -344,18 +349,18 @@ loads.
 | `dotfiles/.zshrc` | `bin-$JOB/` on PATH, then `$WORK_DIR/.env.zsh` (credentials, never committed), `.aliases-$JOB`, `bin-$JOB/functions-$JOB.sh`, `functions/*.zsh`, then `zshrc.zsh` |
 | `dotfiles/.zprofile` | `zprofile.zsh` |
 | `dotfiles/.tmux.conf` | `tmux.conf`; it can add a status bar dashboard by setting `@setup_dashboard` and `command-alias[108]` |
-| `dotfiles/git/config` | `git/config`, through the `dotfiles/git/work.config` link fix mode creates |
+| `dotfiles/git/config` | `git/config`, through the `dotfiles/git/work.config` link that `supernova fix` creates |
 | `toolbox` | Functions, commands and aliases from the overlay files above |
 | `setup/dependencies.sh` | `dependencies.sh`, which appends rows to `SETUP_DEPENDENCIES` |
 | `./setup.sh --test` | `$WORK_ROOT/tests/$JOB/test_*` as Work scope, plus Syntax and Help rows for `bin-$JOB/` and the overlay functions |
-| `./setup.sh --check`, `--fix` | Work checks and scaffolding in `$WORK_DIR` |
+| `supernova check`, `supernova fix` | Work checks and scaffolding in `$WORK_DIR` |
 | `reinstall-apps` | `$WORK_ROOT/apps/*/Info.plist`, installed by the matching command in `bin-$JOB/` |
 | `setup/guide.sh` | The jobs to choose from: each `JOB/bin-JOB/`, without those named in `.archived-jobs`, one per line |
 | `supernova update` | The checkout itself, moved to its newest `vX.Y.Z` tag, or to `main` when it has none |
 
 `tests/fixtures/overlay/` is a complete example with job `acme`, and
 `tests/setup/test_overlay.sh` checks every hook with it on and off. Put
-credentials in the overlay's `$JOB/.env.zsh`; fix mode creates it from
+credentials in the overlay's `$JOB/.env.zsh`; `supernova fix` creates it from
 `$JOB/env.zsh.example`. `.env*` files and `.local/` are never committed.
 [Settings for one computer](#settings-for-one-computer) go in `.local/`, and settings
 that every work machine shares belong in the overlay's `zshrc.zsh` as
@@ -382,7 +387,7 @@ no option, each shows whether its app is installed; `--install` builds it from
 | Keep the Mac and displays awake; optional mouse jiggle | `awake --install` |
 | Cloned GitHub repo activity menu bar app | `gh-activity-bar --install` |
 | Rebuild and restart every macOS app, including a work overlay's | `reinstall-apps`, `reinstall-apps --list` |
-| See how your computers are doing; update, repair, change or undo this one; make a release | `supernova`, `supernova update`, `supernova fix`, `supernova setup`, `supernova undo`, `supernova release` |
+| See how your computers are doing; update, repair, check, change or undo this one; make a release | `supernova`, `supernova update`, `supernova fix`, `supernova check`, `supernova setup`, `supernova undo`, `supernova release` |
 | Update this machine by itself, or stop that; leave its tools alone | `supernova update --install`, `supernova update --uninstall`, `supernova update --tools off` |
 | Rebuild only the apps whose source changed since they were installed | `reinstall-apps --stale`, `reinstall-apps --stale --list` |
 | Find available helpers and commands; insert an editable example | `toolbox`, `toolbox --pick` |
@@ -497,10 +502,10 @@ integration, and the daemon are disabled. Reloading the shell abandons a
 command whose history entry is still being written, so that entry never lands
 in the wrong scope's database.
 
-A machine runs one scope, so `./setup.sh --fix` imports `~/.zsh_history` into
+A machine runs one scope, so `supernova fix` imports `~/.zsh_history` into
 that scope's Atuin history once, after installing Atuin, and leaves a
 `zsh-history-imported` marker in the scope's data folder so later runs skip it.
-`--check` reports a pending import as a warning. Delete the marker to import
+`supernova check` reports a pending import as a warning. Delete the marker to import
 again. The normal Zsh history file and Up-arrow history continue working
 independently of Atuin.
 
@@ -524,7 +529,7 @@ gh api --method POST repos/OWNER/REPO/rulesets --input .github/rulesets/main.jso
 ## macOS preferences
 
 The guided setup offers these, and `setup/mac-settings.sh` sets them on a Mac you
-already have. `./setup.sh --fix` never touches them, so what you change later in
+already have. `supernova fix` never touches them, so what you change later in
 System Settings stays:
 
 - Dark mode.
@@ -591,11 +596,11 @@ gh release create v0.2.0 --generate-notes supernova.sh
 ```
 
 To pin a machine to one, run `git checkout v0.1.0` in the checkout before
-`./setup.sh --fix`, and `git checkout main` to follow `main` again.
+`supernova fix`, and `git checkout main` to follow `main` again.
 
 ## How to undo
 
-`--fix` never deletes your files. It moves what it replaces aside, and every
+`supernova fix` never deletes your files. It moves what it replaces aside, and every
 other change is a new file, link, directory, or install that you can remove by
 hand:
 
@@ -635,9 +640,9 @@ hand:
 The guided setup itself only clones the checkout (and your work tools), and does
 what you said yes to: the macOS settings, nightly updates, and orchy. Its log is in
 `~/.local/state/supernova`. Everything else listed above comes from
-`./setup.sh --fix`.
+`supernova fix`.
 
-`./setup.sh --check` warns about dangling links and counts the `~/.config`
+`supernova check` warns about dangling links and counts the `~/.config`
 backups. Setup never removes backups, so delete them yourself once you are
 happy with the result.
 

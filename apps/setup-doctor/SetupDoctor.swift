@@ -141,7 +141,7 @@ enum SetupRunner {
 
     static func openFixInGhostty() {
         guard let setup = try? setupURL() else { return }
-        let command = "cd \(shellQuote(setup.deletingLastPathComponent().path)) && ./setup.sh --fix"
+        let command = "cd \(shellQuote(setup.deletingLastPathComponent().path)) && dotfiles/.bin/supernova fix"
         let shell = Process()
         shell.executableURL = URL(fileURLWithPath: "/usr/bin/open")
         shell.arguments = GhosttyLaunch.arguments(directory: setup.deletingLastPathComponent().path, command: command)
@@ -355,7 +355,7 @@ struct SetupDoctorView: View {
         .sheet(isPresented: $showingPreview) {
             VStack(alignment: .leading, spacing: 12) {
                 Text("Repair Preview").font(.title2.bold())
-                Text("Read-only output from ./setup.sh --fix --dry-run").foregroundStyle(.secondary)
+                Text("Read-only output from supernova fix --dry-run").foregroundStyle(.secondary)
                 if let error = model.errorMessage {
                     Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red)
                 }

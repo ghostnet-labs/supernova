@@ -109,7 +109,7 @@ fzf_setup() {
             eval "$REPLY"
         fi
     else
-        echo "!  fzf is not installed; run ./setup.sh --fix"
+        echo "!  fzf is not installed; run supernova fix"
     fi
 
     if [[ -f "$HOME/.fzf-tab/fzf-tab.plugin.zsh" ]]; then

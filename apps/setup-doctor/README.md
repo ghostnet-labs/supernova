@@ -7,8 +7,8 @@ Setup Doctor is a native macOS dashboard over this repository's existing setup h
 - **Drift radar:** remembers the previous problem set and labels newly broken and recovered findings.
 - **Health dashboard:** failure, warning, new-drift, and recovered counts at a glance.
 - **Severity filtering:** quickly isolate failures or warnings without rereading the full shell report.
-- **Repair preview:** shows the exact output of `./setup.sh --fix --dry-run` in a native sheet.
-- **Safe fix handoff:** opens `./setup.sh --fix` in Ghostty so typed confirmation, sudo handling, repair locks, and final rechecks remain owned by the CLI.
+- **Repair preview:** shows the exact output of `supernova fix --dry-run` in a native sheet.
+- **Safe fix handoff:** opens `supernova fix` in Ghostty so typed confirmation, sudo handling, repair locks, and final rechecks remain owned by the CLI.
 - **Copyable report:** copy the complete plain-text health scan for an issue or agent session.
 
 ## Architecture
@@ -33,4 +33,4 @@ Use `setup-doctor --open`, `--status`, or `--uninstall` afterward.
 
 ## Safety
 
-Setup Doctor never performs repair steps directly. Preview is read-only, and the Fix button launches the repository's normal interactive `./setup.sh --fix` flow in Ghostty.
+Setup Doctor never performs repair steps directly. Preview is read-only, and the Fix button launches the repository's normal interactive `supernova fix` flow in Ghostty.
