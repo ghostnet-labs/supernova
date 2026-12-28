@@ -897,13 +897,34 @@ vitals() {
   printf '%-9s  %s\n' "PROCESSES" "$process_total total, $process_running running"
 }
 
+_port_help() {
+  _say help <<'EOF'
+Usage:
+  port PORT
+
+Description:
+  Show every connection on a port, of all users. It asks for your password. To
+  see only what listens on it, without a password, use ports PORT.
+
+Options:
+  -h, --help  Show this help.
+
+Examples:
+  port 8080
+EOF
+}
+
 # toolbox: network process | Inspect connections on a port with sudo lsof.
 # toolbox-args: PORT
 # toolbox-example: port 8080
 port() {
-    if [ -z "$1" ]; then
-        _say error "port: a port number is required, such as: port 8080"
-        return 1
-    fi
-    sudo lsof -i :$1
+  case "${1:-}" in
+    -h|--help) _port_help; return 0 ;;
+    "") _say usage port "a port number is required"; return 2 ;;
+  esac
+  if [[ $# != 1 || "$1" != <1-65535> ]]; then
+    _say usage port "invalid port: $*"
+    return 2
+  fi
+  sudo lsof -i ":$1"
 }

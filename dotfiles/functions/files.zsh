@@ -797,17 +797,51 @@ extract() {
   print -r -- "Extracted: $archive -> $destination"
 }
 
+_fvfind_help() {
+  _say help <<'EOF'
+Usage:
+  fvfind
+
+Description:
+  Pick a file below this folder, with a preview, and open it in Vim.
+
+Options:
+  -h, --help  Show this help.
+
+Examples:
+  fvfind
+EOF
+}
+
 # toolbox: filesystem interactive | Choose and open a file with fzf and Vim.
 # toolbox-example: fvfind
 fvfind() {
+  (( $# == 0 )) || { _help_only fvfind "$@"; return }
   local file
   file=$(fzf-tmux --exact -p 80%,60% --preview 'bat --theme=ansi --style=plain --color=always {}' --preview-window=right:50%)
   [ -n "$file" ] && vim "$file"
 }
 
+_fbfind_help() {
+  _say help <<'EOF'
+Usage:
+  fbfind
+
+Description:
+  Pick a file below this folder, with a preview, and print it.
+
+Options:
+  -h, --help  Show this help.
+
+Examples:
+  fbfind
+EOF
+}
+
 # toolbox: filesystem interactive | Choose and preview a file with fzf and bat.
 # toolbox-example: fbfind
 fbfind() {
+  (( $# == 0 )) || { _help_only fbfind "$@"; return }
   local file
   file=$(fzf-tmux --exact -p 80%,60% --preview 'bat --theme=ansi --style=plain --color=always {}' --preview-window=right:50%)
   [ -n "$file" ] && bat --theme=ansi --plain --color=always "$file"

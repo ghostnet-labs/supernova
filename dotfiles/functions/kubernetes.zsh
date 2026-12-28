@@ -3,11 +3,27 @@
 # and kpods.
 # .zshrc sources every file in dotfiles/functions/.
 
-# Switch to a different Kubernetes context and namespace
-# (ie k8s-switch)
+_k8s_switch_help() {
+  _say help <<'EOF'
+Usage:
+  k8s_switch
+
+Description:
+  Pick a Kubernetes context and switch to it, and to the namespace that a work
+  setup names in K8S_SWITCH_NAMESPACE.
+
+Options:
+  -h, --help  Show this help.
+
+Examples:
+  k8s_switch
+EOF
+}
+
 # toolbox: kubernetes interactive | Select a Kubernetes context and namespace.
 # toolbox-example: k8s_switch
 k8s_switch() {
+  (( $# == 0 )) || { _help_only k8s_switch "$@"; return }
   _say action "Select a Kubernetes context:"
   local context=$(kubectl config get-contexts -o name | fzf --prompt="Context > ")
   [[ -z "$context" ]] && _say info "No context selected." && return

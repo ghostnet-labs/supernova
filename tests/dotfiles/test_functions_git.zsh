@@ -229,7 +229,7 @@ worktrees_cached_main_row="$(print -r -- "$worktrees_cached_output" | command aw
 assert_contains "$worktrees_cached_main_row" "synced"
 # MAIN compares with origin's default branch, whatever its name.
 command git -C "$worktrees_repo" update-ref refs/remotes/origin/trunk \
-  "$(command git -C "$worktrees_repo" commit-tree -m unrelated 'HEAD^{tree}')"
+  "$(command git -C "$worktrees_repo" commit-tree -m unrelated 'refs/stash^{tree}')"
 command git -C "$worktrees_repo" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/trunk
 worktrees_trunk_output="$(cd "$worktrees_repo" >/dev/null && worktrees --cached 2>&1)" || fail_test "worktrees with another default branch failed"
 assert_contains "$worktrees_trunk_output" "unique"
@@ -305,6 +305,18 @@ branches_output="$(cd "$worktrees_repo" >/dev/null && branches 2>&1)" || fail_te
 assert_contains "$branches_output" "✓  Refreshed origin metadata"
 assert_contains "$branches_output" "behind:1"
 assert_contains "$branches_output" "gone"
+
+# A rebase merge gives a branch's commits new ids on main. Until then they are its own.
+command git -C "$worktrees_repo" branch rebased "$(command git -C "$worktrees_repo" commit-tree -p main -m rebased \
+  "$(command git -C "$worktrees_updater" rev-parse 'main^{tree}')")"
+command git -C "$worktrees_repo" branch open "$(command git -C "$worktrees_repo" commit-tree -p main -m open 'refs/stash^{tree}')"
+branches_rebased_output="$(cd "$worktrees_repo" >/dev/null && branches --cached 2>&1)" || fail_test "branches with a rebased branch failed"
+assert_contains "$(print -r -- "$branches_rebased_output" | command grep ' rebased ')" "merged"
+assert_contains "$(print -r -- "$branches_rebased_output" | command grep ' open ')" "unique"
+command git -C "$worktrees_linked" stash push -qum "rebased fixture"
+command git -C "$worktrees_linked" checkout -q rebased
+worktrees_rebased_output="$(cd "$worktrees_repo" >/dev/null && worktrees --cached 2>&1)" || fail_test "worktrees with a rebased branch failed"
+assert_contains "$(print -r -- "$worktrees_rebased_output" | command grep ' rebased ')" "merged"
 
 command git -C "$worktrees_repo" remote set-url origin "$tmp_root/missing-origin.git"
 branches_fetch_status=0

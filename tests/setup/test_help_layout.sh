@@ -24,8 +24,14 @@ done
 zsh -f -c '
   for file in dotfiles/functions/*.zsh; do source $file || exit 1; done
   failed=0
+  # What toolbox lists has a help screen. Without one, --help would run the command.
+  listed=(${(f)"$(awk "/^# toolbox:/ {listed = 1} listed && /^[a-z0-9_]+ *\\(\\)/ {sub(/ *\\(.*/, \"\"); print; listed = 0}" dotfiles/functions/*.zsh)"})
   for name in ${(ok)functions}; do
-    [[ $name != _* ]] && (( $+functions[_${name}_help] )) || continue
+    [[ $name != _* ]] || continue
+    if (( ! $+functions[_${name}_help] )); then
+      (( ! ${listed[(Ie)$name]} )) || { print "FAIL: $name is in toolbox but has no _${name}_help"; failed=1; }
+      continue
+    fi
     $name --help </dev/null 2>&1 | awk -v name=$name -f tests/lib/help_layout.awk || failed=1
   done
   exit $failed

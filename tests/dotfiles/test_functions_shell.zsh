@@ -401,6 +401,13 @@ for when_text in "2026-09-03 12:30 PM MDT" "2026-09-03 12:30pm" "2026-09-03 6:30
   [[ "$(TZ=UTC _WHEN_NOW_EPOCH=1788467400 when "$when_text")" == "$when_epoch" ]] || fail_test "when read $when_text wrong"
 done
 assert_contains "$(when "2026-09-03 12 AM")" "Mountain: 2026-09-03 12:00:00 AM MDT"
+# American dates, and times of this day. Now is 2:30 PM on September 3.
+for when_text in "9/3/2026 12:30 PM" "09/03/26, 12:30pm" "9/3 12:30 PM MDT" "12:30 PM" "today at 12:30pm" "12:30"; do
+  [[ "$(TZ=UTC _WHEN_NOW_EPOCH=1788467400 when "$when_text")" == "$when_epoch" ]] || fail_test "when read $when_text wrong"
+done
+assert_contains "$(_WHEN_NOW_EPOCH=1788467400 when tomorrow 5pm)" "Mountain: 2026-09-04 5:00:00 PM MDT"
+assert_contains "$(_WHEN_NOW_EPOCH=1788467400 when yesterday)" "Mountain: 2026-09-02 12:00:00 AM MDT"
+! when 13/45/2026 >/dev/null 2>&1 || fail_test "when took 13/45/2026 for a date"
 
 when_future="$(TZ=UTC _WHEN_NOW_EPOCH=1788201000 when 1788460200)" || fail_test "when future conversion failed"
 assert_contains "$when_future" "Relative: in 3 days"
