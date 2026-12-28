@@ -464,7 +464,7 @@ Optional catalogs are still available through `toolbox --save`, `--collect-histo
 `--review`, `--pending`, `--accept`, and `--reject`. They are not needed for history search.
 Pass `--catalog` to list or pick saved entries.
 Saving a catalog entry requires a successful secret scan; raw history is not
-published. `newdev` updates tools without creating another review queue.
+published. `newdev` doesn't create another review queue.
 See [catalog usage and local storage](dotfiles/toolbox/README.md) for these optional
 operations and their Personal/Work boundaries.
 

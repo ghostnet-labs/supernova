@@ -245,36 +245,44 @@ records its own new commands through Atuin. `toolbox --history` sees them on its
 next use.
 Automatic Atuin cloud synchronization is disabled in this setup.
 
-For software updates, `newdev` updates Homebrew packages and eligible ordinary
+A computer that keeps itself up to date does so every day at 5:00 and 17:00, or at the
+next wake or start. It gets the newest release of this repository, its macOS apps, and
+the tools and apps that supernova installs, in versions that were tested together. In a
+terminal:
+
+```zsh
+supernova          # how this computer and your others are doing
+supernova update   # get the newest release now
+supernova fix      # repair what is broken, after showing you the plan
+```
+
+Open a new shell or run `source_zsh` after an update to load new functions. A checkout
+with changes, or on another branch, isn't updated until it is back on a clean `main`.
+[Keeping machines up to date](../README.md#keeping-machines-up-to-date) has the rest.
+
+`newdev` updates what is yours: the other Homebrew packages, and eligible ordinary
 clones directly under `~/dev`. Linked worktrees are not included in its repository
-scan. It skips repositories with conditions such as tracked changes,
-detached HEAD, or an unavailable upstream. It does not switch branches, merge
-branches, rebuild the native apps, reload your existing shell, or
-create a catalog review queue. Check its output for skipped updates.
+scan. It skips repositories with conditions such as tracked changes, detached HEAD, or
+an unavailable upstream. It does not switch or merge branches, or create a catalog
+review queue. Check its output for skipped updates.
 
-On each machine where you want these features:
-
-1. Update the checkout to the latest `main`.
-2. Use the normal setup workflow to install missing dependencies and select
-   Personal or the appropriate Work scope. `./setup.sh --check` is read-only;
-   `./setup.sh --fix --dry-run` previews repairs; `./setup.sh --fix` applies them
-   after its interactive confirmation. Use `--personal` for a Personal machine.
-3. Open a new shell or run `source_zsh` after updating functions.
-4. On macOS, use `agent-workspace --install` when its installed build needs
-   updating.
+To set up another computer, follow [the README](../README.md#first-machine-setup). Its
+guided setup asks what the computer is for and whether to keep it up to date.
+`supernova setup` changes your answers later.
 
 Functions and tracked Personal recipes travel with Git. Old raw history,
-one-time helper-name imports, and local Work recipes do not. A fresh machine can discover functions in Toolbox immediately
-after loading them; Atuin learns their invocations as you use them. Fix mode
-imports only that machine's own `~/.zsh_history`; history from another machine
-requires an explicit import into the intended scope. Never automatically treat
-a mixed legacy history file as Personal history.
+one-time helper-name imports, and local Work recipes do not. A fresh machine can
+discover functions in Toolbox immediately after loading them; Atuin learns their
+invocations as you use them. Fix mode imports only that machine's own
+`~/.zsh_history`; history from another machine requires an explicit import into the
+intended scope. Never automatically treat a mixed legacy history file as Personal
+history.
 
 ## If something seems missing
 
 | Symptom | First thing to check |
 | --- | --- |
-| A new function is unknown | Run `source_zsh`; confirm the checkout is on the latest `main` |
+| A new function is unknown | Run `source_zsh`, then `supernova update` if it is still unknown |
 | No work helpers on a Personal machine | Expected: they require the matching configured Work scope and overlay |
 | Old history is absent on a second machine | History is local; Git did not transfer it |
 | Toolbox lists commands but the picker fails | Check that `fzf` is installed; rendering also needs Python 3 |
