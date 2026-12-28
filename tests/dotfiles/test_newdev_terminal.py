@@ -78,5 +78,5 @@ esac
     calls = Path(home, "calls").read_text().splitlines()
     assert calls == ["update", "secret", "outdated --json=v2", "upgrade --formula --no-ask python@3.14 tap/mine",
                      "upgrade --cask --no-ask mine"], calls
-    assert not list(Path(home).glob("tmp*")), "temporary files are left"
+    assert not list(Path(home).glob("spinner*")), "temporary files are left"
 print("PASS: newdev in a terminal")

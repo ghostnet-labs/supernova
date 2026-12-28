@@ -13,6 +13,7 @@ import os
 import re
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -851,7 +852,15 @@ def main(argv: list[str]) -> int:
     return run_navigator() if arguments.mode == "navigate" else run_projects()
 
 
+def hang_up(*_: object) -> None:
+    """End normally when the popup or window closes, so the temporary file is removed."""
+    # It comes twice, and the second one would stop that.
+    signal.signal(signal.SIGHUP, signal.SIG_IGN)
+    sys.exit(129)
+
+
 if __name__ == "__main__":
+    signal.signal(signal.SIGHUP, hang_up)
     try:
         raise SystemExit(main(sys.argv[1:]))
     except TmuxFzfError as error:

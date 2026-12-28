@@ -98,6 +98,8 @@ ghactivity() {
   local -i pages=$(( (limit + 99) / 100 )) page
   local tmp_dir
   tmp_dir="$(command mktemp -d "${TMPDIR:-/tmp}/ghactivity.XXXXXX")" || return 1
+  # Closing the window ends the shell without the always block.
+  trap "command rm -rf -- ${(q)tmp_dir}" EXIT
   {
     local -a files curl_args
     for (( page = 1; page <= pages; page++ )); do

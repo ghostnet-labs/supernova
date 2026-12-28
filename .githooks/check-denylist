@@ -16,6 +16,7 @@ lists="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")/.lo
 
 temporary=$(mktemp -d "${TMPDIR:-/tmp}/denylist.XXXXXX") || exit 1
 trap 'rm -rf -- "$temporary"' EXIT INT TERM
+trap 'trap "" HUP; exit 129' HUP # setup/status_output.sh says why.
 
 # Without the machines repository, or an account that can read it, the last copy stays.
 refresh() {

@@ -9,7 +9,10 @@ run_spinner() {
   # Ctrl+C reaches only the processes in the shell's own group.
   setopt no_monitor
   local output_file
-  output_file=$(mktemp)
+  # Without a template, macOS ignores TMPDIR.
+  output_file=$(mktemp "${TMPDIR:-/tmp}/spinner.XXXXXX")
+  # Closing the window ends the shell without the always block.
+  trap "command rm -f -- ${(q)output_file}" EXIT
   {
     _say start "$1" "$output_file"
     "${@:2}" &> "$output_file"
