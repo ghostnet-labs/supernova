@@ -17,6 +17,11 @@ private final class ShellOutput: @unchecked Sendable {
     }
 }
 
+struct ProviderError: LocalizedError {
+    let errorDescription: String?
+    init(_ message: String) { errorDescription = message }
+}
+
 enum Shell {
     static func executable(_ name: String) -> String? {
         var paths = (ProcessInfo.processInfo.environment["PATH"] ?? "")
@@ -32,39 +37,43 @@ enum Shell {
         return paths.first { FileManager.default.isExecutableFile(atPath: $0) }
     }
 
-    static func run(_ executable: String, _ arguments: [String], timeout: TimeInterval = 8, environment: [String: String]? = nil) -> String? {
+    /// What the command printed. When it fails, the error is the reason it gave.
+    static func run(_ executable: String, _ arguments: [String], timeout: TimeInterval = 8) throws -> String {
+        let name = (executable as NSString).lastPathComponent
         let process = Process()
         process.executableURL = URL(fileURLWithPath: executable)
         process.arguments = arguments
-        if let environment { process.environment = environment }
-        let output = Pipe()
-        let captured = ShellOutput()
-        let outputFinished = DispatchSemaphore(value: 0)
-        output.fileHandleForReading.readabilityHandler = { handle in
-            let data = handle.availableData
-            if data.isEmpty {
-                handle.readabilityHandler = nil
-                outputFinished.signal()
-            } else {
-                captured.append(data)
+        let output = Pipe(), errors = Pipe()
+        let printed = ShellOutput(), reason = ShellOutput()
+        let finished = DispatchSemaphore(value: 0)
+        for (pipe, text) in [(output, printed), (errors, reason)] {
+            pipe.fileHandleForReading.readabilityHandler = { handle in
+                let data = handle.availableData
+                if data.isEmpty {
+                    handle.readabilityHandler = nil
+                    finished.signal()
+                } else {
+                    text.append(data)
+                }
             }
         }
         process.standardOutput = output
-        process.standardError = FileHandle.nullDevice
-        defer { output.fileHandleForReading.readabilityHandler = nil }
-        do {
-            let exited = try process.runSignalingExit()
-            if exited.wait(wallTimeout: .now() + timeout) == .timedOut {
-                process.terminate()
-                exited.wait()
-                return nil
-            }
-            guard process.terminationStatus == 0 else { return nil }
-            _ = outputFinished.wait(timeout: .now() + 1)
-            return String(data: captured.data(), encoding: .utf8)
-        } catch {
-            return nil
+        process.standardError = errors
+        defer { for pipe in [output, errors] { pipe.fileHandleForReading.readabilityHandler = nil } }
+        let exited = try process.runSignalingExit()
+        if exited.wait(wallTimeout: .now() + timeout) == .timedOut {
+            process.terminate()
+            exited.wait()
+            throw ProviderError("\(name) took too long.")
         }
+        let deadline = DispatchTime.now() + 1
+        for _ in 0..<2 { _ = finished.wait(timeout: deadline) }
+        guard process.terminationStatus == 0 else {
+            // The scripts print "✗  name: reason".
+            let line = String(decoding: reason.data(), as: UTF8.self).split(whereSeparator: \.isNewline).last.map(String.init)
+            throw ProviderError(line?.components(separatedBy: name + ": ").last ?? "\(name) failed.")
+        }
+        return String(decoding: printed.data(), as: UTF8.self)
     }
 
     static func launch(_ executable: String, _ arguments: [String]) throws {
@@ -280,7 +289,7 @@ enum CodexData {
     static func projectRoots() -> [SessionProject] {
         let db = home.appending(path: "state_5.sqlite").path
         guard FileManager.default.fileExists(atPath: db), let sqlite = Shell.executable("sqlite3"),
-              let output = Shell.run(sqlite, ["-readonly", "-json", db,
+              let output = try? Shell.run(sqlite, ["-readonly", "-json", db,
                 "SELECT p.id, p.name, r.path FROM projects p JOIN project_roots r ON r.project_id = p.id;"]),
               let data = output.data(using: .utf8),
               let rows = try? JSONSerialization.jsonObject(with: data) as? [[String: String]] else { return [] }

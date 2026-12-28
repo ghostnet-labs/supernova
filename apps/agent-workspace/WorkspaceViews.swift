@@ -83,10 +83,14 @@ struct WorkspaceView: View {
         .fontDesign(AppFont.shared.design)
         .preferredColorScheme(AppTheme.shared.palette?.scheme)
         .ignoresSafeArea(.container, edges: .top)
-        .alert("Move session?", isPresented: $archiveConfirmation) {
+        .alert(archiveQuestion, isPresented: $archiveConfirmation) {
             Button(model.sessions.selected?.archived == true ? "Unarchive" : "Archive") { model.sessions.archiveSelected() }
             Button("Cancel", role: .cancel) {}
-        } message: { Text("Move this inactive Codex conversation between history and the archive?") }
+        } message: {
+            Text(model.sessions.selected?.archived == true
+                 ? "It moves back to your Codex history."
+                 : "It moves from your Codex history to the archive. You can unarchive it at any time.")
+        }
         .alert("Agent Workspace", isPresented: Binding(get: { model.sessions.errorMessage != nil }, set: { if !$0 { model.sessions.errorMessage = nil } })) {
             Button("OK") { model.sessions.errorMessage = nil }
         } message: { Text(model.sessions.errorMessage ?? "") }
@@ -96,6 +100,11 @@ struct WorkspaceView: View {
         .onReceive(NotificationCenter.default.publisher(for: .codexArchiveSession)) { _ in
             if model.sessions.selected?.canArchive == true { archiveConfirmation = true }
         }
+    }
+
+    private var archiveQuestion: String {
+        let session = model.sessions.selected
+        return "\(session?.archived == true ? "Unarchive" : "Archive") “\(session?.title.oneLine(limit: 80) ?? "")”?"
     }
 
     private var expandedSidebar: some View {

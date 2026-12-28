@@ -124,11 +124,6 @@ struct ProviderSnapshot {
     }
 }
 
-struct ProviderError: LocalizedError {
-    let errorDescription: String?
-    init(_ message: String) { errorDescription = message }
-}
-
 extension SessionSource {
     var command: String { executable + "-sessions" }
     var overrideVariable: String { Self.environmentPrefix + (self == .codex ? "_SESSIONS_BIN" : "_CLAUDE_SESSIONS_BIN") }
