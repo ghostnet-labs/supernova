@@ -63,6 +63,20 @@ _history_helpers_ref() {
   fi
 }
 
+# Set REPLY to REF $2, or else to the upstream of the current branch. Without one, use
+# the default branch, and say so.
+_history_helpers_base() {
+  REPLY="$2"
+  [[ -z "$REPLY" ]] || return 0
+  if command git rev-parse --verify --quiet '@{u}' &>/dev/null || ! _git_default_branch; then
+    # With neither, Git says that there is no upstream.
+    REPLY='@{u}'
+    return 0
+  fi
+  REPLY="${REPLY#refs/*/}"
+  _say info "$1: this branch has no upstream, so it is compared with $REPLY" >&2
+}
+
 _gdiff_help() {
   _history_helpers_help 'gdiff [--] [PATH ...]' \
     'Review unstaged changes, optionally limited to literal file paths.' \
@@ -144,7 +158,8 @@ glog() {
 
 _gahead_help() {
   _history_helpers_help 'gahead [REF]' \
-    'Show local commits missing from REF (default: cached upstream); never fetch.' \
+    'Show local commits missing from REF, and never fetch. REF defaults to the
+  cached upstream, or to the default branch when there is none.' \
     'gahead' 'gahead origin/main'
 }
 # toolbox: git history upstream | List local commits not present in an upstream or ref.
@@ -158,14 +173,15 @@ gahead() {
   _history_helpers_prepare gahead 0 1 "$@" || return $?
   _history_helpers_ref gahead "${reply[1]:-}" || return $?
   _history_helpers_require gahead git || return $?
-  local ref="${reply[1]:-}"
-  [[ -n "$ref" ]] || ref='@{u}'
-  command git log --oneline --decorate "$ref..HEAD" --
+  local REPLY
+  _history_helpers_base gahead "${reply[1]:-}"
+  command git log --oneline --decorate "$REPLY..HEAD" --
 }
 
 _gbehind_help() {
   _history_helpers_help 'gbehind [REF]' \
-    'Show commits missing locally from REF (default: cached upstream); never fetch.' \
+    'Show commits missing locally from REF, and never fetch. REF defaults to the
+  cached upstream, or to the default branch when there is none.' \
     'gbehind' 'gbehind origin/main'
 }
 # toolbox: git history upstream | List upstream or ref commits missing locally.
@@ -179,14 +195,15 @@ gbehind() {
   _history_helpers_prepare gbehind 0 1 "$@" || return $?
   _history_helpers_ref gbehind "${reply[1]:-}" || return $?
   _history_helpers_require gbehind git || return $?
-  local ref="${reply[1]:-}"
-  [[ -n "$ref" ]] || ref='@{u}'
-  command git log --oneline --decorate "HEAD..$ref" --
+  local REPLY
+  _history_helpers_base gbehind "${reply[1]:-}"
+  command git log --oneline --decorate "HEAD..$REPLY" --
 }
 
 _gfiles_help() {
   _history_helpers_help 'gfiles [REF]' \
-    'List changed files since the merge base with REF (default: cached upstream).' \
+    'List changed files since the merge base with REF. REF defaults to the cached
+  upstream, or to the default branch when there is none.' \
     'gfiles' 'gfiles origin/main'
 }
 # toolbox: git files diff history | List branch files changed since the merge base.
@@ -200,9 +217,9 @@ gfiles() {
   _history_helpers_prepare gfiles 0 1 "$@" || return $?
   _history_helpers_ref gfiles "${reply[1]:-}" || return $?
   _history_helpers_require gfiles git || return $?
-  local ref="${reply[1]:-}"
-  [[ -n "$ref" ]] || ref='@{u}'
-  command git diff --name-status "$ref...HEAD" --
+  local REPLY
+  _history_helpers_base gfiles "${reply[1]:-}"
+  command git diff --name-status "$REPLY...HEAD" --
 }
 
 _gfilelog_help() {

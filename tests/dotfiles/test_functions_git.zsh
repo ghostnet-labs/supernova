@@ -227,6 +227,15 @@ worktrees_cached_output="$(cd "$worktrees_repo" >/dev/null && worktrees --cached
 assert_contains "$worktrees_cached_output" "Origin refs: local cache"
 worktrees_cached_main_row="$(print -r -- "$worktrees_cached_output" | command awk -v path="$worktrees_repo_display" '$NF == path { print }')"
 assert_contains "$worktrees_cached_main_row" "synced"
+# MAIN compares with origin's default branch, whatever its name.
+command git -C "$worktrees_repo" update-ref refs/remotes/origin/trunk \
+  "$(command git -C "$worktrees_repo" commit-tree -m unrelated 'HEAD^{tree}')"
+command git -C "$worktrees_repo" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/trunk
+worktrees_trunk_output="$(cd "$worktrees_repo" >/dev/null && worktrees --cached 2>&1)" || fail_test "worktrees with another default branch failed"
+assert_contains "$worktrees_trunk_output" "unique"
+assert_not_contains "$worktrees_trunk_output" "merged"
+command git -C "$worktrees_repo" symbolic-ref --delete refs/remotes/origin/HEAD
+command git -C "$worktrees_repo" update-ref -d refs/remotes/origin/trunk
 
 worktrees_output="$(cd "$worktrees_repo" >/dev/null && worktrees 2>&1)" || fail_test "worktrees report failed"
 assert_contains "$worktrees_output" "✓  Refreshed origin metadata"
