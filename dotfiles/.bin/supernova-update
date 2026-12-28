@@ -274,7 +274,7 @@ report() {
   ((${#rewritten[@]} == 0)) || message+=". $(join "${rewritten[@]}")"
   line="$(printf '%s\t%s\t%s\t%s\t%s' "$machine" "$result" "$(version_of "$repo_dir")" "$(date '+%Y-%m-%d %H:%M')" "$message")"
   printf '%s\n' "$line" >"$state_dir/last"
-  if [[ "$result" == ok ]]; then setup_status_pass "$message"; else setup_status_fail "$message"; fi
+  show_result "$result" "$message"
   if [[ "$result" != ok && ! -t 1 ]] && is_macos; then notify supernova-update "$message"; fi
   [[ "${offline[0]:-}" != GitHub ]] || return 0
   ! remote="$(report_remote)" || send_result "$reports" "$remote" "$machine" "$line" "$(facts 2>/dev/null || true)"
@@ -527,38 +527,150 @@ run() {
   update
 }
 
+# Print result MESSAGE, which report() gets as one line, with each part on its own line:
+# what happened to supernova, "with" the tools, "but" each problem, and what waits.
+parts_of() {
+  sed -E 's/(, |\. )(with |but |Waiting for |No connection to |Updated once |An app had |To retry, |A repair needs )/\
+\2/g' <<<"$1" | awk '
+    /^but / { gsub(/; /, "\nbut ") }
+    /^Updated once / { sub(/^Updated/, "Gets updated"); gsub(/; /, ", ") }
+    { print }'
+}
+
+# Say which tools LIST, "NAME VERSION; NAME VERSION", has, or how many when it is long.
+tools_in_short() {
+  local semicolons="${1//[!;]/}"
+  if ((${#semicolons} > 2)); then printf '%s tools and apps' "$((${#semicolons} + 1))"
+  else printf '%s' "${1//; /, }"; fi
+}
+
+# Show all tools in LIST, in as many columns as fit.
+show_tools() {
+  local dim="" end=""
+  setup_status_read_width
+  ! setup_status_color_enabled || dim="$SETUP_STATUS_DIM" end="$SETUP_STATUS_END"
+  awk -v list="$1" -v width="$SETUP_STATUS_WIDTH" -v dim="$dim" -v end="$end" 'BEGIN {
+    count = split(list, tool, "; ")
+    for (columns = count; columns > 0; columns--) {
+      rows = int((count + columns - 1) / columns)
+      total = 0
+      for (c = 1; c <= columns; c++) {
+        wide[c] = 0
+        for (i = (c - 1) * rows + 1; i <= c * rows && i <= count; i++) if (length(tool[i]) > wide[c]) wide[c] = length(tool[i])
+        total += wide[c] + 3
+      }
+      if (total <= width) break
+    }
+    if (!columns) { columns = 1; rows = count }
+    for (r = 1; r <= rows; r++) {
+      line = ""
+      for (c = 1; (i = (c - 1) * rows + r) <= count && c <= columns; c++) {
+        text = tool[i]
+        if (match(text, / [0-9][^ ]*$/)) text = substr(text, 1, RSTART) dim substr(text, RSTART + 1) end
+        line = line "   " text (i + rows <= count ? sprintf("%*s", wide[c] - length(tool[i]), "") : "")
+      }
+      print line
+    }
+  }'
+}
+
+# Show how this run went.
+show_result() {
+  local result="$1" message="$2" part short
+  if ! setup_status_is_interactive; then
+    if [[ "$result" == ok ]]; then setup_status_pass "$message"; else setup_status_fail "$message"; fi
+    return
+  fi
+  while IFS= read -r part; do
+    case "$part" in
+      "Nothing newer") setup_status_pass "Already on the newest version, $(version_of "$repo_dir")" ;;
+      "with "*)
+        short="$(tools_in_short "${part#with }")"
+        setup_status_pass "Updated $short"
+        [[ "$short" != *" tools and apps" ]] || show_tools "${part#with }"
+        ;;
+      "but "*) setup_status_fail "${part#but }" ;;
+      "Gets updated once "* | "An app had "*) setup_status_info "$part" ;;
+      "Waiting for "* | "No connection to "* | "To retry, "* | "A repair needs "*)
+        # Only what has waited for days is a problem.
+        if [[ "$part" == *" days: "* && "$message" != "Not updated"* ]]; then setup_status_fail "$part"; else setup_status_detail "$part"; fi
+        ;;
+      "Not updated") if [[ "$result" == ok ]]; then setup_status_info "$part"; else setup_status_fail "$part"; fi ;;
+      *) if [[ "$result" == ok || "$message" == *", but "* || "$part" == "Updated to "* ]]; then setup_status_pass "$part"; else setup_status_fail "$part"; fi ;;
+    esac
+  done < <(parts_of "$message")
+}
+
+# Whether version $1 is older than release $2.
+is_behind() {
+  [[ "$2" == v[0-9]* && "$1" != "$2" && "$(printf '%s\n' "$1" "$2" | sort -V | tail -n 1)" == "$2" ]]
+}
+
 show_status() {
-  local remote lines="" name result version when message seen row
+  local remote lines="" stale="" name result version when message seen state newest part i widths=(0 0 0)
+  local marks=() names=() states=() versions=() times=() messages=() release=()
   if remote="$(report_remote)"; then
     # Git makes objects last, so a repository that has it is whole.
     [[ -d "$reports/objects" ]] || git init -q --bare "$reports"
-    git -C "$reports" fetch -q --prune "$remote" '+refs/heads/machines/*:refs/heads/machines/*' ||
-      setup_status_warning "$remote could not be read; these results may be old"
+    git -C "$reports" fetch -q --prune "$remote" '+refs/heads/machines/*:refs/heads/machines/*' || stale=true
     lines="$(git -C "$reports" for-each-ref --format='%(contents:subject)' refs/heads/machines)"
   fi
   [[ -n "$lines" || ! -r "$state_dir/last" ]] || lines="$(cat "$state_dir/last")"
+  # A new release shows up in its result first.
+  newest="$(awk -F '\t' '$1 == "releases" && $3 ~ /^v/ { print $3 }' <<<"$lines")"
+  newest="${newest:-$(newest_version "$repo_dir")}"
   while IFS=$'\t' read -r name result version when message; do
     [[ -n "$name" ]] || continue
     seen="$(days_ago "$when")"
-    row="$(printf '%-20s %-9s %s' "$name" "$version" "$seen")"
+    if [[ "$name" == releases ]]; then release=("$result" "$version" "$seen" "$message"); continue; fi
+    state="pass up to date"
+    if [[ "$result" != ok ]]; then state="fail has a problem"
     # Each computer sends its result every day, so a silent one is off or broken.
-    if [[ "$result" != ok ]]; then setup_status_fail "$row"
-    elif [[ "$seen" == *"days ago" ]] && ((${seen%% *} > 2)); then setup_status_warning "$row"
-    else setup_status_pass "$row"; fi
-    case "$result:$message" in
-      *"Waiting for"* | *", with "* | *"once you close"* | *"An app had rewritten"*) setup_status_detail "$message" ;;
-      ok:"Nothing newer" | ok:"Updated to"*) ;;
-      *) setup_status_detail "$message" ;;
-    esac
+    elif [[ "$seen" == *"days ago" ]] && ((${seen%% *} > 2)); then state="warning may be off"
+    elif [[ "$message" == *"Waiting for your work"* ]]; then state="info waits for you"
+    elif [[ "$message" == *"undone here"* ]]; then state="info stays on this"
+    elif is_behind "$version" "$newest"; then state="info gets $newest next"; fi
+    [[ "$name" != "$machine" ]] || name+=" (this one)"
+    marks+=("${state%% *}") names+=("$name") states+=("${state#* }") versions+=("$version") times+=("$seen") messages+=("$message")
+    ((${#name} <= widths[0])) || widths[0]=${#name}
+    state="${state#* }"
+    ((${#state} <= widths[1])) || widths[1]=${#state}
+    ((${#version} <= widths[2])) || widths[2]=${#version}
   done <<<"$lines"
+
+  ((${#names[@]} == 0)) || setup_status_section "Your computers"
+  [[ -z "$stale" ]] || setup_status_warning "$remote could not be read; these results may be old"
+  for ((i = 0; i < ${#names[@]}; i++)); do
+    "setup_status_${marks[i]}" "$(printf '%-*s   %-*s   %-*s   checked %s' "${widths[0]}" "${names[i]}" \
+      "${widths[1]}" "${states[i]}" "${widths[2]}" "${versions[i]}" "${times[i]}")"
+    while IFS= read -r part; do
+      case "$part" in
+        "Nothing newer" | "Not updated" | "Updated to "*) ;;
+        # This computer's are below.
+        "with "*) [[ "${names[i]}" == *" (this one)" ]] || setup_status_detail "Updated $(tools_in_short "${part#with }")" ;;
+        *) setup_status_detail "${part#but }" ;;
+      esac
+    done < <(parts_of "${messages[i]}")
+  done
+  if ((${#release[@]} > 0)); then
+    result="${release[0]}" version="${release[1]}" seen="${release[2]}" message="${release[3]}"
+    if [[ "$result" != ok ]]; then setup_status_fail "Newest release: $newest. The next one failed $seen"
+    elif [[ "$seen" == *"days ago" ]] && ((${seen%% *} > 2)); then setup_status_warning "Newest release: $version. Nothing has looked for a newer one since, $seen"
+    elif [[ "$message" == Published* ]]; then setup_status_info "Newest release: $version, published $seen"
+    else setup_status_info "Newest release: $version, checked for a newer one $seen"; fi
+    [[ "$message" == Published* || "$message" == "Nothing new since"* ]] || setup_status_detail "$message"
+  fi
+
+  setup_status_section "This computer"
+  if updates_by_itself; then
+    setup_status_info "Next update $(next_run), then every day at 5:00 and 17:00"
+  else
+    setup_status_info "It doesn't update by itself. To turn that on: supernova setup"
+  fi
   if [[ -r "$state_dir/tools" ]]; then
     IFS=$'\t' read -r when message <"$state_dir/tools"
-    setup_status_info "Tools last updated here $(days_ago "$when"): $message"
-  fi
-  if updates_by_itself; then
-    setup_status_info "This computer updates every day at 5:00 and 17:00"
-  else
-    setup_status_info "This computer doesn't update by itself. To turn that on: supernova setup"
+    setup_status_info "Tools and apps updated $(days_ago "$when"):"
+    show_tools "$message"
   fi
 }
 

@@ -44,7 +44,6 @@ status() {
     what=Work
   fi
   setup_status_title "supernova $(git -C "$repo_dir" describe --tags --always)" "$what"
-  printf '\n'
   output="$(mktemp)"
   # shellcheck disable=SC2064
   trap "rm -f -- '$output'" EXIT
