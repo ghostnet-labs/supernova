@@ -1224,7 +1224,7 @@ struct MeterRow: View {
                 Spacer()
                 Text(meter.hasReset(at: now) ? "" : meter.detail).font(.caption).foregroundStyle(.secondary).monospacedDigit()
             }
-            Meter(fraction: meter.hasReset(at: now) ? 0 : meter.usedFraction, color: Severity(remainingPercent: meter.remainingPercent).color)
+            Meter(fraction: meter.hasReset(at: now) ? 0 : meter.usedFraction, color: Severity(remainingPercent: meter.hasReset(at: now) ? 100 : meter.remainingPercent).color)
                 .accessibilityElement()
                 .accessibilityLabel("\(meter.title) used")
                 .accessibilityValue(meter.hasReset(at: now) ? "unknown" : "\(meter.usedPercent) percent")
