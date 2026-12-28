@@ -169,7 +169,8 @@ history readers. No settings or pins are imported from the removed apps.
 
 Live Codex **and Claude** agents protect their worktrees from removal and rebase.
 Both provider streams must freshly confirm a requested refresh before a protected
-batch proceeds. A failed, unavailable, or timed-out provider blocks it. Git then
+batch proceeds. A failed or timed-out provider blocks it; one whose home folder
+doesn't exist on this Mac has no agents, and doesn't. Git then
 rechecks the worktree's identity, HEAD, branch, cleanliness, and lock state against
 the confirmation. Removal never forces a worktree; branch deletion retains its
 tip/upstream/unmerged-commit checks, and conflicting rebases are aborted.

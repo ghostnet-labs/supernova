@@ -1,7 +1,11 @@
 import CoreServices
 import Foundation
 
-enum ProviderHealth: String { case ok, unavailable, error, loading }
+enum ProviderHealth: String {
+    /// `unavailable` is a missing home folder, so there are no agents of that kind.
+    case ok, unavailable, error, loading
+    var knowsAgents: Bool { self == .ok || self == .unavailable }
+}
 
 struct ProviderSnapshot {
     let source: SessionSource
