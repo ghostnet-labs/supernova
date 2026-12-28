@@ -30,7 +30,7 @@ export TW_TEST_CALL_LOG="$call_log"
 chmod +x "$navigator_dir/tmux-fzf"
 
 tmux() {
-  [[ "$1" == "list-sessions" ]] && return 0
+  [[ "$1" == "list-sessions" ]] && { print -r -- '$3:validation:1 win'; return 0 }
   print -r -- "tmux $*" >>"$call_log"
 }
 
@@ -72,6 +72,14 @@ assert_call "$list"$'\n'"$list"$'\n'"herdr workspace create --cwd $PWD --label n
 TW_PROJECT_ROOT="$tmp_root/dev" tw -p
 assert_call "$list"$'\n'"$list"$'\n'"herdr workspace create --cwd $tmp_root/dev/alpha --label alpha --focus$suffix"$'\n'"herdr$suffix"
 
+# Herdr workspaces are killed by ID, because several can have one name.
+tkill open >/dev/null || fail_test "tkill did not kill a Herdr workspace"
+assert_call "$list"$'\n'"herdr workspace close w7$suffix"
+tw -k open >/dev/null || fail_test "tw -k did not kill a Herdr workspace"
+assert_call "$list"$'\n'"herdr workspace close w7$suffix"
+tkill ope 2>/dev/null && fail_test "tkill killed a workspace by the start of its name"
+assert_call "$list"
+
 # Inside Herdr, tw doesn't attach again.
 HERDR_ENV=1
 assert_contains "$(tw)" "Already in Herdr"
@@ -83,7 +91,7 @@ nested_status=0
 nested_output="$(tw --tmux 2>&1)" || nested_status=$?
 [[ "$nested_status" == 1 ]] || fail_test "tw --tmux inside Herdr returned $nested_status"
 assert_contains "$nested_output" "inside herdr; detach with Ctrl-a d, then run: tw --tmux"
-tw --tmux -ls
+tw --tmux -ls >/dev/null
 unset HERDR_ENV
 
 tw -t
@@ -94,6 +102,8 @@ TW_BACKEND=tmux tw -p
 assert_call "tmux-fzf projects"
 tw -t validation
 assert_call "tmux has-session -t =validation:"$'\n'"tmux attach-session -t =validation:"
+tw -t -k validation >/dev/null || fail_test "tw -t -k did not kill a tmux session"
+assert_call 'tmux kill-session -t $3'
 TMUX=/tmp/tmux-fixture
 tw
 assert_call "tmux-fzf navigate"

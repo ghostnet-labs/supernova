@@ -349,6 +349,10 @@ def herdr(home):
             t.type("tw second-space")
             t.keys("Enter")
             t.wait("compat-space", "second-space")
+            t.type("tkill compat-space")
+            t.keys("Enter")
+            t.wait("compat-space +│", gone=True)
+            t.wait("second-space +│")
     finally:
         subprocess.run(["herdr", "server", "stop"], env=home.env, capture_output=True, check=False)
         shutil.rmtree(sockets, ignore_errors=True)
