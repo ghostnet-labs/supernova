@@ -42,7 +42,8 @@ printf '%s\n' '#!/usr/bin/env bash' 'cd "$(dirname "$0")"' \
   'if [[ "$1" == --check ]]; then' \
   '  [[ ! -e crash ]] || exit 9' \
   '  cat failures "$HOME/failures" 2>/dev/null | sed "s/^/   /"' \
-  '  printf "\n[SUMMARY] %s failure(s), 0 warning(s)\n" "$(cat failures "$HOME/failures" 2>/dev/null | grep -c .)"' \
+  '  [[ ! -e "$HOME/warnings" ]] || { echo "!  Paths"; sed "s/^/   /" "$HOME/warnings"; }' \
+  '  printf "\n[SUMMARY] %s failure(s), %s warning(s)\n" "$(cat failures "$HOME/failures" 2>/dev/null | grep -c .)" "$(cat "$HOME/warnings" 2>/dev/null | grep -c .)"' \
   '  exit 1' 'fi' \
   'echo "setup $* at $(git describe --tags) skip=${SETUP_FIX_SKIP:-}" >>"$CALLS"' \
   '[[ ! -e "$HOME/password" ]] || echo "  | sudo needs your password"' \

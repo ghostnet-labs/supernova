@@ -72,6 +72,9 @@ readonly pending="$state_dir/pending"
 readonly waiting_since="$state_dir/waiting-since"
 # The release that --undo went back from.
 readonly undone="$state_dir/undone"
+# That release, and the commit to repair, while --undo isn't done.
+readonly undoing="$state_dir/undoing"
+readonly offline_since="$state_dir/offline-since"
 readonly reports="$state_dir/reports.git"
 readonly agents_dir="$HOME/Library/LaunchAgents"
 readonly units_dir="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
@@ -94,6 +97,8 @@ readonly machine
 dirs=() targets=()
 # What went wrong, and which work in progress kept a checkout from a newer version.
 problems=() waiting=()
+# What could not be reached because there was no connection.
+offline=()
 # The app_files that were put back.
 rewritten=()
 # The tools that were updated, and those that wait until they are closed.
@@ -104,7 +109,24 @@ asked=false
 
 is_macos() { [[ "$(uname -s)" == Darwin ]]; }
 version_of() { git -C "$1" describe --tags --always; }
-report_remote() { git -C "$repo_dir" config --local supernova.reportRemote; }
+# Where a personal machine's results go: the repository named machines beside
+# supernova's. A checkout cloned over HTTPS can be on a machine whose SSH key can
+# write there.
+machines_repositories() {
+  local url name
+  url="$(git -C "$repo_dir" config remote.origin.url)" || return 0
+  url="${url%/*}/machines.git"
+  name="${url%/*}"
+  name="${name##*[:/]}/machines"
+  printf '%s\n' "$url" "git@github-personal:$name.git" "git@github.com:$name.git"
+}
+# A machine that was a personal one before keeps that address, but doesn't use it.
+report_remote() {
+  local remote
+  remote="$(git -C "$repo_dir" config --local supernova.reportRemote)" || return 1
+  ! is_work_machine || ! grep -qxF -- "$remote" <<<"$(machines_repositories)" || return 1
+  printf '%s\n' "$remote"
+}
 updates_by_itself() { [[ -f "$agents_dir/local.supernova-update.plist" || -f "$units_dir/supernova-update.timer" ]]; }
 # Requests come through the report repository, and never to a work machine.
 takes_requests() { report_remote >/dev/null && ! is_work_machine; }
@@ -114,15 +136,29 @@ unattended_git() {
 }
 join() { local text; text="$(printf '%s; ' "$@")"; printf '%s' "${text%; }"; }
 
-# Right after waking, a machine may not be online yet. Without --force, a release
-# published again under the same tag would make every later fetch fail.
+# Right after waking, a machine may not be online yet, unless somebody is at it.
+# Without --force, a release published again under the same tag would make every
+# later fetch fail.
 fetch() {
-  local delay
-  for delay in 5 15 60 0; do
-    git -C "$1" fetch -q --tags --force origin main && return 0
+  local delay delays=(5 15 60 0)
+  [[ ! -t 1 ]] || delays=(1 0)
+  for delay in "${delays[@]}"; do
+    ! LC_ALL=C git -C "$1" fetch -q --tags --force origin main 2>"$state_dir/fetch" || return 0
     sleep "$delay"
   done
+  no_connection || cat "$state_dir/fetch" >&2
   return 1
+}
+
+# Whether the last fetch failed for want of a connection, and not at the other end.
+no_connection() {
+  grep -qE 'Could not resolve host|Failed to connect|Couldn.t connect|onnection (refused|timed out)|peration timed out|Network is (down|unreachable)|No route to host|name resolution' "$state_dir/fetch"
+}
+
+# Print the days since file $1 was made, which is now when it isn't there.
+days_since() {
+  [[ -e "$1" ]] || date +%s >"$1"
+  printf '%s\n' "$((($(date +%s) - $(<"$1")) / 86400))"
 }
 
 # Tags aren't protected the way main is, so only a tag on main counts.
@@ -167,7 +203,12 @@ plan_checkout() {
   elif [[ -n "$changed" ]]; then
     busy="$name has uncommitted changes (${changed:3})"
   fi
-  fetch "$dir" || { problems+=("$name could not be fetched"); return 1; }
+  if ! fetch "$dir"; then
+    if ! no_connection; then problems+=("$name could not be fetched")
+    elif [[ "$dir" == "$repo_dir" ]]; then offline+=("GitHub")
+    else offline+=("$name"); fi
+    return 1
+  fi
 
   target="$(newest_version "$dir")"
   # Asking for the update in a terminal takes it after all.
@@ -235,21 +276,32 @@ report() {
   printf '%s\n' "$line" >"$state_dir/last"
   if [[ "$result" == ok ]]; then setup_status_pass "$message"; else setup_status_fail "$message"; fi
   if [[ "$result" != ok && ! -t 1 ]] && is_macos; then notify supernova-update "$message"; fi
+  [[ "${offline[0]:-}" != GitHub ]] || return 0
   ! remote="$(report_remote)" || send_result "$reports" "$remote" "$machine" "$line" "$(facts 2>/dev/null || true)"
 }
 
 # The tools follow the release. A problem with one is no reason to go back.
 update_tools() {
-  local what name version
+  local what name version log="$state_dir/tools.log" before=${#problems[@]}
   [[ -x "$repo_dir/setup/update-tools.sh" ]] || return 0
   [[ "$(git -C "$repo_dir" config --local --default true --get supernova.updateTools)" == true ]] || return 0
+  # In a terminal, one line follows what Homebrew says. The log of a scheduled run has it all.
+  if [[ -t 1 ]]; then
+    exec 4>"$log"
+    setup_status_start "Looking for tools and apps to update" "$log"
+  else
+    exec 4>&2
+  fi
   while IFS=$'\t' read -r what name version; do
     case "$what" in
       updated) tools+=("$name${version:+ $version}") ;;
       open) open+=("$name") ;;
       problem) problems+=("$name") ;;
     esac
-  done < <("$repo_dir/setup/update-tools.sh" || printf 'problem\tthe tools could not be updated\n')
+  done < <("$repo_dir/setup/update-tools.sh" 2>&4 || printf 'problem\tthe tools could not be updated\n')
+  exec 4>&-
+  setup_status_clear
+  if [[ -t 1 ]] && ((${#problems[@]} > before)); then tail -n 20 "$log"; fi
   ((${#tools[@]} == 0)) || printf '%s\t%s\n' "$(date '+%Y-%m-%d %H:%M')" "$(join "${tools[@]}")" >"$state_dir/tools"
 }
 
@@ -257,7 +309,8 @@ update_tools() {
 # build leaves the old copy running, and the next run tries again.
 finish() {
   local message="$1" result=ok days
-  update_tools
+  # Homebrew would only fail as well.
+  [[ "${offline[0]:-}" == GitHub ]] || update_tools
   if [[ "$rebuild_apps" == true ]] && is_macos; then
     "$repo_dir/dotfiles/.bin/reinstall-apps" --stale || problems+=("an app did not rebuild (reinstall-apps --stale)")
   fi
@@ -268,16 +321,31 @@ finish() {
   fi
   if ((${#waiting[@]} > 0)); then
     # Work in progress is normal; work that was forgotten needs a reminder.
-    [[ -e "$waiting_since" ]] || date +%s >"$waiting_since"
-    days=$((($(date +%s) - $(<"$waiting_since")) / 86400))
+    days="$(days_since "$waiting_since")"
     ((days < 3)) || result=failed
     message+=". Waiting for your work$( ((days < 3)) || printf ' for %s days' "$days"): $(join "${waiting[@]}")"
   else
     rm -f -- "$waiting_since"
   fi
+  if ((${#offline[@]} > 0)); then
+    # So is a laptop without internet, for a scheduled run.
+    days="$(days_since "$offline_since")"
+    ((days < 3)) && [[ ! -t 1 ]] || result=failed
+    message+=". No connection to ${offline[0]}$( ((days < 3)) || printf ' for %s days' "$days")"
+    ! updates_by_itself || message+="; it tries again $(next_run)"
+  else
+    rm -f -- "$offline_since"
+  fi
   ((${#open[@]} == 0)) || message+=". Updated once you close it: $(join "${open[@]}")"
   report "$result" "$message"
   [[ "$result" == ok ]]
+}
+
+# When the schedule runs next.
+next_run() {
+  local hour
+  hour="$(date +%k)"
+  if ((hour < 5)); then printf 'at 5:00'; elif ((hour < 17)); then printf 'at 17:00'; else printf 'tomorrow at 5:00'; fi
 }
 
 update() {
@@ -287,19 +355,21 @@ update() {
     report failed "Not updated: $(join "${problems[@]}")"
     return 1
   elif ((${#dirs[@]} == 0)); then
-    if ((${#waiting[@]} > 0)); then finish "Not updated"
+    if ((${#waiting[@]} + ${#offline[@]} > 0)); then finish "Not updated"
     elif is_undone "$(newest_version "$repo_dir")"; then finish "Nothing newer than $(<"$undone"), which was undone here"
     else finish "Nothing newer"; fi
     return
   fi
 
+  setup_status_start "Checking this computer first"
   before="$(count_failures "$state_dir/check-before")"
   for i in "${!dirs[@]}"; do
     printf '%s\t%s\t%s\n' "${dirs[i]}" "$(git -C "${dirs[i]}" rev-parse HEAD)" \
       "$(git -C "${dirs[i]}" rev-parse "${targets[i]}^{commit}")"
   done >"$pending"
   for i in "${!dirs[@]}"; do
-    if ! git -C "${dirs[i]}" merge -q --ff-only "${targets[i]}"; then
+    # .githooks/post-merge would ask to rebuild the apps, which comes later here.
+    if ! SUPERNOVA_UPDATING=true git -C "${dirs[i]}" merge -q --ff-only "${targets[i]}"; then
       go_back
       report failed "Not updated: ${dirs[i]##*/} could not move to ${targets[i]}"
       return 1
@@ -309,12 +379,15 @@ update() {
 
   skip="$(unchanged_settings)"
   : >"$state_dir/fix"
+  setup_status_clear
   if [[ -t 0 && -t 1 ]]; then
     SETUP_FIX_SKIP="$skip" "$repo_dir/setup.sh" --fix || true
   else
     SETUP_FIX_SKIP="$skip" "$repo_dir/setup.sh" --fix --unattended 2>&1 | tee "$state_dir/fix" || true
   fi
+  setup_status_start "Checking that everything still works"
   after="$(count_failures "$state_dir/check-after")"
+  setup_status_clear
   if ((after > before)); then
     reason="$(new_failure "$state_dir/check-before" "$state_dir/check-after")"
     retry="To retry, run"
@@ -354,17 +427,26 @@ undo() {
   done < <(git -C "$repo_dir" tag --list 'v[0-9]*' --merged HEAD --sort=-v:refname | grep -v -- -)
   [[ -n "$old" ]] || { not_undone "There is no release before $from"; return 1; }
   reported=false
-  # After a second undo, the first one is still the newest release to leave out.
-  [[ -e "$undone" ]] || printf '%s\n' "$from" >"$undone"
   put_back "$repo_dir"
   git -C "$repo_dir" reset -q --keep "$old"
+  printf '%s\t%s\n' "$from" "$(git -C "$repo_dir" rev-parse HEAD)" >"$undoing"
+  # After a second undo, the first one is still the newest release to leave out.
+  [[ -e "$undone" ]] || printf '%s\n' "$from" >"$undone"
+  finish_undo "$from"
+}
+
+# Repair what the release that --undo left had changed.
+finish_undo() {
   if [[ -t 0 && -t 1 ]]; then "$repo_dir/setup.sh" --fix || true; else "$repo_dir/setup.sh" --fix --unattended || true; fi
+  rm -f -- "$undoing"
   rebuild_apps=true
-  finish "Went back from $from to $old"
+  finish "Went back from $1 to $(version_of "$repo_dir")"
 }
 
 on_exit() {
-  [[ "$reported" == true ]] || report failed "The update stopped early; the next run undoes it and tries again" || true
+  local next="The update stopped early; the next run undoes it and tries again"
+  [[ ! -e "$undoing" ]] || next="Going back stopped early; the next run finishes it"
+  [[ "$reported" == true ]] || report failed "$next" || true
   refresh_schedule || true
   rm -rf -- "$state_dir/lock"
 }
@@ -402,6 +484,7 @@ take_request() {
 
 # Run update or undo.
 run() {
+  local from commit
   [[ "$asked" == true ]] || take_lock || { setup_status_fail "Another update is running"; return 1; }
   trap on_exit EXIT
   [[ -t 1 ]] || setup_status_section "supernova-update $(date '+%Y-%m-%d %H:%M')"
@@ -413,11 +496,30 @@ run() {
   export JOB WORK_ROOT
 
   go_back
+  if [[ -e "$undoing" ]]; then
+    IFS=$'\t' read -r from commit <"$undoing"
+    # Asking for the update in a terminal goes to the newest release instead.
+    if [[ "$(git -C "$repo_dir" rev-parse HEAD)" == "$commit" ]] && [[ "$1" == undo || ! -t 1 ]]; then
+      finish_undo "$from"
+      return
+    fi
+    rm -f -- "$undoing"
+  fi
   if [[ "$1" == undo ]]; then undo; return; fi
+  setup_status_start "Looking for a newer release"
   plan_checkout "$repo_dir" && rebuild_apps=true
   # Without WORK_ROOT, reinstall-apps leaves the overlay's apps alone too.
   [[ "${WORK_ENV:-false}" == true ]] || unset WORK_ROOT
-  [[ -z "${WORK_ROOT:-}" ]] || plan_checkout "$WORK_ROOT" || unset WORK_ROOT
+  if [[ -n "${WORK_ROOT:-}" ]]; then
+    if [[ -d "$WORK_ROOT" ]] && ! git -C "$WORK_ROOT" remote get-url origin >/dev/null 2>&1; then
+      # Setup makes an empty folder for a machine that has no work tools yet.
+      setup_status_info "${WORK_ROOT##*/} didn't come from a Git repository, so it stays as it is"
+      unset WORK_ROOT
+    elif ((${#offline[@]} > 0)) || ! plan_checkout "$WORK_ROOT"; then
+      unset WORK_ROOT
+    fi
+  fi
+  setup_status_clear
   update
 }
 
@@ -570,28 +672,27 @@ can_send() {
 # Without --report, a personal machine's results go to the private repository
 # named machines beside supernova's, if there is one.
 connect() {
-  local url name candidate
+  local name candidate
   if report_remote >/dev/null; then return 0; fi
   if is_work_machine; then
     setup_status_info "This is a work machine, so its results stay on it; they could name work tools"
     return 0
   fi
-  url="$(git -C "$repo_dir" config remote.origin.url)" || return 0
-  url="${url%/*}/machines.git"
-  name="${url%/*}"
-  name="${name##*[:/]}/machines"
+  name="$(machines_repositories | tail -n 1)"
+  [[ -n "$name" ]] || return 0
+  name="${name#*:}"
+  name="${name%.git}"
   if GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=/bin/false git -c credential.helper= ls-remote "https://github.com/$name.git" >/dev/null 2>&1; then
     setup_status_warning "$name is public, so results stay on this machine"
     return 0
   fi
-  # A checkout cloned over HTTPS can be on a machine whose SSH key can write there.
-  for candidate in "$url" "git@github-personal:$name.git" "git@github.com:$name.git"; do
-    if can_send "$candidate" 2>/dev/null; then
+  while IFS= read -r candidate; do
+    if can_send "$candidate" </dev/null 2>/dev/null; then
       git -C "$repo_dir" config --local supernova.reportRemote "$candidate"
       setup_status_pass "Results go to $name"
       return 0
     fi
-  done
+  done < <(machines_repositories)
   setup_status_info "Results stay on this machine: it can't write to $name. Sign in to GitHub with supernova setup, then run supernova-update --install"
 }
 

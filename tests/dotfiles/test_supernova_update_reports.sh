@@ -60,6 +60,14 @@ assert_equals "$(git -C "$hub/ssh/me/machines.git" for-each-ref)" ""
 git -C "$machine" config remote.origin.url "$origin"
 run_update 0
 assert_contains "$(git -C "$hub/ssh/me/machines.git" for-each-ref --format='%(refname)')" refs/heads/machines/test-mac
+# A machine that becomes a work machine keeps that address, and sends nothing there.
+sent="$(git -C "$hub/ssh/me/machines.git" rev-parse machines/test-mac)"
+git -C "$machine" config remote.origin.url git@github.com:me/supernova.git
+git init -q --bare "$hub/ssh/me/supernova.git"
+git -C "$machine" push -q origin origin/main:refs/heads/main
+SETUP_LOCAL_ENV_FILE="$machine/.local/.env.zsh" run_update 0
+assert_equals "$(git -C "$hub/ssh/me/machines.git" rev-parse machines/test-mac)" "$sent"
+git -C "$machine" config remote.origin.url "$origin"
 # A repository it was given stays.
 git -C "$machine" config supernova.reportRemote "$tmp/reports"
 /bin/bash "$updater" --install >/dev/null

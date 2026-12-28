@@ -82,6 +82,13 @@ tested 'formula fzf 2.0' 'formula tmux 2.0'
 update_tools
 assert_equals "$output$(calls)" ''
 
+# What a run that was cut off left pinned isn't the owner's doing.
+echo 'bat tmux' >"$repo/.local/update/pinned"
+update_tools
+assert_equals "$(calls)" 'brew unpin bat tmux'
+update_tools
+assert_equals "$(calls)" ''
+
 # Homebrew itself isn't updated for an app that updated itself, nor for one that it
 # didn't install.
 printf '%s\n' 'formula fzf 2.0' 'cask self 1.0' >"$HOME/installed"

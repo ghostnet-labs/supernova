@@ -20,8 +20,10 @@ source "$repo_dir/setup/dependencies.sh"
 source "$repo_dir/setup/nightly_job.sh"
 source "$repo_dir/setup/retired.sh"
 exec 3>&1 >&2
-# What Homebrew must not touch while it updates the others.
+# What Homebrew must not touch while it updates the others. The file has their names,
+# so that the next run unpins them if this one is cut off.
 pinned=()
+readonly pins="$state_dir/pinned"
 
 # Old versions stay until nothing uses them. Without the rest, Homebrew asks.
 export HOMEBREW_NO_INSTALL_CLEANUP=1 HOMEBREW_NO_ASK=1 HOMEBREW_NO_ENV_HINTS=1 HOMEBREW_NO_AUTO_UPDATE=1 NONINTERACTIVE=1
@@ -61,8 +63,11 @@ updated_itself() {
 }
 
 unpin() {
-  ((${#pinned[@]} == 0)) || "$SETUP_BREW_BIN" unpin "${pinned[@]}" || true
-  pinned=()
+  local names=()
+  [[ -s "$pins" ]] || return 0
+  read -ra names <"$pins"
+  "$SETUP_BREW_BIN" unpin "${names[@]}" || true
+  rm -f -- "$pins"
 }
 
 update_packages() {
@@ -116,6 +121,7 @@ update_packages() {
   # Homebrew also updates what uses an updated tool.
   if ((${#pinned[@]} > 0)); then
     trap unpin EXIT
+    printf '%s\n' "${pinned[*]}" >"$pins"
     "$SETUP_BREW_BIN" pin "${pinned[@]}"
   fi
   ((${#formulas[@]} == 0)) || "$SETUP_BREW_BIN" upgrade --formula "${formulas[@]}" </dev/null || true
@@ -189,6 +195,7 @@ clean_up() {
 
 setup_resolve_brew || exit 0
 [[ -n "$(tested_versions)" ]] || exit 0
+unpin
 update_packages
 update_plugins
 clean_up
