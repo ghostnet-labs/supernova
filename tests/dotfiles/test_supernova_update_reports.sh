@@ -134,6 +134,12 @@ rm -r "$machine/.local/update/lock"
 for _ in {1..100}; do ! grep -qE 'launchctl bootstrap|enable --now' "$CALLS" || break; /bin/sleep 0.1; done
 cmp "$job" "$tmp/schedule" || fail_test 'the schedule still starts the old file'
 : >"$CALLS"
+# A copy of the checkout, such as one that runs the tests, never takes the schedule over.
+cp -R "$machine" "$tmp/copy"
+/bin/bash "$tmp/copy/setup/update.sh" --refresh
+/bin/sleep 0.5
+cmp "$job" "$tmp/schedule" || fail_test 'a copy of the checkout took the schedule'
+[[ ! -s "$CALLS" ]] || fail_test "a copy of the checkout started $(cat "$CALLS")"
 # A schedule from an older release is replaced once the run is over, and only then.
 cp "$job" "$tmp/schedule"
 run_update 0
