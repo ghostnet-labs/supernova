@@ -1,14 +1,12 @@
 #!/usr/bin/env bash
-# toolbox: setup update | Keep this machine on the newest supernova release.
-# toolbox-args: [--status|--now|--undo|--asked|--install [--report URL]|--uninstall|--tools on|off]
-# toolbox-example: supernova-update
-# toolbox-example: supernova-update --now
-# Move this checkout to the newest release, apply it, and go back if it breaks.
+# toolbox: internal setup update | Internal updater behind supernova update and the scheduled updates.
+# Move this checkout to the newest release, apply it, and go back if it breaks. The
+# schedules of all computers have this path, so it can't move. People type supernova update.
 set -euo pipefail
 
 usage() {
   setup_status_help 'Usage:
-  supernova-update [ACTION]
+  supernova update [OPTION]
 
 Description:
   Keep this machine on the newest supernova release: the newest vX.Y.Z tag on
@@ -33,12 +31,13 @@ Description:
 
 Options:
   --status      Show this machine'\''s last update, or every machine'\''s with a
-                report repository (default).
-  --now         Update now. In a terminal, setup asks before it repairs and
-                can ask for your password; otherwise it runs unattended, and a
-                release that needs your password is not kept.
-  --undo        Go back to the release before this one. Updates by itself then
-                stay there until there is a newer release than the undone one.
+                report repository. supernova shows that too.
+  --now         Update now (default). In a terminal, setup asks before it
+                repairs and can ask for your password; otherwise it runs
+                unattended, and a release that needs your password is not kept.
+  --undo        Go back to the release before this one, as supernova undo does.
+                Updates by itself then stay there until there is a newer release
+                than the undone one.
   --asked       Do what another computer asked of this one in the report
                 repository, if anything: update, or go back one release.
   --install     Update every day at 5:00 and 17:00, or once the machine is
@@ -56,10 +55,9 @@ Options:
   -h, --help    Show this help.
 
 Examples:
-  supernova-update
-  supernova-update --now
-  supernova-update --install
-  supernova-update --install --report git@github.com:you/machines.git
+  supernova update
+  supernova update --install
+  supernova update --install --report git@github.com:you/machines.git
 
 Environment:
   SETUP_LOCAL_ENV_FILE  Override the saved local setup configuration.'
@@ -275,7 +273,7 @@ report() {
   line="$(printf '%s\t%s\t%s\t%s\t%s' "$machine" "$result" "$(version_of "$repo_dir")" "$(date '+%Y-%m-%d %H:%M')" "$message")"
   printf '%s\n' "$line" >"$state_dir/last"
   show_result "$result" "$message"
-  if [[ "$result" != ok && ! -t 1 ]] && is_macos; then notify supernova-update "$message"; fi
+  if [[ "$result" != ok && ! -t 1 ]] && is_macos; then notify supernova "$message"; fi
   [[ "${offline[0]:-}" != GitHub ]] || return 0
   ! remote="$(report_remote)" || send_result "$reports" "$remote" "$machine" "$line" "$(facts 2>/dev/null || true)"
 }
@@ -396,7 +394,7 @@ update() {
       retry="A repair needs your password: run"
     go_back
     SETUP_FIX_SKIP="$skip" "$repo_dir/setup.sh" --fix --unattended || true
-    report failed "Went back from $(join "${versions[@]}"): $reason. $retry supernova-update --now in a terminal"
+    report failed "Went back from $(join "${versions[@]}"): $reason. $retry supernova update in a terminal"
     return 1
   fi
   rm -f -- "$pending" "$undone"
@@ -809,7 +807,7 @@ connect() {
       return 0
     fi
   done < <(machines_repositories)
-  setup_status_info "Results stay on this machine: it can't write to $name. Sign in to GitHub with supernova setup, then run supernova-update --install"
+  setup_status_info "Results stay on this machine: it can't write to $name. Sign in to GitHub with supernova setup, then run supernova update --install"
 }
 
 install() {
@@ -860,7 +858,7 @@ main() {
     set_tools false
     return
   elif (($# > 1)); then
-    setup_status_usage_error supernova-update "wrong number of arguments" || return
+    setup_status_usage_error "supernova update" "wrong number of arguments" || return
   fi
   case "$action" in
     -h | --help) usage ;;
@@ -870,7 +868,7 @@ main() {
     --asked) take_request ;;
     --install) install "$report_url" ;;
     --uninstall) uninstall ;;
-    *) setup_status_usage_error supernova-update "unknown option: $action" ;;
+    *) setup_status_usage_error "supernova update" "unknown option: $action" ;;
   esac
 }
 

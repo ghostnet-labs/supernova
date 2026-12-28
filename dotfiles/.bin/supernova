@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # toolbox: setup update | See how your computers are doing, and update, repair, change or undo this one.
-# toolbox-args: [update|fix|setup|undo|check|tour]
+# toolbox-args: [update [--status|--install [--report URL]|--uninstall|--tools on|off]|fix|setup|undo|check|tour]
 # toolbox-example: supernova
 # toolbox-example: supernova update
 # The one command for everything about supernova.
@@ -14,7 +14,7 @@ Description:
   Without a command, show how this computer and your others are doing.
 
 Commands:
-  update  Get the newest release now.
+  update  Get the newest release now. More options: supernova update --help
   fix     Repair what is broken, after showing you the plan.
   setup   Change your answers: work or personal, sign-ins, look, updates, apps.
   undo    Go back to the release before this one.
@@ -50,7 +50,7 @@ status() {
   # The check needs nothing from the status of the computers, which waits for GitHub.
   "$repo_dir/setup.sh" --check >"$output" 2>&1 &
   check=$!
-  "$updater"
+  "$updater" --status
   setup_status_start "Checking this computer" "$output"
   wait "$check" || true
   summary="$(sed -n 's/^\[SUMMARY\] \([0-9]*\) failure(s), \([0-9]*\) warning(s).*/\1 \2/p' "$output")"
@@ -81,12 +81,12 @@ tour() {
 }
 
 main() {
-  (($# <= 1)) || setup_status_usage_error supernova "wrong number of arguments" || return
+  (($# <= 1)) || [[ "$1" == update ]] || setup_status_usage_error supernova "wrong number of arguments" || return
   ui_colors
   case "${1:-}" in
     -h | --help | help) usage ;;
     "") status ;;
-    update) "$updater" --now ;;
+    update) shift; "$updater" "${@:---now}" ;;
     fix) "$repo_dir/setup.sh" --fix ;;
     setup) "$repo_dir/setup/guide.sh" ;;
     undo) "$updater" --undo ;;
