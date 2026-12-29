@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # toolbox: agents codex sessions | Browse local Codex sessions, inspect live agents, and focus or resume a session.
-# toolbox-args: [--limit COUNT] [--live] [--all] [--json] [--watch] | --jump SESSION_ID | --install-resume-handler
+# toolbox-args: [--limit COUNT] [--live] [--all] [--verbose] [--no-links] [--json | --stream-json | --watch] [--interval SECONDS] | --jump SESSION_ID | --install-resume-handler [--force]
+# toolbox-example: codex-sessions
 # toolbox-example: codex-sessions --watch --limit 20
 # toolbox-example: codex-sessions --json --live --all
 # toolbox-example: codex-sessions --jump SESSION_ID
@@ -114,7 +115,8 @@ def parse_options(argv: list[str]) -> argparse.Namespace:
             "  codex-sessions\n"
             "  codex-sessions --watch --limit 20\n"
             "  codex-sessions --json --live --all\n"
-            "  codex-sessions --jump SESSION_ID\n\n"
+            "  codex-sessions --jump SESSION_ID\n"
+            "  codex-sessions --install-resume-handler\n\n"
             "Environment:\n"
             "  CODEX_HOME            Codex's home (default: ~/.codex).\n"
             "  CODEX_SESSIONS_LINKS  Set to 0 for plain IDs instead of resume links."

@@ -813,7 +813,7 @@ Examples:
 EOF
 }
 
-# toolbox: filesystem interactive | Choose and open a file with fzf and Vim.
+# toolbox: filesystem interactive | Pick a file with fzf and open it in Vim.
 # toolbox-example: fvfind
 fvfind() {
   (( $# == 0 )) || { _help_only fvfind "$@"; return }
@@ -838,7 +838,7 @@ Examples:
 EOF
 }
 
-# toolbox: filesystem interactive | Choose and preview a file with fzf and bat.
+# toolbox: filesystem interactive | Pick a file with fzf and print it.
 # toolbox-example: fbfind
 fbfind() {
   (( $# == 0 )) || { _help_only fbfind "$@"; return }

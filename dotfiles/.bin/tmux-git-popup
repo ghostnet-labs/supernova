@@ -1,7 +1,9 @@
 #!/bin/sh
 # setup-help: none (opened from the tmux and Herdr git popups)
-# toolbox: internal tmux herdr git | Internal Git status popup that waits for Enter before closing.
+# toolbox: internal tmux herdr git | Show Git status until you press Enter. The tmux and Herdr popups run it.
 # toolbox-args: [REPOSITORY]
+# toolbox-example: tmux-git-popup
+# toolbox-example: tmux-git-popup ~/dev/project
 
 repo_path=${1:-$PWD}
 

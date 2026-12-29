@@ -28,9 +28,21 @@
 [branch]
 	sort = -committerdate
 [alias]
+	# toolbox: git | Show the branch and changed files in short form.
+	# toolbox-example: git st
 	st = status -sb
+	# toolbox: git | Show the last 20 commits with a graph and branch labels.
+	# toolbox-args: [REF ...]
+	# toolbox-example: git lg
+	# toolbox-example: git lg --all
 	lg = log --oneline --decorate --graph -20
+	# toolbox: git | Show the last commit and the files it changed.
+	# toolbox-example: git last
 	last = log -1 --stat
+	# toolbox: git staged | Take files out of the next commit and keep their changes.
+	# toolbox-args: PATH ...
+	# toolbox-example: git unstage README.md
+	# toolbox-example: git unstage .
 	unstage = restore --staged
 # Work overlay settings (SSH host aliases, includeIf rules). setup.sh --fix links
 # work.config here to WORK_ROOT/JOB/git/config when the overlay has one; Git

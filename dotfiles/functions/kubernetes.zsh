@@ -20,7 +20,7 @@ Examples:
 EOF
 }
 
-# toolbox: kubernetes interactive | Select a Kubernetes context and namespace.
+# toolbox: kubernetes interactive | Pick a Kubernetes context and switch to it.
 # toolbox-example: k8s_switch
 k8s_switch() {
   (( $# == 0 )) || { _help_only k8s_switch "$@"; return }
@@ -61,7 +61,7 @@ EOF
 _kget_labels_help() {
   _say help <<'EOF'
 Usage:
-  kget_labels [OPTIONS] <node-name> [kubectl-args...]
+  kget_labels [OPTIONS] NODE [KUBECTL-ARGS...]
 
 Description:
   Print one Kubernetes node's labels as key=value pairs. Extra arguments are
@@ -81,7 +81,7 @@ EOF
 _kget_taints_help() {
   _say help <<'EOF'
 Usage:
-  kget_taints [OPTIONS] <node-name> [kubectl-args...]
+  kget_taints [OPTIONS] NODE [KUBECTL-ARGS...]
 
 Description:
   Print one Kubernetes node's taints as key=value:effect entries. Extra
@@ -101,7 +101,7 @@ EOF
 _knodes_help() {
   _say help <<'EOF'
 Usage:
-  knodes [OPTIONS] <rack-name> [rack-name ...]
+  knodes [OPTIONS] RACK [RACK ...]
 
 Description:
   List Kubernetes nodes belonging to one or more racks.
@@ -120,7 +120,7 @@ EOF
 _kpods_help() {
   _say help <<'EOF'
 Usage:
-  kpods [OPTIONS] <node-name>
+  kpods [OPTIONS] NODE
 
 Description:
   List Pods across all namespaces scheduled on one Kubernetes node.
@@ -171,9 +171,9 @@ kget_notready() {
 
 # toolbox: kubernetes | Show one Kubernetes node's labels.
 # toolbox-args: [--watch] NODE [KUBECTL-ARGS...]
-# toolbox-example: kget_labels node-1
-# toolbox-example: kget_labels --watch node-1
-# toolbox-example: kget_labels node-1 --context cluster-name
+# toolbox-example: kget_labels rack1-node1
+# toolbox-example: kget_labels --watch rack1-node1
+# toolbox-example: kget_labels rack1-node1 --context prod
 kget_labels() {
   local do_watch=false
   if [[ "$1" == "-h" || "$1" == "--help" ]]; then
@@ -216,9 +216,9 @@ kget_labels() {
 
 # toolbox: kubernetes | Show one Kubernetes node's taints.
 # toolbox-args: [--watch] NODE [KUBECTL-ARGS...]
-# toolbox-example: kget_taints node-1
-# toolbox-example: kget_taints --watch node-1
-# toolbox-example: kget_taints node-1 --context cluster-name
+# toolbox-example: kget_taints rack1-node1
+# toolbox-example: kget_taints --watch rack1-node1
+# toolbox-example: kget_taints rack1-node1 --context prod
 kget_taints() {
   local do_watch=false
   if [[ "$1" == "-h" || "$1" == "--help" ]]; then
@@ -250,9 +250,9 @@ kget_taints() {
 
 # toolbox: kubernetes | List Kubernetes nodes belonging to racks.
 # toolbox-args: [--watch] RACK [RACK ...]
-# toolbox-example: knodes rack-1
-# toolbox-example: knodes rack-1 rack-2
-# toolbox-example: knodes --watch rack-1
+# toolbox-example: knodes rack1
+# toolbox-example: knodes rack1 rack2
+# toolbox-example: knodes --watch rack1
 knodes() {
   local do_watch=false
   if [[ "$1" == "-h" || "$1" == "--help" ]]; then
@@ -286,8 +286,8 @@ knodes() {
 
 # toolbox: kubernetes | List Pods scheduled on a node.
 # toolbox-args: [--watch] NODE
-# toolbox-example: kpods node-1
-# toolbox-example: kpods --watch node-1
+# toolbox-example: kpods rack1-node1
+# toolbox-example: kpods --watch rack1-node1
 kpods() {
   local do_watch=false
   if [[ "$1" == "-h" || "$1" == "--help" ]]; then

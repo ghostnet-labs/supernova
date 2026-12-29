@@ -798,7 +798,7 @@ _repos_row() {
 # toolbox-args: [--cached] [ROOT]
 # toolbox-example: repos
 # toolbox-example: repos --cached
-# toolbox-example: repos --cached ~/dev
+# toolbox-example: repos /tmp/projects
 repos() {
   emulate -L zsh
 

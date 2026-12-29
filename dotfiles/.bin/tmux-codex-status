@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
-# toolbox: internal tmux codex | Internal tmux updater that tracks native Codex session state and elapsed time.
-# toolbox-args: [start|update]
+# toolbox: internal tmux codex | Show on each tmux window how long its Codex session has been busy or idle. tmux runs it.
+# toolbox-args: [start | update]
+# toolbox-example: tmux-codex-status start
+# toolbox-example: tmux-codex-status update
 """Keep compact Codex session badges on tmux windows."""
 
 from __future__ import annotations

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # toolbox: agents claude sessions | List local Claude Code sessions and focus or resume a session.
-# toolbox-args: [--limit COUNT] [--live] [--all] [--json] | --jump SESSION_ID
+# toolbox-args: [--limit COUNT] [--live] [--all] [--json | --stream-json] [--interval SECONDS] | --jump SESSION_ID
+# toolbox-example: claude-sessions
 # toolbox-example: claude-sessions --limit 20
 # toolbox-example: claude-sessions --json --live --all
 # toolbox-example: claude-sessions --jump SESSION_ID

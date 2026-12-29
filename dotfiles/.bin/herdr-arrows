@@ -1,7 +1,9 @@
 #!/usr/bin/env -S python3 -IS
 # setup-help: none (run by the Alt+arrow keys in Herdr)
-# toolbox: internal herdr | Internal Alt+arrow keys for Herdr's panes and sidebar.
-# toolbox-args: left|right|up|down
+# toolbox: internal herdr | Move between Herdr's panes and sidebar. Its Alt+arrow keys run it.
+# toolbox-args: left | right | up | down
+# toolbox-example: herdr-arrows left
+# toolbox-example: herdr-arrows down
 """Move between Herdr's panes, or through its sidebar.
 
 Left from a tab's leftmost pane goes to the sidebar. There, up and down go
