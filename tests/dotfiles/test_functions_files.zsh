@@ -55,6 +55,18 @@ assert_contains "$space_bsd_summary" "$space_dir/nested"
 assert_contains "$space_bsd_summary" "$space_dir/small.txt"
 assert_not_contains "$space_bsd_summary" "$space_dir/nested/larger.txt"
 
+# The stub prints the paths it gets, so nothing here reads the real disk.
+space_root_bin="$tmp_root/space-root-bin"
+mkdir -p "$space_root_bin"
+print -r -- '#!/bin/sh' >"$space_root_bin/df"
+print -rl -- '#!/bin/sh' 'shift 2' 'printf "1K\t%s\n" "$@"' >"$space_root_bin/du"
+chmod +x "$space_root_bin/df" "$space_root_bin/du"
+for space_root_arg in / vm; do
+  space_root_summary="$(path=("$space_root_bin" "${path[@]}"); space "$space_root_arg")" || fail_test "space $space_root_arg failed"
+  assert_not_contains "$space_root_summary" "//"
+  assert_contains "$space_root_summary" $'\t/usr'
+done
+
 space_files="$(space files "$space_dir")" || fail_test "space files failed"
 space_files_first_line="${space_files%%$'\n'*}"
 [[ -z "$space_files_first_line" ]] || fail_test "space files omitted its leading blank row"
