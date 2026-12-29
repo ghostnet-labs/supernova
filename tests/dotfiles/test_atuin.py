@@ -249,6 +249,11 @@ exec @atuin;
         def wait_for(pattern):
             nonlocal shown, seen
             while not (found := re.compile(pattern).search(shown, seen)):
+                # On Linux, Zsh loses its prompt when a process ends just as it is
+                # written. Enter shows it again, with the same exit code.
+                if lost := re.compile(rb"\r \r\r\x1b\[\?2004h").search(shown, seen):
+                    seen = lost.end()
+                    os.write(primary, b"\r")
                 self.assertTrue(select.select([primary], [], [], 15)[0], shown)
                 try:
                     new = os.read(primary, 65536)
