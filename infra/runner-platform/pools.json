@@ -1,0 +1,52 @@
+{
+  "image": "ghcr.io/ghostnet-labs/supernova/ci-runner@sha256:3f0b538626153ab42bfbed6c290defd3eb75eb3f7c1458f486da752d91169205",
+  "quota": {
+    "requests.cpu": "5",
+    "requests.memory": "10Gi",
+    "limits.memory": "10Gi",
+    "pods": "20",
+    "requests.ephemeral-storage": "30Gi",
+    "limits.ephemeral-storage": "48Gi"
+  },
+  "pools": {
+    "ghostnet-gate": {
+      "max_runners": 8,
+      "requests": {
+        "cpu": "100m",
+        "ephemeral-storage": "256Mi",
+        "memory": "256Mi"
+      },
+      "limits": {
+        "ephemeral-storage": "1Gi",
+        "memory": "256Mi"
+      },
+      "work": "1Gi"
+    },
+    "ghostnet-linux-arm64": {
+      "max_runners": 2,
+      "requests": {
+        "cpu": "1",
+        "ephemeral-storage": "2Gi",
+        "memory": "2Gi"
+      },
+      "limits": {
+        "ephemeral-storage": "8Gi",
+        "memory": "2Gi"
+      },
+      "work": "6Gi"
+    },
+    "ghostnet-linux-arm64-large": {
+      "max_runners": 1,
+      "requests": {
+        "cpu": "2",
+        "ephemeral-storage": "2Gi",
+        "memory": "4Gi"
+      },
+      "limits": {
+        "ephemeral-storage": "16Gi",
+        "memory": "4Gi"
+      },
+      "work": "12Gi"
+    }
+  }
+}

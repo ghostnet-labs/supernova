@@ -21,7 +21,7 @@ The Dockerfile verifies its published SHA-256
 `9d8798f9e79e0fc0f36fcb95bfa28a1023407d51a8ea5944b4da711f1f75f1ed`
 before extraction and executes the interpreter before marking the cache complete.
 
-The one-CPU, 2 GiB pilot supplies these runner environment defaults. Workflows
+The image supplies these runner environment defaults. Workflows
 can override them with explicit workflow, job, or step environment values:
 
 | Variable | Default |
@@ -33,10 +33,11 @@ can override them with explicit workflow, job, or step environment values:
 | `CODEQL_RAM` | `2048` |
 
 These limit default compiler fan-out and provide explicit CodeQL settings for
-older workflow heads. `CODEQL_RAM` equals the pod's whole memory limit; it does
+older workflow heads. `CODEQL_RAM` equals the whole memory limit of a
+`ghostnet-linux-arm64` pod; it does
 not reserve space for runner or native-process overhead. Real CodeQL workloads
 still require separate memory qualification. These defaults do not change job
-coverage, runner labels, repository settings, or the retirement audit.
+coverage, runner labels, or repository settings.
 
 The image workflow builds on hosted ARM64 runners for pull requests. It runs
 `native-link-smoke.sh` as UID/GID 1001 with one CPU, 2 GiB memory, all capabilities
@@ -59,5 +60,5 @@ and complete upstream Go lint, build, unit, integration, race, benchmark,
 frontend, and qualification jobs on ephemeral runners. Verify setup-action
 cache permissions and record peak
 memory: openmanetd's sqlc compilation, lint, and race tests still need to prove
-they fit the pilot's 2 GiB budget. CodeQL, browser E2E, full firmware builds, and
+they fit that pool's 2 GiB. CodeQL, browser E2E, full firmware builds, and
 physical hardware operations require separate qualification.
