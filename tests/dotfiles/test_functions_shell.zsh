@@ -386,6 +386,8 @@ when_rfc2822="$(TZ=UTC _WHEN_NOW_EPOCH=1788467400 when "Thu, 03 Sep 2026 18:30:0
 
 when_rfc2822_utc="$(TZ=UTC _WHEN_NOW_EPOCH=1788467400 when "Thu, 03 Sep 2026 18:30:00 -0000")" || fail_test "when RFC 2822 -0000 conversion failed"
 [[ "$when_rfc2822_utc" == "$when_epoch" ]] || fail_test "when RFC 2822 -0000 is not read as UTC"
+when_rfc2822_comment="$(TZ=UTC _WHEN_NOW_EPOCH=1788467400 when "Thu, 03 Sep 2026 18:30:00 -0000 (UTC)")" || fail_test "when RFC 2822 -0000 conversion with a comment failed"
+[[ "$when_rfc2822_comment" == "$when_epoch" ]] || fail_test "when RFC 2822 -0000 with a comment is not read as UTC"
 
 when_rfc2822_no_zone="$(TZ=UTC _WHEN_NOW_EPOCH=1788467400 when "Thu, 03 Sep 2026 18:30:00")" || fail_test "when RFC 2822 conversion without a zone failed"
 [[ "$when_rfc2822_no_zone" == "$(TZ=UTC _WHEN_NOW_EPOCH=1788467400 when 1788481800)" ]] || fail_test "when RFC 2822 without a zone is not read as Mountain time"
