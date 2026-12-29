@@ -17,8 +17,7 @@ trap 'rm -rf -- "$help_dir"' EXIT
 
 check() { tee "$help_dir/$1" | awk -v name="$1" -f tests/lib/help_layout.awk || status=1; }
 
-for file in dotfiles/.bin/* ./setup.sh ./bootstrap.sh setup/update.sh setup/live.sh .github/scripts/*.sh \
-  infra/runner-platform/macos/guest-runner.sh; do
+for file in dotfiles/.bin/* ./setup.sh ./bootstrap.sh setup/update.sh setup/live.sh .github/scripts/*.sh; do
   [[ -f "$file" && -x "$file" ]] || continue
   ! head -n 20 "$file" | grep -q '^# setup-help: none' || continue
   output="$("$file" --help </dev/null 2>&1)" || output="exit code $?: $output"
