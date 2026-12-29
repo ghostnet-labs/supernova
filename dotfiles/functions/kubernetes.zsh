@@ -1,12 +1,11 @@
 #!/usr/bin/env zsh
-# Kubernetes: k8s_switch, kget_notready, kget_labels, kget_taints, knodes,
-# and kpods.
+# Kubernetes: kcontext, knodes, knotready, klabels, ktaints, and kpods.
 # .zshrc sources every file in dotfiles/functions/.
 
-_k8s_switch_help() {
+_kcontext_help() {
   _say help <<'EOF'
 Usage:
-  k8s_switch
+  kcontext
 
 Description:
   Pick a Kubernetes context and switch to it, and to the namespace that a work
@@ -16,14 +15,14 @@ Options:
   -h, --help  Show this help.
 
 Examples:
-  k8s_switch
+  kcontext
 EOF
 }
 
 # toolbox: kubernetes interactive | Pick a Kubernetes context and switch to it.
-# toolbox-example: k8s_switch
-k8s_switch() {
-  (( $# == 0 )) || { _help_only k8s_switch "$@"; return }
+# toolbox-example: kcontext
+kcontext() {
+  (( $# == 0 )) || { _help_only kcontext "$@"; return }
   _say action "Select a Kubernetes context:"
   local context=$(kubectl config get-contexts -o name | fzf --prompt="Context > ")
   [[ -z "$context" ]] && _say info "No context selected." && return
@@ -39,10 +38,10 @@ k8s_switch() {
   fi
 }
 
-_kget_notready_help() {
+_knotready_help() {
   _say help <<'EOF'
 Usage:
-  kget_notready [OPTIONS]
+  knotready [OPTIONS]
 
 Description:
   List Kubernetes nodes whose Ready status is not exactly Ready.
@@ -52,16 +51,16 @@ Options:
   -h, --help   Show this help.
 
 Examples:
-  kget_notready
-  kget_notready --watch
-  kget_notready | sort
+  knotready
+  knotready --watch
+  knotready | sort
 EOF
 }
 
-_kget_labels_help() {
+_klabels_help() {
   _say help <<'EOF'
 Usage:
-  kget_labels [OPTIONS] NODE [KUBECTL-ARGS...]
+  klabels [OPTIONS] NODE [KUBECTL-ARGS...]
 
 Description:
   Print one Kubernetes node's labels as key=value pairs. Extra arguments are
@@ -72,16 +71,16 @@ Options:
   -h, --help   Show this help.
 
 Examples:
-  kget_labels rack1-node1
-  kget_labels --watch rack1-node1
-  kget_labels rack1-node1 --context prod
+  klabels rack1-node1
+  klabels --watch rack1-node1
+  klabels rack1-node1 --context prod
 EOF
 }
 
-_kget_taints_help() {
+_ktaints_help() {
   _say help <<'EOF'
 Usage:
-  kget_taints [OPTIONS] NODE [KUBECTL-ARGS...]
+  ktaints [OPTIONS] NODE [KUBECTL-ARGS...]
 
 Description:
   Print one Kubernetes node's taints as key=value:effect entries. Extra
@@ -92,9 +91,9 @@ Options:
   -h, --help   Show this help.
 
 Examples:
-  kget_taints rack1-node1
-  kget_taints --watch rack1-node1
-  kget_taints rack1-node1 --context prod
+  ktaints rack1-node1
+  ktaints --watch rack1-node1
+  ktaints rack1-node1 --context prod
 EOF
 }
 
@@ -138,17 +137,17 @@ EOF
 
 # toolbox: kubernetes | List Kubernetes nodes that are not Ready.
 # toolbox-args: [--watch]
-# toolbox-example: kget_notready
-# toolbox-example: kget_notready --watch
-kget_notready() {
+# toolbox-example: knotready
+# toolbox-example: knotready --watch
+knotready() {
   if (( $# > 1 )); then
-    _say usage kget_notready "does not take positional arguments"
+    _say usage knotready "does not take positional arguments"
     return 2
   fi
 
   case "$1" in
     -h|--help)
-      _kget_notready_help
+      _knotready_help
       return 0
       ;;
     --watch)
@@ -157,7 +156,7 @@ kget_notready() {
     -w|"")
       ;;
     *)
-      _say usage kget_notready "unknown argument: $1"
+      _say usage knotready "unknown argument: $1"
       return 2
       ;;
   esac
@@ -171,13 +170,13 @@ kget_notready() {
 
 # toolbox: kubernetes | Show one Kubernetes node's labels.
 # toolbox-args: [--watch] NODE [KUBECTL-ARGS...]
-# toolbox-example: kget_labels rack1-node1
-# toolbox-example: kget_labels --watch rack1-node1
-# toolbox-example: kget_labels rack1-node1 --context prod
-kget_labels() {
+# toolbox-example: klabels rack1-node1
+# toolbox-example: klabels --watch rack1-node1
+# toolbox-example: klabels rack1-node1 --context prod
+klabels() {
   local do_watch=false
   if [[ "$1" == "-h" || "$1" == "--help" ]]; then
-    _kget_labels_help
+    _klabels_help
     return 0
   fi
   if [[ "$1" == "-w" || "$1" == "--watch" ]]; then
@@ -185,12 +184,12 @@ kget_labels() {
     shift
   fi
   if [[ "$1" == "-h" || "$1" == "--help" ]]; then
-    _kget_labels_help
+    _klabels_help
     return 0
   fi
 
   if [[ -z "$1" ]]; then
-    _say usage kget_labels "a node name is required"
+    _say usage klabels "a node name is required"
     return 2
   fi
   local node="$1"
@@ -216,13 +215,13 @@ kget_labels() {
 
 # toolbox: kubernetes | Show one Kubernetes node's taints.
 # toolbox-args: [--watch] NODE [KUBECTL-ARGS...]
-# toolbox-example: kget_taints rack1-node1
-# toolbox-example: kget_taints --watch rack1-node1
-# toolbox-example: kget_taints rack1-node1 --context prod
-kget_taints() {
+# toolbox-example: ktaints rack1-node1
+# toolbox-example: ktaints --watch rack1-node1
+# toolbox-example: ktaints rack1-node1 --context prod
+ktaints() {
   local do_watch=false
   if [[ "$1" == "-h" || "$1" == "--help" ]]; then
-    _kget_taints_help
+    _ktaints_help
     return 0
   fi
   if [[ "$1" == "-w" || "$1" == "--watch" ]]; then
@@ -230,12 +229,12 @@ kget_taints() {
     shift
   fi
   if [[ "$1" == "-h" || "$1" == "--help" ]]; then
-    _kget_taints_help
+    _ktaints_help
     return 0
   fi
 
   if [[ -z "$1" ]]; then
-    _say usage kget_taints "a node name is required"
+    _say usage ktaints "a node name is required"
     return 2
   fi
   local node="$1"
