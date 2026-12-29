@@ -3,6 +3,7 @@
 # toolbox-args: [--is-ready | --refresh | --set NAME EMAIL [PERSONAL]]
 # toolbox-example: git identity
 # toolbox-example: git identity --refresh
+# toolbox-example: git identity --set "Sam Lee" sam@example.com
 # Sets the name and email that Git puts on commits. On a work machine, personal
 # repositories get their own email and all others the work one.
 set -euo pipefail

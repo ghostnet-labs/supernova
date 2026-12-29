@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # toolbox: setup update | See how your computers are doing, and update, repair, change or undo this one.
-# toolbox-args: [update [--status|--install [--report URL]|--uninstall|--tools on|off]|release|fix [--dry-run]|setup|undo|check [--work]|live [--install URL|--uninstall]|tour]
+# toolbox-args: [update [--status | --install [--report URL] | --uninstall | --tools on|off] | release | fix [--dry-run] | setup | undo | check [--work] | live [--install URL | --uninstall] | tour]
 # toolbox-example: supernova
 # toolbox-example: supernova update
+# toolbox-example: supernova check
+# toolbox-example: supernova fix --dry-run
 # toolbox-example: supernova release
 # The one command for everything about supernova.
 set -euo pipefail
@@ -33,7 +35,10 @@ Options:
 
 Examples:
   supernova
-  supernova update'
+  supernova update
+  supernova check
+  supernova fix --dry-run
+  supernova release'
 }
 
 repo_dir="$(cd -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../.." && pwd)"

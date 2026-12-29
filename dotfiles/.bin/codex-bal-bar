@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # toolbox: agents usage macos | Manage the menu bar app showing Codex and Claude plan usage.
-# toolbox-args: [--status|--start|--stop|--install|--uninstall]
+# toolbox-args: [--status | --start | --stop | --install | --uninstall]
 # toolbox-example: codex-bal-bar --status
 # toolbox-example: codex-bal-bar --start
 # toolbox-example: codex-bal-bar --install
@@ -40,7 +40,8 @@ Options:
 Examples:
   codex-bal-bar --install
   CODEX_BAL_BAR_CREDIT_USD=0.01 codex-bal-bar --install
-  codex-bal-bar
+  codex-bal-bar --status
+  codex-bal-bar --start
   codex-bal-bar --stop
   codex-bal-bar --uninstall
 

@@ -1,28 +1,70 @@
+# toolbox reads what an alias is for from the "# toolbox:" lines above it.
+
 # grep
+# toolbox: search files | Search text with grep, with the matches in color.
+# toolbox-args: PATTERN [FILE ...]
+# toolbox-example: grep -n TODO README.md
+# toolbox-example: grep -rn TODO dotfiles
 alias grep="grep --color=auto"
+# toolbox: search files | Search text for an extended regular expression.
+# toolbox-args: PATTERN [FILE ...]
+# toolbox-example: egrep 'error|warning' server.log
 alias egrep="grep -E --color=auto"
+# toolbox: search files | Search text for exactly what you type, without patterns.
+# toolbox-args: TEXT [FILE ...]
+# toolbox-example: fgrep '*.log' .gitignore
 alias fgrep="grep -F --color=auto"
+# toolbox: search files | Search file contents with ripgrep, including hidden files.
+# toolbox-args: PATTERN [PATH ...]
+# toolbox-example: rg TODO
+# toolbox-example: rg 'connection refused' logs
 alias rg='rg --no-heading --hidden --smart-case'
 
 # ls with color (cross-platform)
 if [[ "$OSTYPE" == "darwin"* ]]; then
+    # toolbox: filesystem | List a directory in color.
+    # toolbox-args: [OPTIONS] [PATH ...]
+    # toolbox-example: ls
+    # toolbox-example: ls -la ~/dev
     alias ls="ls -G"
 else
     alias ls="ls --color=auto"
 fi
 
 # bat command (bat colors only when writing to a terminal)
+# toolbox: filesystem | Print files with syntax colors, without line numbers or a frame.
+# toolbox-args: FILE ...
+# toolbox-example: bat README.md
+# toolbox-example: bat -l json response.txt
 alias bat='bat --style=plain --theme=ansi'
 
 # git aliases
+# toolbox: git | List your commits that the default branch doesn't have, with their files.
+# toolbox-example: gl
+# toolbox-example: gl -5
 alias gl='_git_default_branch; git log --oneline --decorate --stat "${REPLY:-origin/main}..HEAD"'
+# toolbox: git | Show the branch and changed files in short form.
+# toolbox-example: gs
 alias gs='git status -sb'
+# toolbox: git diff | Count the unstaged changed lines of each file.
+# toolbox-args: [PATH ...]
+# toolbox-example: gdnc
+# toolbox-example: gdnc README.md
 alias gdnc='git diff --stat'
+# toolbox: git diff | Count the changed lines of each file between the default branch and HEAD.
+# toolbox-example: gdnp
 alias gdnp='_git_default_branch; git diff --stat "${REPLY:-origin/main}..HEAD"'
 
-#alternatives
-#find
+# find
+# toolbox: search files | Find files by name, including hidden and ignored ones, and print full paths.
+# toolbox-args: PATTERN [DIRECTORY]
+# toolbox-example: fd readme
+# toolbox-example: fd '\.zsh$' dotfiles
 alias fd='fd -uia'
 
-#kubenetes
+# Kubernetes
+# toolbox: kubernetes | Run kubectl.
+# toolbox-args: COMMAND [OPTIONS]
+# toolbox-example: kc get nodes
+# toolbox-example: kc get pods -A
 alias kc='kubectl'

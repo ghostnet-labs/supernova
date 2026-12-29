@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # toolbox: github macos | Manage the menu bar app showing recent activity in your cloned GitHub repos.
-# toolbox-args: [--status|--start|--stop|--install|--uninstall] | --root PATH
+# toolbox-args: [--status | --start | --stop | --install | --uninstall] | --root PATH
 # toolbox-example: gh-activity-bar --status
 # toolbox-example: gh-activity-bar --root "$HOME/dev"
 # toolbox-example: gh-activity-bar --start
@@ -47,7 +47,8 @@ Options:
 Examples:
   gh-activity-bar --install
   gh-activity-bar --root "$HOME/dev"
-  gh-activity-bar
+  gh-activity-bar --status
+  gh-activity-bar --start
   gh-activity-bar --stop
   gh-activity-bar --uninstall
 

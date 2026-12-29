@@ -1,6 +1,7 @@
 #!/bin/sh
 # setup-help: none (Codex runs it after each turn)
-# toolbox: internal codex notifications | Internal Codex turn-completion hook that emits a terminal bell.
+# toolbox: internal codex notifications | Ring the terminal bell when a Codex turn ends. Codex runs it.
+# toolbox-example: codex-turn-bell
 # Emit a lightweight foreground cue alongside Codex's OSC 9 notification.
 
 notify_tty="${CODEX_NOTIFY_TTY:-/dev/tty}"

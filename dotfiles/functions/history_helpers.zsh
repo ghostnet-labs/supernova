@@ -234,6 +234,7 @@ _gfilelog_help() {
 # toolbox: git files history | Show commit history and statistics for selected files.
 # toolbox-args: PATH ...
 # toolbox-example: gfilelog README.md
+# toolbox-example: gfilelog dotfiles/functions
 gfilelog() {
   emulate -L zsh
   _history_helpers_help_requested gfilelog "$@" && return 0
@@ -264,7 +265,7 @@ _history_helpers_search() {
 _rfind_help() {
   _history_helpers_help 'rfind [--] PATTERN [PATH ...]' \
     'Search file contents with line numbers and smart case; PATH defaults to . .' \
-    'rfind TODO' 'rfind "connection refused" logs'
+    'rfind TODO' "rfind 'connection refused' logs"
 }
 # toolbox: search files history | Search file contents with smart case and line numbers.
 # toolbox-args: PATTERN [PATH ...]
@@ -284,6 +285,7 @@ _rcontext_help() {
 # toolbox: search files context history | Search text with five lines of context.
 # toolbox-args: PATTERN [PATH ...]
 # toolbox-example: rcontext error
+# toolbox-example: rcontext timeout logs
 rcontext() {
   emulate -L zsh
   _history_helpers_help_requested rcontext "$@" && return 0
@@ -298,6 +300,7 @@ _rcount_help() {
 # toolbox: search files count history | Count matching lines in each file.
 # toolbox-args: PATTERN [PATH ...]
 # toolbox-example: rcount TODO
+# toolbox-example: rcount error logs
 rcount() {
   emulate -L zsh
   _history_helpers_help_requested rcount "$@" && return 0
@@ -307,7 +310,7 @@ rcount() {
 _ffind_help() {
   _history_helpers_help 'ffind [--] PATTERN [DIRECTORY]' \
     'Find filenames, ignoring case, including hidden and ignored files except .git.' \
-    'ffind readme' 'ffind "\\.zsh$" dotfiles'
+    'ffind readme' "ffind '\\.zsh\$' dotfiles"
 }
 # toolbox: search files history | Find filenames including hidden and ignored files.
 # toolbox-args: PATTERN [DIRECTORY]
@@ -371,6 +374,7 @@ _httpjson_help() {
 # toolbox: network http json history | Fetch and pretty-print JSON from an HTTP URL.
 # toolbox-args: URL
 # toolbox-example: httpjson https://api.github.com
+# toolbox-example: httpjson http://localhost:8080/status
 httpjson() {
   emulate -L zsh
   _history_helpers_help_requested httpjson "$@" && return 0
@@ -401,6 +405,7 @@ _sshproxy_help() {
 # toolbox: network ssh proxy history | Open an SSH SOCKS proxy bound to localhost.
 # toolbox-args: HOST [LOCAL_PORT]
 # toolbox-example: sshproxy example-host
+# toolbox-example: sshproxy example-host 1081
 sshproxy() {
   emulate -L zsh
   _history_helpers_help_requested sshproxy "$@" && return 0

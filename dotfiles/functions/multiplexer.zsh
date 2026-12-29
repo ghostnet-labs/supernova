@@ -24,8 +24,8 @@ EOF
 # Run a command in all panes of a tmux session.
 # toolbox: multiplexer tmux | Send one command to every tmux pane.
 # toolbox-args: COMMAND
-# toolbox-example: tmux_all_panes 'pwd'
-# toolbox-example: tmux_all_panes 'git status --short'
+# toolbox-example: tmux_all_panes 'git status -sb'
+# toolbox-example: tmux_all_panes 'source ~/.zshrc'
 tmux_all_panes() {
   if [[ "$1" == "-h" || "$1" == "--help" ]]; then
     _tmux_all_panes_help

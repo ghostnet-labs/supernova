@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # toolbox: setup macos diagnostics | Open and manage the app showing setup health, drift, and repair previews.
-# toolbox-args: [--open|--status|--install|--uninstall]
+# toolbox-args: [--open | --status | --install | --uninstall]
 # toolbox-example: setup-doctor --open
 # toolbox-example: setup-doctor --status
 # toolbox-example: setup-doctor --install

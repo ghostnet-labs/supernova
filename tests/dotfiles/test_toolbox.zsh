@@ -43,7 +43,8 @@ _private_home() { return 1; }
 precmd() { return 1; }
 EOF
 mkdir -p "$SETUP_DIR/.local" "$tmp_root/git"
-print -r -- "alias fresh-alias='print -r -- fresh'" >"$SETUP_DIR/dotfiles/.aliases"
+print -rl -- "alias fresh-alias='print -r -- fresh'" '# toolbox: testing | Tagged alias for tests.' \
+  "alias tagged-alias='print -r -- tagged'" >"$SETUP_DIR/dotfiles/.aliases"
 print -rl -- '# Only on this computer. More words.' 'function here_only { return 1; }' >"$SETUP_DIR/.local/zshrc.zsh"
 print -r -- "alias work-alias='print -r -- work'" >"$WORK_DIR/.aliases-example-job"
 print -r -- 'work_late() { return 1; }' >"$WORK_DIR/zshrc.zsh"
@@ -87,7 +88,8 @@ for row in "fresh-alias +home +Short for: print -r -- fresh" "here_only +local +
   "git fresh +home +Short for: git log -1"; do
   print -r -- "$output" | command grep -Eq "^$row$" || fail_test "missing: $row"
 done
-assert_contains "$(toolbox --describe 'git fresh')" $'Examples:\ngit fresh'
+assert_contains "$(toolbox --describe 'git fresh')" $'Examples:\n  git fresh'
+assert_contains "$(toolbox --describe tagged-alias)" $'Tagged alias for tests.\nShort for: print -r -- tagged'
 for name in _private_home precmd chpwd run_spinner unrelated unrelated-alias fresh_work; do
   assert_absent "$name"
 done

@@ -178,36 +178,53 @@ add-zsh-hook chpwd _setup_chpwd_list
 
 # ll: use eza if available, otherwise fall back to ls
 unalias ll 2>/dev/null
-if command -v eza &>/dev/null; then
-    # toolbox: filesystem | List directory contents with useful metadata.
-    # toolbox-args: [OPTIONS] [PATH ...]
-    # toolbox-example: ll
-    # toolbox-example: ll ~/dev
-    ll() {
-        # Without a path, eza reads paths from an input that is no terminal, such as
-        # the rest of a loop that uses cd.
-        [[ -n "${(M)@:#[^-]*}" ]] || set -- "$@" .
-        # The first format is for files older than half a year.
-        set -- --time-style=$'+%b %e     %Y\n%b %e %l:%M %p' "$@"
-        if [[ "$PWD" == "$HOME" ]]; then
-            eza -almh --icons=always --no-user --git --git-repos "$@"
-        else
-            eza -almh --icons=always --no-user --git --git-repos --total-size "$@"
-        fi
-    }
-else
-    # toolbox: filesystem | List directory contents with useful metadata.
-    # toolbox-args: [OPTIONS] [PATH ...]
-    # toolbox-example: ll
-    # toolbox-example: ll ~/dev
-    ll() {
-        if [[ "$OSTYPE" == "darwin"* ]]; then
-            command ls -alhG "$@"
-        else
-            command ls -alh --color=auto "$@"
-        fi
-    }
-fi
+
+_ll_help() {
+  _say help <<'EOF'
+Usage:
+  ll [OPTIONS] [PATH ...]
+
+Description:
+  List a directory with sizes, dates, and Git state, including hidden files.
+  PATH defaults to the current directory. Outside your home folder, a
+  directory's size is that of everything in it. Without eza, ls does it.
+
+Options:
+  OPTIONS     Passed on to eza, or to ls.
+  -h, --help  Show this help.
+
+Examples:
+  ll
+  ll ~/dev
+  ll --sort=size
+EOF
+}
+
+# toolbox: filesystem | List a directory with sizes, dates, and Git state.
+# toolbox-args: [OPTIONS] [PATH ...]
+# toolbox-example: ll
+# toolbox-example: ll ~/dev
+# toolbox-example: ll --sort=size
+ll() {
+  if [[ "${1:-}" == -h || "${1:-}" == --help ]]; then
+    _ll_help
+  elif (( $+commands[eza] )); then
+    # Without a path, eza reads paths from an input that is no terminal, such as
+    # the rest of a loop that uses cd.
+    [[ -n "${(M)@:#[^-]*}" ]] || set -- "$@" .
+    # The first format is for files older than half a year.
+    set -- --time-style=$'+%b %e     %Y\n%b %e %l:%M %p' "$@"
+    if [[ "$PWD" == "$HOME" ]]; then
+      eza -almh --icons=always --no-user --git --git-repos "$@"
+    else
+      eza -almh --icons=always --no-user --git --git-repos --total-size "$@"
+    fi
+  elif [[ "$OSTYPE" == "darwin"* ]]; then
+    command ls -alhG "$@"
+  else
+    command ls -alh --color=auto "$@"
+  fi
+}
 
 _why_help() {
   _say help <<'EOF'
@@ -265,8 +282,8 @@ _why_function_source() {
 
 # toolbox: shell | Explain how Zsh resolves a command.
 # toolbox-args: [--body] COMMAND
-# toolbox-example: why git
-# toolbox-example: why --body toolbox
+# toolbox-example: why ll
+# toolbox-example: why --body space
 why() {
   emulate -L zsh
 
@@ -865,11 +882,12 @@ _toolbox_init() {
 }
 
 # toolbox: shell history | Search available commands; --catalog and --history add saved commands and Atuin history.
-# toolbox-args: [--catalog] [--history] [FILTER] | --pick [FILTER] | --describe NAME | --json [FILTER] | --save COMMAND --description TEXT | --review
-# toolbox-example: toolbox --pick git
+# toolbox-args: [--catalog] [--history] [FILTER] | --pick [FILTER] | --describe NAME | --json [FILTER] | --save COMMAND --description TEXT | --collect-history | --pending | --review | --accept ID --description TEXT | --reject ID
+# toolbox-example: toolbox git
+# toolbox-example: toolbox --pick network
 # toolbox-example: toolbox --history --pick 'git diff'
 # toolbox-example: toolbox --describe toolbox
-# toolbox-example: toolbox --save 'git log -5 --oneline' --description 'Review recent commits' --tag git
+# toolbox-example: toolbox --save 'git log -5 --oneline' --description 'Review recent commits'
 toolbox() {
   emulate -L zsh
   setopt localoptions pipefail
@@ -947,7 +965,9 @@ EOF
 # toolbox: shell time | Convert timestamps and show their relative age.
 # toolbox-args: TIME
 # toolbox-example: when now
-# toolbox-example: when '2026-10-07 12:30 PM MDT'
+# toolbox-example: when tomorrow 5pm
+# toolbox-example: when "2026-09-03 12:30 PM MDT"
+# toolbox-example: when 1788460200
 when() {
   emulate -L zsh
 

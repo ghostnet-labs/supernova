@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # toolbox: terminal tmux projects | Pick live tmux panes or local Git projects with fzf.
-# toolbox-args: [navigate|projects] [--list]
+# toolbox-args: [navigate | projects] [--list]
 # toolbox-example: tmux-fzf navigate
 # toolbox-example: tmux-fzf projects
 # toolbox-example: tmux-fzf projects --list

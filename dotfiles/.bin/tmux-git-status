@@ -1,7 +1,9 @@
 #!/bin/sh
 # setup-help: none (runs in the tmux status bar)
-# toolbox: internal tmux git | Internal renderer for Git repository details in the tmux status bar.
+# toolbox: internal tmux git | Print the Git branch and change counts for the tmux status bar. tmux runs it.
 # toolbox-args: [REPOSITORY]
+# toolbox-example: tmux-git-status
+# toolbox-example: tmux-git-status ~/dev/project
 
 repo_root=$(GIT_OPTIONAL_LOCKS=0 git -C "${1:-.}" rev-parse --show-toplevel 2>/dev/null) || exit 0
 repo_name=${repo_root##*/}

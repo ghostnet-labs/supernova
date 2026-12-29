@@ -428,18 +428,19 @@ helpers) are listed by `toolbox` with a one-line description each. Filter with
 any word: `toolbox git`, `toolbox network`, `toolbox kubernetes`, or the job
 name (work helpers appear in a work shell). The description and filter words come
 from a contiguous metadata comment block above each function; without one, the first
-sentence of the comment there is the description. Aliases, `git` aliases such as
-`git lg`, and functions in `.local/zshrc.zsh` are listed too, so there is nothing
-to register: what a shell can run from these files is what it shows. Executables in
+sentence of the comment there is the description, and an alias shows what it is
+short for. Aliases, `git` aliases such as `git lg`, and functions in
+`.local/zshrc.zsh` are listed too, so there is nothing to register: what a shell
+can run from these files is what it shows. Executables in
 the managed command directories appear when their directory is on PATH and
 the command is usable. Work commands require `WORK_ENV=true` and the selected
 `JOB`; discovery never loads another environment or executes a command. With
 no arguments at an interactive prompt, `toolbox` opens the picker instead.
 
 Use `toolbox --describe NAME` for a command's source location, examples, and
-argument hints. When an alias or another command with the same name hides a
-managed one, `--describe` says which one actually runs and lists the hidden
-one, and the picker doesn't offer the hidden command's examples.
+argument hints, and for what an alias is short for. When an alias or another
+command with the same name hides a managed one, `--describe` says which one
+actually runs and lists the hidden one, and the picker doesn't offer the hidden command's examples.
 `toolbox --json [FILTER]` prints the same data as JSON (`schema_version: 1`,
 with a `commands` array); no matches gives an empty array, while the table
 form exits 1.

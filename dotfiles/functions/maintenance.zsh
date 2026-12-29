@@ -232,7 +232,7 @@ Examples:
 EOF
 }
 
-# toolbox: maintenance git | Update safe Git repositories.
+# toolbox: maintenance git | Update the Git repositories in ~/dev that have no changes of your own.
 # toolbox-example: pull_repos
 pull_repos() {
   (( $# == 0 )) || { _help_only pull_repos "$@"; return }
@@ -267,7 +267,7 @@ Environment:
 EOF
 }
 
-# toolbox: maintenance git | Update your own Homebrew packages and safe Git repositories.
+# toolbox: maintenance git | Update your own Homebrew packages and the clean Git repositories in ~/dev.
 # toolbox-args: [--verbose]
 # toolbox-example: newdev
 # toolbox-example: newdev --verbose

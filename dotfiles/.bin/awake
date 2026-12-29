@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # toolbox: macos power | Open and manage Awake, which keeps the Mac and displays awake.
-# toolbox-args: [--open|--status|--install|--uninstall]
+# toolbox-args: [--open | --status | --install | --uninstall]
 # toolbox-example: awake --open
 # toolbox-example: awake --status
+# toolbox-example: awake --install
 # Build, install, and manage the Awake macOS menu bar app.
 set -euo pipefail
 

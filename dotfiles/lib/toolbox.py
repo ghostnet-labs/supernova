@@ -51,14 +51,14 @@ def metadata(filename, executable=False):
         else:
             declaration = DECLARATION.match(line)
             if declaration and (pending or comments):
+                function, alias = declaration[1] or declaration[2], declaration[3] or f"git {declaration[4]}"
                 # A comment above an alias usually names a group of them.
-                found = pending or ({} if declaration[3] else from_comments(comments))
-                result[declaration[1] or declaration[2] or declaration[3]] = found
+                result[function or alias] = pending or (from_comments(comments) if function else {})
             pending, comments = {}, []
     return (pending or from_comments(comments)) if executable else result
 
 
-DECLARATION = re.compile(r"\s*(?:function\s+([^\s()]+)|([^\s()]+)\s*\(\s*\)|alias\s+(?:-g\s+)?([^\s=]+)=)")
+DECLARATION = re.compile(r"\s*(?:function\s+([^\s()]+)|([^\s()]+)\s*\(\s*\)|alias\s+(?:-g\s+)?([^\s=]+)=|([\w-]+)\s+=\s)")
 
 
 def from_comments(lines):
@@ -106,6 +106,8 @@ def inventory(data):
             "shadowed": [{key: candidate[key] for key in ("source", "kind", "location")}
                          for candidate in candidates if candidate is not selected],
         }
+        if primary["kind"] == "alias" and "description" in meta:
+            record["short_for"] = clean(effective_location)
         # Metadata from a shadowed command must not suggest it describes the alias
         # or external implementation that would actually run.
         if selected is None:
@@ -144,6 +146,8 @@ def history_records():
 def describe(record, with_examples=True):
     lines = [record["name"], f"Source: {record['source']} ({record['kind']})",
              f"Location: {record['location']}", record["description"]]
+    if record.get("short_for"):
+        lines.append(f"Short for: {record['short_for']}")
     if record["argument_hint"]:
         lines.append(f"Arguments: {record['argument_hint']}")
     if record["kind"] == "catalog":
@@ -155,7 +159,8 @@ def describe(record, with_examples=True):
     if record["shadowed"]:
         lines += ["Shadowed alternatives:"] + [
             f"  {item['source']} ({item['kind']}): {item['location']}" for item in record["shadowed"]]
-    return "\n".join(clean(part) for line in lines for part in line.split("\n")) + "\n"
+    return "\n".join(("  " if line.startswith("  ") else "") + clean(part)
+                     for line in lines for part in line.split("\n")) + "\n"
 
 
 HIDDEN_PAD = 400  # Columns of padding that push searchable example text off-screen.
