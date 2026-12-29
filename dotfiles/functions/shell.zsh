@@ -1065,8 +1065,9 @@ def parse_time(text):
         parsed = datetime.fromisoformat(iso_text)
     except ValueError:
         parsed = parsedate_to_datetime(text)
-        # The email parser drops the zone for -0000, which means UTC.
-        if text.endswith("-0000"):
+        # The email parser drops the zone for -0000, which means UTC. A comment
+        # such as (UTC) may follow it.
+        if re.sub(r"\s*\(.*\)$", "", text).endswith("-0000"):
             parsed = parsed.replace(tzinfo=timezone.utc)
     return as_timestamp(parsed)
 
