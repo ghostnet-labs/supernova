@@ -25,8 +25,8 @@ Description:
   uncommitted changes, is on another branch, or has commits of its own. That
   counts as a failure once a newer version has waited three days. Codex and
   Claude settings changed on this machine stay, unless the release changes
-  those files. A file that an app rewrites by itself (btop.conf) is put back,
-  after a copy to ~/.dotfiles-backup.
+  those files. A file that an app rewrites by itself (btop.conf, git/ignore) is
+  put back, after a copy to ~/.dotfiles-backup.
 
 Options:
   --status      Show this machine'\''s last update, or every machine'\''s with a
@@ -77,8 +77,9 @@ readonly agents_dir="$HOME/Library/LaunchAgents"
 readonly units_dir="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
 readonly env_file="${SETUP_LOCAL_ENV_FILE:-$repo_dir/.local/.env.zsh}"
 # Files that an app rewrites without being asked, so that a change in one is nobody's
-# work. btop writes all of its settings when it quits, unless they say not to.
-readonly app_files=(dotfiles/btop/btop.conf)
+# work. btop writes all of its settings when it quits, unless they say not to. Claude
+# Code adds the folders it makes in a project to the ignore file for all repositories.
+readonly app_files=(dotfiles/btop/btop.conf dotfiles/git/ignore)
 source "$repo_dir/setup/status_output.sh"
 source "$repo_dir/setup/nightly_job.sh"
 
@@ -191,7 +192,7 @@ put_back() {
     ! git -C "$1" diff --quiet -- "$file" || continue
     copy="$HOME/.dotfiles-backup/${file#dotfiles/}.$(date +%Y%m%d%H%M%S)"
     mkdir -p -- "${copy%/*}" && cp -p -- "$1/$file" "$copy" && git -C "$1" checkout -q -- "$file" || return 1
-    rewritten+=("An app had rewritten ${file##*/}; its version is in ~/${copy#"$HOME"/}")
+    rewritten+=("An app had rewritten ${file#dotfiles/}; its version is in ~/${copy#"$HOME"/}")
   done
 }
 

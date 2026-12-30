@@ -202,9 +202,10 @@ exactly those:
   alone, and updates again once it is back on a clean `main`. Work that has kept
   a newer release waiting for three days is reported as a failed update.
 - A file that an app rewrites by itself doesn't hold up an update. It is put back, and
-  the app's version is kept in `~/.dotfiles-backup`; the result says so. That is only
-  `btop.conf`, where btop no longer saves what you change in its menu: edit
-  `dotfiles/btop/btop.conf` instead.
+  the app's version is kept in `~/.dotfiles-backup`; the result says so. These are
+  `btop.conf`, where btop no longer saves what you change in its menu, and
+  `git/ignore`, where Claude Code adds lines: edit `dotfiles/btop/btop.conf` and
+  `dotfiles/git/ignore` instead.
 - A release that needs your password, for example for a new Linux system
   package, isn't kept, and the result says so. Run `supernova update` in a
   terminal to type it.
