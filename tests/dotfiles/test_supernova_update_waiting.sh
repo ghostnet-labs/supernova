@@ -10,8 +10,10 @@ source "$root/tests/lib/update_machine.sh"
 # Work in progress is never touched. It is reported as a failure only when it has
 # been there for three days, and an unreachable origin right away.
 btop=dotfiles/btop/btop.conf
-mkdir -p "$origin/${btop%/*}"
+ignore=dotfiles/git/ignore
+mkdir -p "$origin/${btop%/*}" "$origin/${ignore%/*}"
 echo one >"$origin/$btop"
+echo one >"$origin/$ignore"
 release "$origin" v0.2.0
 echo mine >>"$machine/setup.sh"
 run_update 0
@@ -93,6 +95,7 @@ git -C "$tmp/dev/overlay" checkout -q -- tool
 # What an app rewrote by itself stays until there is a newer release, or while there
 # is other work. Then it is put back, and the app's version is kept.
 echo app >"$machine/$btop"
+echo claude >>"$machine/$ignore"
 run_update 0
 assert_not_contains "$output" 'supernova has'
 assert_equals "$(cat "$machine/$btop")" app
@@ -106,8 +109,11 @@ assert_equals "$(version "$machine")$(cat "$machine/$btop")" v0.3.0app
 git -C "$machine" checkout -q -- setup.sh
 run_update 0
 assert_contains "$output" 'Updated to supernova v0.4.0'
-assert_contains "$output" 'An app had rewritten btop.conf; its version is in ~/.dotfiles-backup/btop'
-assert_contains "$(/bin/bash "$updater")" 'An app had rewritten btop.conf'
+assert_contains "$output" 'An app had rewritten btop/btop.conf; its version is in ~/.dotfiles-backup/btop'
+assert_contains "$output" 'An app had rewritten git/ignore; its version is in ~/.dotfiles-backup/git/ignore.'
+assert_contains "$(/bin/bash "$updater")" 'An app had rewritten btop/btop.conf'
+assert_equals "$(cat "$machine/$ignore")" one
+assert_contains "$(cat "$HOME/.dotfiles-backup/git/ignore."*)" claude
 assert_equals "$(version "$machine")$(cat "$machine/$btop")" v0.4.0two
 assert_equals "$(cat "$HOME/.dotfiles-backup/btop/btop.conf."*)" app
 rm -r "$HOME/.dotfiles-backup"
