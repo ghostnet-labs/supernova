@@ -131,8 +131,10 @@ class DeploymentTests(unittest.TestCase):
             platform.save(app, {"github_app_id": 1, "github_app_installation_id": 2,
                                 "github_app_private_key": "PRIVATE KEY"})
             with patch.object(platform, "check_node"), patch.object(platform, "run"), patch.object(
-                platform, "kube"), patch.object(platform, "install_release") as install, patch("builtins.print"):
+                platform, "kube") as kube, patch.object(platform, "install_release") as install, patch("builtins.print"):
                 platform.deploy_arc(self.cfg, Path(temp), app)
+            applied = [json.loads(call.kwargs["input_text"]) for call in kube.call_args_list if "input_text" in call.kwargs]
+            self.assertIn(platform.internet_only(), applied, "jobs are kept off the Mac and the home network")
             self.assertEqual([call.args[1] for call in install.call_args_list],
                              ["arc", *platform.POOLS["pools"]])
             for call in install.call_args_list:

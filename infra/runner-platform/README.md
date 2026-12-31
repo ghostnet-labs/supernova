@@ -37,8 +37,10 @@ and a signed-in `gh`. Run the commands in an ordinary terminal on the Studio.
    installs the controller and every pool.
 
 The VM has no host mounts and no SSH agent, and only the Kubernetes API is
-forwarded, to port 16443 on loopback. Keys and tokens reach Kubernetes through
-stdin, never through arguments or output.
+forwarded, to port 16443 on loopback. Jobs reach the internet, but not
+the Mac's own pages, the home network or the cluster (`internet_only` in
+`platform.py`). Keys and tokens reach Kubernetes through stdin, never through
+arguments or output.
 
 ## Change a pool or the image
 

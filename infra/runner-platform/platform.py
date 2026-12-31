@@ -234,6 +234,18 @@ def quota():
             "spec": {"hard": POOLS["quota"]}}
 
 
+def internet_only():
+    """Jobs run other people's code. They get DNS and the internet, not the Mac's own pages, the home network or the cluster."""
+    private = ["10.0.0.0/8", "100.64.0.0/10", "169.254.0.0/16", "172.16.0.0/12", "192.168.0.0/16"]
+    dns = {"namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "kube-system"}},
+           "podSelector": {"matchLabels": {"k8s-app": "kube-dns"}}}
+    return {"apiVersion": "networking.k8s.io/v1", "kind": "NetworkPolicy",
+            "metadata": {"name": "internet-only", "namespace": "arc-runners"},
+            "spec": {"podSelector": {}, "policyTypes": ["Ingress", "Egress"], "egress": [
+                {"to": [dns], "ports": [{"protocol": p, "port": 53} for p in ("UDP", "TCP")]},
+                {"to": [{"ipBlock": {"cidr": "0.0.0.0/0", "except": private}}]}]}}
+
+
 def runner_values(cfg, name):
     pool = POOLS["pools"][name]
     values = {
@@ -398,6 +410,7 @@ def deploy_arc(cfg, state, app_file):
     secret(state, "arc-github-app", "arc-runners", values)
     output = render(cfg, state)
     apply_object(state, quota())
+    apply_object(state, internet_only())
     install_release(state, "arc", "arc-system",
                     "oci://ghcr.io/actions/actions-runner-controller-charts/gha-runner-scale-set-controller",
                     cfg["versions"]["arc"], output / "controller.yaml")
