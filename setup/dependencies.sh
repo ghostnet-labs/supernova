@@ -607,17 +607,23 @@ setup_brew_package_installed() {
 setup_start_brew_linkage() {
   [[ "$SETUP_BREW_LINKAGE_READY" == false ]] && setup_resolve_brew || return 0
   exec 8< <("$SETUP_BREW_BIN" linkage --test 2>/dev/null |
-    awk '/^==> Checking .* linkage$/ { formula = $3 } /^Missing libraries:/ { print formula }')
+    awk '/^==> Checking .* linkage$/ { formula = $3 } /^Missing libraries:/ { print formula }' |
+    while read -r formula; do
+      { printf '%s\n' "$formula"; "$SETUP_BREW_BIN" uses --installed --recursive "$formula" 2>/dev/null </dev/null; } |
+        awk -v formula="$formula" '{ print $1, formula }'
+    done)
   SETUP_BREW_LINKAGE_READY=started
 }
 
-# Succeed when an installed formula links a library that no longer exists, for
-# example after Homebrew upgraded the library but not the formula. One
+# Succeed when an installed formula, or one that it uses, links a library that no
+# longer exists, for example after Homebrew upgraded the library but not the formula.
+# SETUP_BREW_BROKEN_FORMULAS then has the names of those to reinstall. One
 # `brew linkage --test` covers every installed formula and runs offline.
 setup_brew_linkage_broken() {
   local package="$1"
-  local formula
+  local name formula
 
+  SETUP_BREW_BROKEN_FORMULAS=""
   setup_resolve_brew || return 1
   if [[ "$SETUP_BREW_LINKAGE_READY" != true ]]; then
     setup_start_brew_linkage
@@ -625,12 +631,12 @@ setup_brew_linkage_broken() {
     exec 8<&-
     SETUP_BREW_LINKAGE_READY=true
   fi
-  for formula in $SETUP_BREW_BROKEN_LINKAGE; do
-    [[ "${formula##*/}" == "$package" ]] && return 0
+  while read -r name formula; do
     # The `python` alias is listed by Homebrew under its versioned formula name.
-    [[ "$package" == python && "${formula##*/}" == python@[0-9]* ]] && return 0
-  done
-  return 1
+    [[ "${name##*/}" == "$package" || ("$package" == python && "${name##*/}" == python@[0-9]*) ]] || continue
+    SETUP_BREW_BROKEN_FORMULAS+="${SETUP_BREW_BROKEN_FORMULAS:+ }$formula"
+  done <<<"$SETUP_BREW_BROKEN_LINKAGE"
+  [[ -n "$SETUP_BREW_BROKEN_FORMULAS" ]]
 }
 
 setup_provider_package_installed() {
@@ -681,7 +687,7 @@ setup_check_dependency() {
       return 1
     fi
     if [[ "$provider" == brew ]] && setup_brew_linkage_broken "$package"; then
-      SETUP_DEPENDENCY_FAILURE="Homebrew formula $package links a library that is missing, so command $check_value can't start (brew reinstall $package)"
+      SETUP_DEPENDENCY_FAILURE="Homebrew formula $SETUP_BREW_BROKEN_FORMULAS links a library that is missing, so command $check_value can't start (brew reinstall $SETUP_BREW_BROKEN_FORMULAS)"
       return 1
     fi
     if [[ "$provider" == brew ]]; then
