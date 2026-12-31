@@ -27,7 +27,7 @@
       "requests": {
         "cpu": "1",
         "ephemeral-storage": "2Gi",
-        "memory": "2Gi"
+        "memory": "1Gi"
       },
       "limits": {
         "ephemeral-storage": "8Gi",
@@ -40,7 +40,7 @@
       "requests": {
         "cpu": "2",
         "ephemeral-storage": "2Gi",
-        "memory": "4Gi"
+        "memory": "2560Mi"
       },
       "limits": {
         "ephemeral-storage": "16Gi",
