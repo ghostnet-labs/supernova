@@ -699,12 +699,14 @@ install_packages() {
 
   setup_reset_dependency_cache
   local to_install=()
-  local package_command
+  local package_command formula
   for package in "${packages[@]}"; do
     if ! setup_brew_package_installed "$package"; then
       to_install+=("$package")
     elif setup_brew_linkage_broken "$package"; then
-      repair_brew_linkage "$brew_command" "$package"
+      for formula in $SETUP_BREW_BROKEN_FORMULAS; do
+        repair_brew_linkage "$brew_command" "$formula"
+      done
     elif package_command="$(setup_brew_command "$package")" &&
       setup_command_too_old "$package" "$package_command"; then
       # An installed formula that is too old needs an upgrade, not an install.

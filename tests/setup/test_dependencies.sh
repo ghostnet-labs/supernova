@@ -256,16 +256,18 @@ PATH="$TMP_ROOT:/usr/bin:/bin" setup_check_dependency - command acme-external-to
   fail_test "available external work prerequisite did not pass"
 
 # A formula whose library Homebrew upgraded away can't start; brew linkage --test
-# reports it, and one run covers every formula.
+# reports it, and one run covers every formula. Neither can what uses that formula,
+# as pyright uses node, which setup doesn't list itself.
 linkage_root="$TMP_ROOT/linkage"
 mkdir -p "$linkage_root/bin"
-printf '%s\n' '#!/bin/sh' 'case "$1" in' \
-  "list) printf 'eza\\njq\\n' ;;" \
+printf '%s\n' '#!/bin/sh' '[ "$*" != "uses --installed --recursive node" ] || echo pyright' 'case "$1" in' \
+  "list) printf 'eza\\njq\\npyright\\n' ;;" \
   "--prefix) printf '%s\\n' \"\$LINKAGE_ROOT\" ;;" \
-  "linkage) printf '%s\\n' run >>\"\$LINKAGE_ROOT/runs\"; printf '==> Checking eza linkage\\nMissing libraries:\\n  /opt/homebrew/opt/llhttp/lib/libllhttp.9.4.dylib\\n==> Checking jq linkage\\n' ;;" \
+  "linkage) printf '%s\\n' run >>\"\$LINKAGE_ROOT/runs\"; printf '==> Checking eza linkage\\nMissing libraries:\\n  /opt/homebrew/opt/llhttp/lib/libllhttp.9.4.dylib\\n==> Checking jq linkage\\n==> Checking node linkage\\nMissing libraries:\\n  /opt/homebrew/opt/llhttp/lib/libllhttp.9.4.dylib\\n' ;;" \
   'esac' >"$linkage_root/brew"
 printf '#!/bin/sh\nexit 0\n' >"$linkage_root/bin/eza"
 cp "$linkage_root/bin/eza" "$linkage_root/bin/jq"
+cp "$linkage_root/bin/eza" "$linkage_root/bin/pyright-langserver"
 chmod +x "$linkage_root/brew" "$linkage_root"/bin/*
 export LINKAGE_ROOT="$linkage_root"
 SETUP_BREW_BIN="$linkage_root/brew"
@@ -277,6 +279,11 @@ fi
   fail_test "broken linkage message: $SETUP_DEPENDENCY_FAILURE"
 PATH="$linkage_root/bin:$linkage_root:/usr/bin:/bin" setup_check_dependency jq command jq "$REPO_DIR" /usr/bin/python3 brew ||
   fail_test "jq with intact linkage did not pass: $SETUP_DEPENDENCY_FAILURE"
+if PATH="$linkage_root/bin:$linkage_root:/usr/bin:/bin" setup_check_dependency pyright command pyright-langserver "$REPO_DIR" /usr/bin/python3 brew; then
+  fail_test "pyright passed while node, which it uses, links a missing library"
+fi
+[[ "$SETUP_DEPENDENCY_FAILURE" == "Homebrew formula node links a library that is missing, so command pyright-langserver can't start (brew reinstall node)" ]] ||
+  fail_test "broken linkage message for a formula in use: $SETUP_DEPENDENCY_FAILURE"
 [[ "$(wc -l <"$linkage_root/runs" | tr -d ' ')" == 1 ]] || fail_test "brew linkage ran more than once per check"
 
 printf '[PASS] setup dependency contract checks\n'
