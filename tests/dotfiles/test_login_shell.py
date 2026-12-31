@@ -59,6 +59,8 @@ class LoginShellTests(unittest.TestCase):
             key: value for key, value in os.environ.items()
             if not key.startswith(("ATUIN_", "SETUP_", "STARSHIP_", "XDG_", "WORK_", "ZDOTDIR"))
         }
+        # A shell that supernova set up has the apple-git of its own checkout in PATH.
+        environment["PATH"] = ":".join(p for p in os.environ["PATH"].split(":") if not p.endswith("/apple-git"))
         environment.update(HOME=str(home), SETUP_LOCAL_ENV_FILE=str(home / "env.zsh"),
                            TERM="xterm-256color", JOB="")
         pid, terminal = pty.fork()
