@@ -55,10 +55,10 @@ TERM=xterm-256color SETUP_STATUS_FORCE_TTY=true SETUP_STATUS_INTERVAL=0.01 /bin/
   unset NO_COLOR
   source "$1"
   setup_status_start "Animated check"
-  sleep 0.05
+  for _ in {1..200}; do ! grep -q "Animated check" "$2" || break; sleep 0.05; done
   setup_status_pass "Animated check"
   [[ -z "$SETUP_STATUS_SPINNER_PID" ]]
-' _ "$STATUS_OUTPUT" >"$tty_output"
+' _ "$STATUS_OUTPUT" "$tty_output" >"$tty_output"
 
 tty_text="$(<"$tty_output")"
 [[ "$tty_text" == *$'\033[38;5;204m⠋\033[0m  Animated check'* ]] || fail_test "colored spinner frame was not rendered"
@@ -170,12 +170,13 @@ terminal_output="$(unset NO_COLOR; on_terminal 'source "$1"; setup_status_title 
 # progress and color escapes reduced to plain text.
 command_output="$TMP_ROOT/command-output"
 printf 'Downloading\r50%%\r\033[32m100%%\033[0m\n\n' >"$command_output"
-spinner_tail="$(TERM=xterm-256color NO_COLOR=1 SETUP_STATUS_FORCE_TTY=true SETUP_STATUS_INTERVAL=0.01 /bin/bash -c '
+TERM=xterm-256color NO_COLOR=1 SETUP_STATUS_FORCE_TTY=true SETUP_STATUS_INTERVAL=0.01 /bin/bash -c '
   source "$1"
   setup_status_start "Installing eza" "$2"
-  sleep 0.05
+  for _ in {1..200}; do ! grep -q "100%" "$3" || break; sleep 0.05; done
   setup_status_pass "eza installed"
-' _ "$STATUS_OUTPUT" "$command_output")"
+' _ "$STATUS_OUTPUT" "$command_output" "$TMP_ROOT/spinner" >"$TMP_ROOT/spinner"
+spinner_tail="$(<"$TMP_ROOT/spinner")"
 [[ "$spinner_tail" == *'⠋  Installing eza · 100%'* ]] ||
   fail_test "spinner did not show the command's latest output: $(printf '%q' "$spinner_tail")"
 
