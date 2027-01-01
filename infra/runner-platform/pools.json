@@ -1,5 +1,5 @@
 {
-  "image": "ghcr.io/ghostnet-labs/supernova/ci-runner@sha256:3f0b538626153ab42bfbed6c290defd3eb75eb3f7c1458f486da752d91169205",
+  "image": "ghcr.io/ghostnet-labs/supernova/ci-runner@sha256:a1b86876244b698d6c561fc02c06d38b26f0bfbac863f1b7211d598dc45cff1b",
   "quota": {
     "requests.cpu": "5",
     "requests.memory": "10Gi",
