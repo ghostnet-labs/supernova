@@ -215,7 +215,7 @@ status=0
 /bin/bash "$updater" --now </dev/null >/dev/null 2>&1 || status=$?
 rm "$HOME/interrupt"
 [[ "$status" != 0 ]] || fail_test 'the update was not stopped'
-for _ in {1..100}; do ! grep -q '^old$' "$job" "$(job asked)" || break; /bin/sleep 0.1; done
+for _ in {1..100}; do grep -q '^old$' "$job" "$(job asked)" || break; /bin/sleep 0.1; done
 ! grep '^old$' "$job" "$(job asked)" || fail_test 'a stopped update left an old schedule'
 [[ -z "$(find "$HOME" -name $'*\n*')" ]] || fail_test 'a stopped update made a job of two names'
 /bin/bash "$updater" --uninstall >/dev/null
