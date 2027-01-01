@@ -2,6 +2,8 @@ ARG RUNNER_VERSION=2.338.0
 FROM ghcr.io/actions/actions-runner:${RUNNER_VERSION}
 ARG YQ_VERSION=4.54.1
 ARG YQ_SHA256=189088da0c6429ec5178dfaab1a114805f6cab0b61b165ab236efedf1d57a71b
+ARG GH_VERSION=2.108.0
+ARG GH_SHA256=46bb1b078dc84ce817b6a14dc1eeb3e1d7c7e6c16f61a84b73ed8a2f4466df02
 ARG PYTHON38_BUILD=20241002
 ARG PYTHON38_SHA256=9d8798f9e79e0fc0f36fcb95bfa28a1023407d51a8ea5944b4da711f1f75f1ed
 USER root
@@ -18,6 +20,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && echo "${YQ_SHA256}  /usr/local/bin/yq" | sha256sum --check \
     && chmod 0755 /usr/local/bin/yq \
     && yq --version | grep -q "version v${YQ_VERSION}"
+# The gates and firmware's small jobs ask GitHub with gh.
+RUN curl -fsSL "https://github.com/cli/cli/releases/download/v${GH_VERSION}/gh_${GH_VERSION}_linux_arm64.tar.gz" -o /tmp/gh.tar.gz \
+    && echo "${GH_SHA256}  /tmp/gh.tar.gz" | sha256sum --check \
+    && tar -xzf /tmp/gh.tar.gz --strip-components=2 -C /usr/local/bin "gh_${GH_VERSION}_linux_arm64/bin/gh" \
+    && rm /tmp/gh.tar.gz \
+    && gh --version | grep -q "version ${GH_VERSION}"
 ENV RUNNER_TOOL_CACHE=/opt/hostedtoolcache
 ENV AGENT_TOOLSDIRECTORY=/opt/hostedtoolcache
 # Retained workflows select 3.8 through setup-python. Keep the default Python

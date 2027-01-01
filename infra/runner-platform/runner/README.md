@@ -3,6 +3,7 @@
 This image supplies build-time packages for openmanetd CGO, OpenVLM dependency
 checks, and firmware hardware-qualification tooling. It includes libnl, GPS,
 capabilities, Opus, PortAudio/ALSA, HID/USB/udev, PAM, mesh/network CLIs, and dtc.
+It also has `gh`, for the gates and for firmware's small jobs.
 Packages are installed while building the image; jobs need no runtime sudo.
 
 `/opt/hostedtoolcache` is owned by runner UID 1001. `RUNNER_TOOL_CACHE` and

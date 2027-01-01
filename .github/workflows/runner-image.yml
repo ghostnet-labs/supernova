@@ -34,7 +34,7 @@ jobs:
           docker build --platform linux/arm64 --build-arg "RUNNER_VERSION=$version" \
             -t "$tag" infra/runner-platform/runner
           docker run --rm --entrypoint bash "$tag" -c \
-            'set -e; test "$(uname -m)" = aarch64; git --version; zsh --version; tmux -V; yq --version; python3 -c "import rich, textual"'
+            'set -e; test "$(uname -m)" = aarch64; git --version; zsh --version; tmux -V; yq --version; gh --version; python3 -c "import rich, textual"'
           printf 'RUNNER_IMAGE_TAG=%s\n' "$tag" >>"$GITHUB_ENV"
       - name: Verify native dependencies without privileges
         shell: bash
