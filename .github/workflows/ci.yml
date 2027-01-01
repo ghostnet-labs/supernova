@@ -135,20 +135,19 @@ jobs:
   test-macos:
     name: Test on macOS
     # Runs on pull requests and on pushes to main, so every commit on main is
-    # tested on macOS as well as Ubuntu. GitHub's Macs are often all taken, so it
-    # runs on the self-hosted Mac Studio, except for pull requests from forks.
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'macos-latest' || fromJSON('["self-hosted", "macOS", "ARM64"]') }}
+    # tested on macOS as well as Ubuntu. Always on GitHub's Macs: this repository
+    # is public, and no check may run on a Mac that someone uses.
+    runs-on: macos-latest
     timeout-minutes: 30
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
-      # Ruff and ShellCheck are left out: the Ubuntu job lints. The Studio has
-      # both, so SETUP_TEST_LINT skips the lint rows below.
+      # Ruff and ShellCheck are left out: the Ubuntu job lints, so
+      # SETUP_TEST_LINT skips the lint rows below.
       - name: Install Homebrew test dependencies
-        if: runner.environment == 'github-hosted'
         run: brew install yq fzf atuin gitleaks starship tmux
       # The fzf, Atuin, gitleaks, Starship and tmux tests skip without their
-      # tool. On the Studio they are installed once by hand.
+      # tool.
       - name: Check the test tools are installed
         run: |
           yq --version | grep -q mikefarah
@@ -159,10 +158,8 @@ jobs:
           tmux -V
       # Swift compiles are most of the macOS run; keep them between runs. The
       # key changes with any Swift source, so a run restores the newest cache
-      # and saves its own; the cache prunes itself to its size limit. On the Studio
-      # the folder simply stays.
+      # and saves its own; the cache prunes itself to its size limit.
       - name: Restore the Swift compile cache
-        if: runner.environment == 'github-hosted'
         uses: actions/cache@v6
         with:
           path: ~/Library/Caches/setup-swiftc-cache
@@ -171,6 +168,5 @@ jobs:
       - name: Run ./setup.sh --test
         env:
           NO_COLOR: "1"
-          SETUP_TEST_JOBS: "6"
           SETUP_TEST_LINT: "false"
         run: SETUP_SWIFTC_CACHE="$HOME/Library/Caches/setup-swiftc-cache" ./setup.sh --test

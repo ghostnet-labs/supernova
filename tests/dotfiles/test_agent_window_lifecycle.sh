@@ -4,7 +4,7 @@
 set -euo pipefail
 root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
 source "$root/tests/lib/assert.sh"
-# CI runs as the person logged in to the Mac Studio, so no window test may show a
+# People run these tests on the Mac they are using, so no window test may show a
 # window there or take focus: every fixture that orders a window front makes it
 # invisible first, and every fixture that builds the app delegate stubs presentWindow.
 for fixture in "$root"/tests/dotfiles/fixtures/*.swift; do
