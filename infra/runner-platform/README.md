@@ -28,12 +28,10 @@ and a signed-in `gh`. Run the commands in an ordinary terminal on the Studio.
 3. `platform.py start` creates the VM, or starts the existing one. It refuses one
    of another size: stop it and resize it with Lima first, and never recreate the
    disk to resize it.
-4. `platform.py registry-secret --username ACCOUNT --prompt` stores a classic
-   token with only `read:packages`, which the pods use to get the image.
-5. Create an organization-owned GitHub App with Self-hosted runners read/write
+4. Create an organization-owned GitHub App with Self-hosted runners read/write
    and Metadata read. Put `github_app_id`, `github_app_installation_id` and
    `github_app_private_key` in a mode-0600 JSON file outside Git.
-6. `platform.py deploy-arc --app-file /PRIVATE/app.json` checks the App and
+5. `platform.py deploy-arc --app-file /PRIVATE/app.json` checks the App and
    installs the controller and every pool.
 
 The VM has no host mounts and no SSH agent, and only the Kubernetes API is
@@ -47,6 +45,9 @@ arguments or output.
 Change `pools.json`, then run `deploy-arc` again. The runner-image workflow
 builds and tests the image, and publishes it from `main`; `image` takes the
 digest it reports, never a tag. Keep the old digest until a canary has passed.
+
+The image is public, like its recipe, so the pods need no token to get it. Never
+put anything private in it.
 
 To add a pool, add its name and sizes. Its memory has to fit in `quota` together
 with the pools that run at the same time, and `quota` in the VM.

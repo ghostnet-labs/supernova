@@ -20,6 +20,5 @@
   "reserve_host_gib": 8,
   "min_free_disk_gib": 50,
   "api_host_port": 16443,
-  "ssh_host_port": 52222,
-  "image_pull_secret": "ci-registry"
+  "ssh_host_port": 52222
 }
