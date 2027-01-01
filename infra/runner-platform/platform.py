@@ -3,7 +3,6 @@
 import argparse
 import base64
 import datetime as dt
-import getpass
 import json
 import re
 import shlex
@@ -271,8 +270,6 @@ def runner_values(cfg, name):
     }
     if cfg.get("runner_group"):
         values["runnerGroup"] = cfg["runner_group"]
-    if cfg.get("image_pull_secret"):
-        values["template"]["spec"]["imagePullSecrets"] = [{"name": cfg["image_pull_secret"]}]
     return values
 
 
@@ -405,8 +402,6 @@ def deploy_arc(cfg, state, app_file):
          "organization" if scope.startswith("orgs/") else "repository"])
     for ns in ("arc-system", "arc-runners"):
         apply_object(state, namespace(ns))
-    if cfg.get("image_pull_secret"):
-        kube(state, "get", "secret", cfg["image_pull_secret"], "-n", "arc-runners", capture=True)
     secret(state, "arc-github-app", "arc-runners", values)
     output = render(cfg, state)
     apply_object(state, quota())
@@ -473,11 +468,6 @@ def parser():
     p.add_argument("--config", type=Path, default=ROOT / ".local" / "config.json")
     sub = p.add_subparsers(dest="command", required=True)
     sub.add_parser("init", help="Create an editable private configuration.")
-    registry = sub.add_parser("registry-secret", help="Store a private registry read credential via stdin.")
-    registry.add_argument("--username", required=True)
-    token_source = registry.add_mutually_exclusive_group(required=True)
-    token_source.add_argument("--token-file", type=Path)
-    token_source.add_argument("--prompt", action="store_true", help="Read the token from a hidden terminal prompt.")
     sub.add_parser("preflight", help="Check the host's memory and disk headroom.")
     sub.add_parser("render", help="Write the VM and Helm values without contacting anything.")
     sub.add_parser("start", help="Create or start the cluster VM.")
@@ -502,25 +492,7 @@ def main(argv=None):
             print(f"Fill in {args.config}; do not commit it.")
             return 0
         cfg = load_config(args.config)
-        if args.command == "registry-secret":
-            if not cfg.get("image_pull_secret"):
-                raise PlatformError("Configure image_pull_secret first.")
-            if args.prompt:
-                if not sys.stdin.isatty():
-                    raise PlatformError("Hidden token prompt requires an interactive terminal.")
-                token = getpass.getpass("Registry PAT (read:packages only): ").strip()
-            else:
-                if args.token_file.stat().st_mode & 0o077:
-                    raise PlatformError("Registry token file must be mode 0600.")
-                token = args.token_file.read_text().strip()
-            if not token:
-                raise PlatformError("Empty registry token.")
-            auth = base64.b64encode((args.username + ":" + token).encode()).decode()
-            apply_object(state, namespace("arc-runners"))
-            secret(state, cfg["image_pull_secret"], "arc-runners",
-                   {".dockerconfigjson": json.dumps({"auths": {"ghcr.io": {"auth": auth}}})},
-                   "kubernetes.io/dockerconfigjson")
-        elif args.command == "preflight":
+        if args.command == "preflight":
             print(json.dumps(preflight(cfg), indent=2))
         elif args.command == "render":
             print(render(cfg, state))

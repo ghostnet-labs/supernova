@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 # setup-test: Local runner platform
 """Exercise deployment guards without touching host VMs or GitHub."""
-import base64
 import importlib.util
 import json
 import subprocess
@@ -95,7 +94,6 @@ class DeploymentTests(unittest.TestCase):
                 self.assertNotIn("hostPath", json.dumps(spec))
                 self.assertFalse(spec["containers"][0]["securityContext"]["allowPrivilegeEscalation"])
                 self.assertIn("memory", spec["containers"][0]["resources"]["limits"])
-                self.assertEqual(spec["imagePullSecrets"], [{"name": "ci-registry"}])
 
     def test_secret_uses_stdin_not_process_arguments(self):
         calls = []
@@ -104,20 +102,6 @@ class DeploymentTests(unittest.TestCase):
         args, kwargs = calls[0]
         self.assertNotIn("PRIVATE", str(args))
         self.assertIn("data", json.loads(kwargs["input_text"]))
-
-    def test_registry_prompt_sends_token_only_through_secret_stdin(self):
-        with patch.object(platform, "load_config", return_value=self.cfg), patch.object(platform.sys.stdin, "isatty", return_value=True), patch.object(
-            platform.getpass, "getpass", return_value="REGISTRY-SECRET"), patch.object(platform, "apply_object"), patch.object(
-            platform, "secret") as secret:
-            self.assertEqual(platform.main(["registry-secret", "--username", "account", "--prompt"]), 0)
-            payload = json.loads(secret.call_args.args[3][".dockerconfigjson"])
-            self.assertEqual(base64.b64decode(payload["auths"]["ghcr.io"]["auth"]).decode(), "account:REGISTRY-SECRET")
-
-    def test_registry_prompt_refuses_noninteractive_stdin(self):
-        with patch.object(platform, "load_config", return_value=self.cfg), patch.object(platform.sys.stdin, "isatty", return_value=False), patch.object(
-            platform.getpass, "getpass") as prompt:
-            self.assertEqual(platform.main(["registry-secret", "--username", "account", "--prompt"]), 1)
-            prompt.assert_not_called()
 
     def test_deploy_requires_digest_before_reading_credentials(self):
         with tempfile.TemporaryDirectory() as temp:
